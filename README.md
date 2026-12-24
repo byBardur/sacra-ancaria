@@ -1,0 +1,159 @@
+# Sacra Ancaria
+
+**A visual remaster of Sacred Gold, by Bardur.** Sacred as we remember it, looking the way it deserves today.
+Free, for anyone who owns the game. &nbsp; [Download](../../releases/latest) · [Credits](CREDITS.md) · [Changes](CHANGELOG.md) · [In italiano](#in-italiano)
+
+> **This is a beta.** Everything described here works on my PC; now it needs yours. If something goes wrong, [tell me](../../issues): the launcher prepares the file to send (**Help**), and **Remove** always puts the game back as it was. When version 1.0 is out the launcher tells you, and one press brings it.
+
+![A village at night, with lit windows and street lamps](docs/images/night.jpg)
+
+## What it does
+
+- **The world repainted** at twice the resolution: terrain, buildings, trees, objects, always starting from the original art.
+- **A new light**, on DirectX 12: sun and moon with shadows, a real day and night, street lamps, lit windows, water that reflects, rain, fog and snow that settles.
+- **A living world**: wind in the trees, falling leaves, smoking chimneys, footprints in the snow, butterflies, a thunderstorm now and then, eyes that shine in the dark, and no two beasts alike. One tick in the options turns it all off.
+- **A sharp and steady picture**, with a smooth zoom and a smooth walk, at any resolution, up to 4K and ultrawide.
+- **The world map** painted again, as large as your screen.
+- **Characters, monsters, weapons and the game's own windows** sharper: the original art at twice the resolution.
+- **New menus**: start page, hero selection, loading screens, options and mouse pointers, made for 4K and ultrawide too.
+- **The logos, the intro and the films** in 4K at 60 frames per second, with their original sound.
+- **A new 3D model for the wood elf** (optional, off unless you choose it: see the known problems).
+- **The same game underneath**: rules and balance are untouched, and no original file is lost.
+
+## Two ways to play
+
+The launcher asks which one you want, every time you play:
+
+- **Vanilla**: the game as it always was, with the new graphics. The games you already have are here.
+- **Nuova Ancaria**: all of Vanilla, plus what we add to it. It begins with five beasts of our own to ride, besides the horses: five stable keepers sell them, each in a land that suits the beast and far from where you start, for 40,000 to 50,000 gold. It keeps its saved games in a place of its own; you can bring a copy of yours there, and the originals stay where they are.
+
+![The five beasts of Nuova Ancaria](docs/images/beasts.jpg)
+
+| | |
+|---|---|
+| ![The village by day](docs/images/day.jpg) | ![The river and the bridge](docs/images/river.jpg) |
+| ![A street lamp at night](docs/images/lamp.jpg) | ![Snow by the river](docs/images/snow.jpg) |
+| ![Fog in the forest](docs/images/fog.jpg) | ![The new start page](docs/images/menu.jpg) |
+| ![The new options](docs/images/options.jpg) | ![The intro, original and remade](docs/images/film.jpg) |
+| ![The world map](docs/images/map.jpg) | ![The log book](docs/images/book.jpg) |
+
+The pictures are taken in the game, at 2560x1440.
+
+## What you need
+
+- **Sacred Gold**, the English version from Steam or GOG. The mod does not contain the game.
+- **Windows 10 or 11**, 64 bit.
+- **A graphics card with DirectX 12.** Without one the game still runs, with the world and the light of before. So far the mod has been tested on one PC only, with an RTX 4090: tell me how it goes on yours.
+- **About 17 GB** of free space.
+
+## Install
+
+1. Download **`SacraAncaria.exe`** from the [latest release](../../releases/latest) and open it. It is the only file you need.
+2. Press **Install**. It finds the game, downloads about 16 GB and puts everything in its place. If you stop it or the connection drops, it goes on from there the next time.
+3. Press **Play**. The first start takes about a minute more.
+
+From then on there is an icon, *Sacra Ancaria*, on your desktop: open it to play, to change between Vanilla and Nuova Ancaria, to read the news. When there is a new version it tells you, and one press brings it. You can also start the game from Steam or GOG as always.
+
+If you prefer to download by hand, get all the `.bin` files of the release too and put them in the same folder as the launcher: it uses those.
+
+## Remove
+
+Open the launcher, press **Help**, then **Remove**: the game goes back to exactly what it was. The games you saved in Nuova Ancaria stay in the folder `remaster\nuova_ancaria\save`, in case you come back. The files the launcher replaced are in the folder `Sacra Ancaria - backup` inside the game: please leave it there until then.
+
+## Keys
+
+| Key | |
+|---|---|
+| F11 | the new light off and on: the "before and after" |
+| Shift+F11 | starts or stops the snow |
+| Alt+Enter | full screen or window |
+| Ctrl+B | a clean picture, in the folder `Capture` |
+| M | the world map: drag it with the right mouse button, hold the left one on a place to see it from close |
+
+Everything else is in the options of the game, in the main menu or while playing: resolution, full screen, borderless or window, monitor, sharpness, light, snow, frame rate, films. Resolution, monitor and interface size change when the game starts again, the rest at once. Over the whole screen the world waits while you are in another program (not in network games). The launcher keeps your choices when you repair, update or install again.
+
+## Questions
+
+**Windows says the program is from an unknown publisher.** The launcher has no paid signature. If you downloaded it from this page, press *More info*, then *Run anyway*. The source is here, and the release has the checksums (`SHA256SUMS.txt`).
+
+**Windows 11 says that Smart App Control blocked it.** Some PCs have this protection on. It refuses every program that it does not know and that has no paid signature, and it offers no *Run anyway*; it would refuse the two DLLs of the mod as well. The only way is to turn it off (*Windows Security*, *App & browser control*), and that takes a protection away from your whole PC: it is your decision. [Microsoft explains it here](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions).
+
+**The antivirus took a file away.** It can happen with new programs that have no signature. Tell it to trust the folder of the game, open the launcher and press **Repair**.
+
+**Do my savegames still work?** Yes. The mod does not touch them, nor `Settings.cfg`.
+
+**Where do I buy the beasts?** In Nuova Ancaria, from five stable keepers of the game. You can look for them yourself, or open this:
+
+<details><summary>Show me where</summary>
+
+| Beast | Where | Gold |
+|---|---|---|
+| **Spaccarupe**, a gorilla of living rock | Crow's Rock Castle, among the cliffs | 40,072 |
+| **Zannabruma**, a shaggy brute with horns and tusks | Slater's Grave, at the foot of the snow | 42,288 |
+| **Bracerta**, a lizard of embers | Mascarell, north of the lava | 45,222 |
+| **Scarabronzo**, a bronze beetle | Oasis of Ahil-Tar, in the desert | 47,382 |
+| **Corvombra**, a giant raven | Bravewall, among dead trees, by a graveyard | 49,568 |
+
+</details>
+
+Each of them is sold once in a game, so take care of it. The skill Trading lowers the price, as for everything else. They are on sale in new games and in the copies of your games that you bring there with the launcher.
+
+**What does the launcher send?** Nothing about you. It asks this page for the news and for a newer version, and downloads the files from here. A newer launcher is accepted only with our signature.
+
+**Does it work online?** Not tested yet. For online games, for now, remove the mod or try it with friends who know, and always in Vanilla: whoever plays with you does not have the beasts of Nuova Ancaria.
+
+**Does it work with other mods?** The launcher has a page for them, **Other mods**: it recognizes those you already have and switches each of them on and off, and it adds the ones you download (a zip, rar or 7z file: drag it in). The game's own files never change, and a skin or a set of windows that you add is not covered by our pictures. Mods that bring graphics of their own (SacredBild, Ancaria Reforged, dgVoodoo2 and others) cannot run together with this one: the launcher puts them aside, and Remove puts them back. ReBorn is a game apart, with its own program: it stays as it is, without our graphics.
+
+**Steam repaired or updated the game and the mod is gone.** Open the launcher: it notices, and one press puts the files back.
+
+**Is AI involved?** Yes. The textures are repainted by AI models on my own PC, always starting from the original art, and the code is written with an AI assistant (Claude), under my direction.
+
+## Known problems
+
+- **Wood elf:** some of the game's armours do not fit the new model yet, and the body shows through in places. So she stays as in the game unless you choose the new one, in the launcher under **Help**.
+- **Characters and monsters** have the skins of the original game made sharper, but their shapes are still the original ones.
+- **The German version** of the game is accepted but has not been tried. Other versions are refused.
+- **The settings panel** (a small program, next to the game) is only in Italian for now, and is installed only if you choose Italian. The options inside the game are in English, German, French, Spanish and Italian.
+- **Online play** has not been tested.
+- **Parts of the world** may still show the original art here and there: the last buildings and objects come with the next version.
+
+Found something else? Open an [issue](../../issues), if you can with a picture (Ctrl+B) and the file that the launcher prepares for you (**Help**, *Do you want to ask us for a hand?*): it never contains your game keys. Please never attach `Settings.cfg` yourself: they are in there.
+
+## The source
+
+| Folder | |
+|---|---|
+| [`engine`](engine/SACRA-ANCARIA.md) | `ddraw.dll`, the engine: a modified version of [SacredBild](https://github.com/kirides/sacred-bild) by kirides |
+| [`texture-loader`](texture-loader) | `version.dll`, which brings the new files to the game |
+| [`launcher`](launcher) | the launcher |
+
+## License
+
+- **Code** (engine, `version.dll`, launcher): (C) 2026 Bardur, [GPL-3.0](LICENSE); the engine starts from [SacredBild](https://github.com/kirides/sacred-bild) by kirides. The libraries inside it keep their own licenses: [THIRD-PARTY.txt](THIRD-PARTY.txt).
+- **Artwork** (textures, menus, films, models): (C) 2026 Bardur, [CC BY-NC-ND 4.0](LICENSE-ART.txt). You may share the mod as it is, for free and with its name; you may not sell it or publish altered versions of the artwork without asking.
+
+Sacred was created by Ascaron. This is an unofficial fan project; all rights to the game belong to their owners.
+
+---
+
+## In italiano
+
+**Sacra Ancaria è un remaster grafico di Sacred Gold, di Bardur.** Gratis, per chi possiede il gioco: mondo ridipinto al doppio della risoluzione, luce nuova con giorno e notte, un mondo più vivo (orme nella neve, camini, foglie, temporali), mappa del mondo a tutto schermo, menu e filmati rifatti.
+
+**Installare:** scarica **`SacraAncaria.exe`** dall'[ultima versione](../../releases/latest), aprilo e premi **Installa**. È l'unico file che ti serve: trova il gioco da solo, scarica il resto (circa 16 GB) e lo mette al suo posto. Poi premi **Gioca**. Sul desktop resta l'icona «Sacra Ancaria», per giocare, leggere le novità e aggiornare.
+
+**Due modi di giocare**, si sceglie nel launcher: **Vanilla** è il gioco di sempre con la grafica nuova; **Nuova Ancaria** ha in più le nostre aggiunte, a cominciare da cinque bestie da cavalcare, in vendita da cinque stallieri lontani dall'inizio (40-50 mila monete; dove, è scritto più su, in *Where do I buy the beasts?*), e le sue partite stanno separate dalle altre.
+
+**Togliere:** nel launcher, **Aiuto** e poi **Togli**: il gioco torna esattamente com'era.
+
+**Se Windows avvisa** che il programma è di un autore sconosciuto: manca una firma a pagamento. Se l'hai scaricato da questa pagina, premi *Ulteriori informazioni* e poi *Esegui comunque*.
+
+**Serve** Sacred Gold in inglese (Steam o GOG), Windows 10 o 11 e una scheda grafica con DirectX 12.
+
+**Tasti:** F11 luce prima e dopo, Maiusc+F11 neve, Alt+Invio schermo intero o finestra, Ctrl+B foto, M mappa del mondo (si trascina col tasto destro). Il resto è nelle opzioni del gioco.
+
+**È una beta:** sul mio PC funziona tutto, adesso serve provarla sui vostri. Se qualcosa non va, in **Aiuto** il launcher prepara il file da mandarmi, e **Togli** rimette sempre il gioco com'era. La 1.0 arriverà da sola, col bottone *Aggiorna*.
+
+**Altre mod:** il launcher riconosce quelle che hai già, le accende e le spegne, e aggiunge quelle che scarichi. Non cambia mai i file del gioco.
+
+**Da sapere:** qua e là il mondo può avere ancora il disegno originale (gli ultimi edifici e oggetti arrivano con la prossima versione); il gioco online non è ancora stato provato; con alcune armature il nuovo modello dell'elfa silvana lascia vedere il corpo attraverso (per questo resta quella del gioco, finché non scegli la nuova in **Aiuto**).

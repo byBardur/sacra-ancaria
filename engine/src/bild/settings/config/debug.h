@@ -1,0 +1,43 @@
+#pragma once
+
+// [Debug] in SacredBild.ini (read by config.cpp): diagnostics.
+namespace Config
+{
+    struct Debug
+    {
+        bool d3dStats = false;         // per-second D3D7 call counts in the log
+        bool profiler = false;         // sample the render thread, dump hot spots on exit
+        int profilerIntervalUs = 500;
+        bool profilerWorldOnly = false;     // drop the samples from before the world was drawn (start-up, loading)
+        int menuTour = 0;              // seconds of each of the start menu's screens, shown one after the other (MenuTour); 0 = off
+        int tourLoad = 0;              // after the tour the first savegame is loaded and the world shown for so many seconds; 0 = not
+        std::string tourClicks;        // after the tour these places of the start menu are clicked instead, "0.5,0.38,2;...": places on the screen (0..1), seconds before each
+        bool twice = false;            // and loaded once more from the world, before anything is shown or recorded (a copy with its hero moved)
+        int windows = 0;               // the tour's world: the game's own windows (inventory, log book, map ...) one after the other, so many seconds each
+        int pictures = 0;              // the tour's world: a picture every so many seconds from then on, and nothing after it
+        int zooms = 0;                 // and with 1 each of them three times: from the farthest zoom, from the closest, from between
+        int closer = 0;                // the tour's world: so many notches of the wheel closer, once it is shown
+        std::string walk;              // the tour's world: where the hero is sent, "0.64,0.63,5;0.5,0.62,4": places on the screen (0..1) and seconds (below 0: only the cursor goes there, for a picture; "0.6,0.5,2r": the right button, a combat art; "-1,0,...": at the nearest enemy)
+        int frames = 0;                // the tour's world: that many frames in a row recorded while it zooms and while the hero walks (Screenshot::series)
+        int rain = -1;                 // the rain the light shows, 0..100, whatever the game's weather; -1 = that. Only for looking at it
+        int storm = 0;                 // lightning every so many seconds, whatever the weather; 0 = when the rain has it
+        float hour = -1.0f;            // the hour the light shows (22.3), whatever the game's clock says; -1 = the clock's. Only for looking at it
+        bool original = false;         // the game as it was, for a film's "before": none of Ancaria's pictures, its light and what it adds
+        int ways = 0;                  // the tour's home and world: the window goes through its ways (WindowMode), so many seconds each; 0 = not
+        std::string film;              // "movie\\Intro.wmv": played in the place of the first film of the start
+        bool uiTrace = false;          // Scroll Lock logs one UI frame's draws with their frames and callers
+        // Minidump next to the exe when the game crashes: 0 = off, 1 = stacks and the memory they point to, 2 = all memory.
+        int crashDump = 1;
+        // Movies always through the fallback (DirectShow into a system memory surface) instead of Media Foundation.
+        bool movieFallback = false;
+        // Compare Granny's CPU skinning with per-vertex weights (groundwork for skinning on the GPU).
+        bool skinCheck = false;
+        // With [Render] AnimationThreads: every 2 s the controls are sampled on one thread and on the threads from the
+        // same state and the results compared; a difference keeps the walk on one thread.
+        bool animationCheck = false;
+        // Backend=nvrhi: the API's validation (D3D12 debug layer, Vulkan's VK_LAYER_KHRONOS_validation) and NVRHI's; slow.
+        bool rhiValidation = false;
+        bool rhiDred = false;       // [Debug] RhiDred: D3D12 breadcrumbs and page faults in the log when the GPU device is removed
+    };
+    inline Debug debug;
+}

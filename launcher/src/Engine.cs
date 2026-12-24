@@ -1,0 +1,608 @@
+// Sacra Ancaria launcher. Copyright (C) 2026 Bardur. GPL-3.0-or-later, see LICENSE.
+// Install, repair, remove. The order is what keeps the game safe: first the big files, which nothing reads until ddraw.dll is
+// there, then a copy of every file that gets replaced, the two DLLs last. Until that last step the game starts as it always did.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text;
+using System.Threading;
+
+namespace SacraAncaria
+{
+    public class Options { public bool Elf; public string Lang = "en"; public List<string> PartDirs = new List<string>(); }
+
+    public class Engine
+    {
+        public const string KEEP = "Sacra Ancaria - backup", OFF = ".spento";       // OFF: how the settings panel switches the mod off
+        public readonly Manifest M; public readonly string Game;
+        public Action<string> Log = delegate { };
+        public Action<string, object[], long, long> Progress = delegate { };        // text key, arguments, bytes done, bytes in all
+        public CancellationToken Stop = CancellationToken.None;
+        public static string ChoicesDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sacra Ancaria");
+#if TEST
+        public static long FailAfter = -1; public static int FailCode; public static string DieAt; public static long FreeSpace = -1;
+        static long written;
+        static void Fault(int n) { if (FailAfter >= 0 && (written += n) > FailAfter) throw new IOException("test fault", FailCode); }
+        static void Die(string at) { if (DieAt == at) Process.GetCurrentProcess().Kill(); }
+#else
+        static void Fault(int n) { }
+        static void Die(string at) { }
+#endif
+        State st; long done, total;
+        void Step(string key, long n, params object[] a) { done += n; Progress(key, a, Math.Min(done, total), total); }
+
+        public Engine(Manifest m, string game) { M = m; Game = Path.GetFullPath(game).TrimEnd('\\'); st = Load(); }
+
+        string G(string rel) { return Path.Combine(Game, rel); }
+        string Keep(string rel) { return Path.Combine(Game, KEEP, "old", rel); }
+        string Fresh(string rel) { return Path.Combine(Game, KEEP, "new", rel); }
+        string Diary { get { return Path.Combine(Game, KEEP, "state.json"); } }
+
+        // ------------------------------------------------------------------ looking, nothing changes
+
+        State Load()
+        {
+            if (!File.Exists(Diary)) return null;
+            string t = Util.Text(Diary); State s = null; try { s = Util.Json().Deserialize<State>(t); } catch (Exception) { }
+            if (s == null || s.files == null) throw new SetupError("diary", Diary); return s;
+        }
+        void Save() { Util.WriteAll(Diary, Encoding.UTF8.GetBytes(Util.Json().Serialize(st))); }
+
+        public string Phase { get { return st == null ? "none" : st.phase; } }
+        public string Installed { get { return st == null ? null : st.version; } }
+        public State Current { get { return st; } }
+
+        public ExeInfo Exe()
+        {
+            long s = Util.PeStamp(G("Sacred.exe")); return M.exes.Find(e => e.stamp == s);
+        }
+
+        public bool Running()
+        {
+            foreach (var name in new[] { "Sacred", "GameServer", "Testapp" })
+                foreach (var p in Process.GetProcessesByName(name))
+                    using (p)
+                    {
+                        string f = ImageOf(p.Id);
+                        if (f == null || f.StartsWith(Game + "\\", StringComparison.OrdinalIgnoreCase)) return true;      // unknown: better safe
+                    }
+            return false;
+        }
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(int access, bool inherit, int id);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder s, ref int n);
+        static string ImageOf(int id)
+        {
+            var h = OpenProcess(0x1000, false, id); if (h == IntPtr.Zero) return null;
+            try { var s = new StringBuilder(1024); int n = 1024; return QueryFullProcessImageName(h, 0, s, ref n) ? s.ToString() : null; }
+            finally { CloseHandle(h); }
+        }
+
+        [DllImport("d3d12.dll")] static extern int D3D12CreateDevice(IntPtr adapter, int level, ref Guid iid, IntPtr device);
+        public static bool DirectX12()
+        {
+            var id = new Guid("189819f1-1db6-4b57-be54-1821339b85f7");            // ID3D12Device; no device is made, only asked for
+            try { return D3D12CreateDevice(IntPtr.Zero, 0xb000, ref id, IntPtr.Zero) >= 0; } catch (Exception) { return false; }
+        }
+
+        bool Wanted(Item i, bool elf, string lang) { return (i.option == "" || i.option == "elf" && elf) && (i.lang == "" || i.lang == lang); }
+        public List<Item> Items(Options o) { return M.files.FindAll(i => Wanted(i, o.Elf, o.Lang)); }
+
+        // Already installed, as far as the diary knows (a repair reads it all again).
+        public bool There(Item i)
+        {
+            if (st == null) return false;
+            string f = i.kind == "data" ? G(i.path) : Fresh(i.path); var e = st.Find(i.path);
+            return File.Exists(f) && new FileInfo(f).Length == i.size && (i.kind != "data" || e != null && e.sha == i.sha256);
+        }
+        public long ToFetch(Options o, Source src)
+        {
+            var groups = new HashSet<string>(Items(o).Where(i => !There(i)).Select(i => i.group)); return src.Missing(groups).Sum(p => p.size);
+        }
+
+        public long Needed(Options o)
+        {
+            long n = 0;
+            foreach (var i in Items(o))
+            {
+                if (i.kind != "data") { n += i.size; continue; }
+                string f = G(i.path); bool ours = st != null && st.Find(i.path) != null;
+                long there = ours && File.Exists(f) ? new FileInfo(f).Length : 0;
+                n += Math.Max(0, i.size - there);
+            }
+            string mod = G("remaster\\Pak\\models.pak"); long models = Length("PAK\\models.pak");
+            if (o.Elf && !File.Exists(mod) && models > 0) n += models + (16 << 20);
+            if (M.nuova != null && !HasNew) n += models + (64 << 20);
+            return n;
+        }
+        long Length(string rel) { var f = new FileInfo(G(rel)); return f.Exists ? f.Length : 0; }
+        public long Free()
+        {
+#if TEST
+            if (FreeSpace >= 0) return FreeSpace;
+#endif
+            return FreeOf(Game);
+        }
+        public static long FreeOf(string dir)
+        {
+            while (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) dir = Path.GetDirectoryName(dir);
+            ulong a, b, c; return GetDiskFreeSpaceEx(dir, out a, out b, out c) ? (long)Math.Min(a, long.MaxValue) : 0;
+        }
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool GetDiskFreeSpaceEx(string dir, out ulong mine, out ulong all, out ulong free);
+
+        public bool CanWrite() { return Util.Writable(Game); }
+        // For a game in a folder where only the administrator writes («Program Files»): whoever plays may write in it too, as in the folders of Steam. Without it
+        // the choice of the way to play and the settings would not reach the game. Asked for once, when installing; taken back when the mod goes. The rule is for
+        // who sits at this computer (INTERACTIVE): folders have none of their own for it, so what is taken back is exactly what was added.
+        public static void Share(Manifest m, string game, bool yes)
+        {
+            var e = new Engine(m, game); if (e.Exe() == null || Util.IsLink(e.Game) || Path.GetPathRoot(e.Game).TrimEnd('\\') == e.Game) throw new SetupError("no_game", e.Game);      // only the folder of a Sacred it knows
+            var d = new DirectoryInfo(e.Game); var a = d.GetAccessControl(AccessControlSections.Access);
+            var rule = new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.InteractiveSid, null), FileSystemRights.Modify, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow);
+            if (yes) a.AddAccessRule(rule); else a.RemoveAccessRuleSpecific(rule); d.SetAccessControl(a);
+        }
+
+        // Put in by hand, by whoever makes the mod: this program then only plays, it never installs over it or removes it.
+        public bool ByHand { get { return st == null && File.Exists(G("remaster\\sacred_motore.ini")) && Directory.GetDirectories(G("remaster"), "backup_prima*").Length > 0; } }
+        // Nuova Ancaria was built and is still there.
+        public bool HasNew { get { return st != null && st.nuovaSource != null && st.files.Where(e => e.kind == "new").All(e => File.Exists(G(e.path))); } }
+        // Quick look at every start: files that an antivirus or a repair of the game took away or changed in size.
+        public List<string> Broken()
+        {
+            var l = new List<string>(); if (st == null || st.phase != "installed" || st.version != M.version) return l;     // another version: that is an update, nothing is missing
+            foreach (var i in Items(new Options { Elf = st.elf, Lang = st.lang })) if (i.kind == "data" || i.kind == "switch") if (Length(i.path) != i.size && !(i.kind == "switch" && File.Exists(G(i.path) + OFF))) l.Add(i.path);
+            foreach (var e in st.files) if ((e.kind == "ini" || e.kind == "built" || e.kind == "new") && !File.Exists(G(e.path))) l.Add(e.path);
+            return l;
+        }
+
+        // Everything that can stop an installation is looked at here, before the first change.
+        public void Check(Options o, Source src)
+        {
+            if (!File.Exists(G("Sacred.exe"))) throw new SetupError("no_game", Game);
+            if (Exe() == null) throw new SetupError("unknown_exe", "0x" + Util.PeStamp(G("Sacred.exe")).ToString("X8"));
+            if (Running()) throw new SetupError("running");
+            foreach (var d in new[] { "ancaria", "remaster", "remaster\\Pak", "ancaria\\film", Nuova.Folder, KEEP })          // a link leads out of the game: never through it
+                if (Util.IsLink(G(d))) throw new SetupError("link", G(d));
+            if (ByHand) throw new SetupError("link", G("remaster"));
+            if (!CanWrite()) throw new SetupError("no_rights", Game);
+            var items = Items(o);
+            try { if (items.Any(i => i.size >= 1L << 32) && new DriveInfo(Path.GetPathRoot(Game)).DriveFormat.StartsWith("FAT")) throw new SetupError("fat32"); }
+            catch (ArgumentException) { }
+            long need = Needed(o) + (300L << 20), free = Free();
+            if (free < need) throw new SetupError("no_space", Size(need), Size(free));
+            var miss = src.Missing(new HashSet<string>(items.Where(i => !There(i)).Select(i => i.group)));
+            if (miss.Count > 0 && !src.Online) throw new SetupError("part_missing", string.Join(", ", miss.Select(p => p.name)));
+        }
+
+        public static string Size(long n) { return n >= 1000000000 ? (n / 1e9).ToString("0.0") + " GB" : Math.Max(1, n / 1000000) + " MB"; }
+
+        // ------------------------------------------------------------------ install and repair
+
+        public List<string> Notes = new List<string>();                          // things the player should know at the end
+
+        public void Install(Options o, bool repair = false)
+        {
+            using (Alone()) using (var src = new Source(M, o.PartDirs, Stop) { Log = Log })
+            {
+                Check(o, src);
+                bool fresh = st == null;
+                if (fresh) st = new State { version = M.version, phase = "installing", lang = o.Lang, elf = o.Elf, started = DateTime.UtcNow.ToString("s") };
+                if (!fresh) Suspend();
+                bool verify = repair || !fresh;                                  // what is already there is read again: only what differs is fetched
+                st.phase = "installing"; st.elf = o.Elf; st.lang = o.Lang; st.version = M.version;
+                MakeDir(KEEP); Die("folder"); Save(); ReadMe(); Die("diary");
+                Log((fresh ? "install " : repair ? "repair " : "continue ") + M.version + " in " + Game + ", elf=" + o.Elf + ", lang=" + o.Lang + ", parts here: " + src.LocalParts + "/" + M.parts.Count);
+                var items = Items(o);
+                DropStale(items, o);
+                Snapshot();
+                long models = Length("PAK\\models.pak"), all = items.Sum(i => i.size), elf = o.Elf ? models : 0;
+                done = 0; total = Math.Max(1, all + elf + (M.nuova != null ? models : 0));
+                foreach (var i in items.Where(i => i.kind != "data")) { Write(src, i, Fresh(i.path), true); st.done.Remove(i.path); }      // small, first: the elf needs hers
+                foreach (var i in items.Where(i => i.kind == "data"))
+                {
+                    Own(i.path, "data"); Write(src, i, G(i.path), verify);
+                    st.Find(i.path).sha = i.sha256; st.done.Remove(i.path); Save();
+                    Die("after:" + i.path);
+                }
+                done = all; Elf(o, repair);
+                Stop.ThrowIfCancellationRequested(); Die("before-new");
+                done = all + elf; NewAncaria(o, repair);
+                Stop.ThrowIfCancellationRequested();
+                Die("before-switch");
+                if (Running()) throw new SetupError("running");
+                st.phase = "switching"; Save();
+                Switch();
+                Mods.Settle(Game, Log); Mods.Mark(Game, Log); Log("installed");
+            }
+        }
+
+        // The moment the mod goes in: settings, then the two DLLs. Everything needed is already checked and on this disk.
+        void Switch()
+        {
+            var o = new Options { Elf = st.elf, Lang = st.lang };
+            foreach (var i in Items(o).Where(i => i.kind == "ini"))
+            {
+                bool mine = st.Find(i.path) != null && st.Find(i.path).sha != null; string dest = G(i.path), text;
+                Own(i.path, "ini", true);
+                string template = Ini.Latin.GetString(Util.Read(Fresh(i.path)));
+                string had = File.Exists(dest) ? Ini.Latin.GetString(Util.Read(dest)) : null;
+                string[][] force; if (!M.force.TryGetValue(i.path, out force)) force = new string[0][];
+                if (had == null) text = Choices(i.path, template, force);                                       // from an earlier installation, if any
+                else if (mine) { text = had; foreach (var x in Ini.All(template)) if (Ini.Get(text, x[0], x[1]) == null) text = Ini.Set(text, x[0], x[1], x[2]); }
+                else text = Choices(i.path, Adopt(i.path, had), force);                                         // the player had SacredBild already
+                foreach (var f in force) text = Ini.Set(text, f[0], f[1], Ini.Get(template, f[0], f[1]));
+                Util.WriteAll(dest, Ini.Latin.GetBytes(text)); st.Find(i.path).sha = "written"; Save();
+            }
+            foreach (var i in Items(o).Where(i => i.kind == "switch").OrderBy(i => i.path == "ddraw.dll" ? 1 : 0))
+            {
+                string dest = G(i.path), off = dest + OFF; var old = st.Find(i.path);
+                if (old != null && File.Exists(off) && (Util.ShaFile(off) == old.sha || Util.ShaFile(off) == i.sha256)) Util.Delete(off);
+                Own(i.path, "switch", true);
+                string tmp = dest + ".sa-tmp";
+                MakeDir(Path.GetDirectoryName(i.path));
+                Util.Copy(Fresh(i.path), tmp);
+                if (Util.ShaFile(tmp) != i.sha256) throw new IOException(i.path + " copied badly");
+                st.Find(i.path).sha = i.sha256; Save();
+                Die("switch:" + i.path);
+                Util.Replace(tmp, dest);
+            }
+            st.phase = "installed"; st.done.Clear(); Save();                       // «new» stays (a few MB): a repair then needs no download for it
+        }
+
+        // An update or a repair writes over files the engine reads: meanwhile the game is the one of before.
+        void Suspend()
+        {
+            foreach (var e in st.files.Where(e => e.kind == "switch").OrderBy(e => e.path == "ddraw.dll" ? 0 : 1))
+                if (e.had) { if (File.Exists(Keep(e.path))) { Util.Copy(Keep(e.path), G(e.path) + ".sa-tmp"); Util.Replace(G(e.path) + ".sa-tmp", G(e.path)); } }
+                else if (File.Exists(G(e.path))) Util.Delete(G(e.path));
+        }
+
+        // The player's own SacredBild.ini: the values of the mod go in, but what the player chose there (size, window, frames, ...) stays.
+        string Adopt(string path, string text)
+        {
+            string[][] set, choices; if (!M.set.TryGetValue(path, out set)) return text;
+            if (M.choices == null || !M.choices.TryGetValue(path, out choices)) choices = new string[0][];
+            // without a Fullscreen line SacredBild makes a window of the chosen size, or one as large as the screen
+            bool window = Ini.Get(text, "Display", "Fullscreen") == null && (Ini.Get(text, "Display", "Width") ?? "0") != "0";
+            foreach (var x in set)
+            {
+                string had = Ini.Get(text, x[0], x[1]); var c = choices.FirstOrDefault(y => Same(y, x));
+                if (c == null || had == null || had == c[2]) text = Ini.Set(text, x[0], x[1], window && x[1] == "Fullscreen" ? "0" : x[2]);
+            }
+            return text;
+        }
+        static bool Same(string[] a, string[] b) { return a[0].Equals(b[0], StringComparison.OrdinalIgnoreCase) && a[1].Equals(b[1], StringComparison.OrdinalIgnoreCase); }
+
+        // A run that stopped in the middle of the last step or of a removal is finished without asking.
+        public bool Finish()
+        {
+            if (st == null) { Leftover(); return false; }
+            if (st.phase != "switching" && st.phase != "removing" || Running()) return false;
+            Log("finishing: " + st.phase);
+            if (st.phase == "removing") { Remove(); return true; }
+            using (Alone()) { foreach (var i in Items(new Options { Elf = st.elf, Lang = st.lang })) if (i.kind != "data" && i.kind != "delta" && !File.Exists(Fresh(i.path))) return false; Switch(); }
+            return true;
+        }
+
+        // The backup folder without its diary: stopped in the very first or the very last moment, there is nothing of the player's in it.
+        void Leftover()
+        {
+            string k = Path.Combine(Game, KEEP); if (!Directory.Exists(k) || Util.IsLink(k)) return;
+            foreach (var f in new[] { "state.json.sa-tmp", "READ ME.txt", "READ ME.txt.sa-tmp" }) Util.Delete(Path.Combine(k, f));
+            if (!Left(k).Any()) Util.DeleteDir(k, false);
+        }
+
+        void Write(Source src, Item it, string dest, bool verify)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(dest));
+            int blocks = (int)((it.size + M.block - 1) / M.block), sure = 0; st.done.TryGetValue(it.path, out sure);
+            var buf = new byte[(int)Math.Min(M.block, Math.Max(it.size, 1))];
+            using (var f = Util.Open(dest, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read))
+            using (var sha = SHA256.Create())
+            {
+                bool whole = f.Length == it.size && !st.done.ContainsKey(it.path);
+                if (!whole && !st.done.ContainsKey(it.path)) { st.done[it.path] = 0; Save(); }
+                if (f.Length != it.size) f.SetLength(it.size);                      // takes the space now: a full disk shows at once
+                int fetched = 0;
+                for (int b = 0; b < blocks; b++)
+                {
+                    Stop.ThrowIfCancellationRequested();
+                    int n = (int)Math.Min(M.block, it.size - (long)b * M.block); bool ok = false;
+                    if (verify && (whole || b < sure + 8))                         // beyond what the diary counts there is nothing to read
+                    {
+                        f.Position = (long)b * M.block;
+                        ok = Util.Fill(f, buf, n) == n && Util.Same(sha.ComputeHash(buf, 0, n), it.Hash(b));
+                    }
+                    if (!ok)
+                    {
+                        src.Block(it, b, buf, n);
+                        Fault(n);
+                        f.Position = (long)b * M.block; f.Write(buf, 0, n);
+                        if (++fetched % 8 == 0 && !whole) { f.Flush(true); st.done[it.path] = b + 1; Save(); }
+                    }
+                    Step(ok ? "check" : "copy", n, it.path);
+                }
+                f.Flush(true);
+                if (fetched > 0) Log(it.path + ": " + fetched + " of " + blocks + " blocks written");
+            }
+        }
+
+        // ------------------------------------------------------------------ the elf: built here, from the player's own models.pak
+
+        const int DESC = 1194;
+        void Elf(Options o, bool repair)
+        {
+            const string rel = "remaster\\Pak\\models.pak", cache = "remaster\\Pak\\Models.tmp";
+            if (!o.Elf) return;
+            string src = G("PAK\\models.pak"), dest = G(rel);
+            if (!File.Exists(src)) { Notes.Add("elf_skipped"); Log("no PAK\\models.pak"); return; }
+            var info = new FileInfo(src); string stamp = M.version + "|" + info.Length + "|" + info.LastWriteTimeUtc.Ticks;
+            if (st.modelsSource == stamp && File.Exists(dest) && (!repair || Util.ShaFile(dest) == st.modelsSha)) { CacheOf(cache); return; }
+            var fresh = new List<KeyValuePair<int, byte[][]>>();
+            int count; long[][] index;
+            using (var f = Util.Open(src, FileMode.Open, FileAccess.Read, FileShare.Read)) using (var r = new BinaryReader(f))
+            {
+                var head = r.ReadBytes(0x100);
+                if (head.Length < 0x100 || head[0] != 'M' || head[1] != 'D' || head[2] != 'L' || head[3] != 3) { Notes.Add("elf_skipped"); return; }
+                count = BitConverter.ToInt32(head, 4); int models = BitConverter.ToInt32(head, 8);
+                if (count <= 0 || count > 1 << 20 || models > count) { Notes.Add("elf_skipped"); return; }
+                index = new long[count][];
+                for (int i = 0; i < count; i++) index[i] = new long[] { r.ReadUInt32(), r.ReadUInt32(), r.ReadUInt32() };
+                foreach (var want in M.models)
+                    for (int i = 0; i < models; i++)
+                    {
+                        f.Position = index[i][1]; var name = r.ReadBytes(32); int z = Array.IndexOf(name, (byte)0); if (z < 0) z = 32;
+                        if (!Encoding.ASCII.GetString(name, 0, z).Equals(want.name, StringComparison.OrdinalIgnoreCase)) continue;
+                        f.Position = index[i][1]; var desc = r.ReadBytes(DESC); int len = BitConverter.ToInt32(desc, 0x28);
+                        if (index[i][0] != 0x40 || BitConverter.ToUInt32(desc, 0x24) != index[i][1] + DESC || len <= 0 || len > 64 << 20) break;
+                        var old = r.ReadBytes(len);
+                        if (Util.Sha(old) != want.from) break;
+                        var made = Util.Patch(old, Util.Read(Fresh(want.delta)));
+                        if (Util.Sha(made) != want.to) throw new IOException("the model of " + want.name + " came out wrong");
+                        fresh.Add(new KeyValuePair<int, byte[][]>(i, new[] { desc, made })); break;
+                    }
+            }
+            if (fresh.Count != M.models.Count) { Notes.Add("elf_skipped"); Log("the elf models of this game are not the ones expected: " + fresh.Count + " of " + M.models.Count); return; }
+            Own(rel, "built");
+            string tmp = dest + ".sa-tmp";
+            using (var a = Util.Open(src, FileMode.Open, FileAccess.Read, FileShare.Read)) using (var b = Util.Open(tmp, FileMode.Create, FileAccess.ReadWrite, FileShare.Read))
+            {
+                var buf = new byte[4 << 20]; int n;
+                while ((n = a.Read(buf, 0, buf.Length)) > 0) { Stop.ThrowIfCancellationRequested(); Fault(n); b.Write(buf, 0, n); Step("elf", n); }
+                foreach (var x in fresh)
+                {
+                    b.Seek(0, SeekOrigin.End); long end = b.Position; var desc = x.Value[0]; var made = x.Value[1];
+                    BitConverter.GetBytes((uint)(end + DESC)).CopyTo(desc, 0x24); BitConverter.GetBytes((uint)made.Length).CopyTo(desc, 0x28);
+                    b.Write(desc, 0, DESC); b.Write(made, 0, made.Length); b.Write(new byte[made.Length], 0, made.Length);
+                    b.Position = 0x100 + 12 * x.Key;                                 // the entry counts the model twice, as the game's own do
+                    b.Write(BitConverter.GetBytes(0x40u), 0, 4); b.Write(BitConverter.GetBytes((uint)end), 0, 4); b.Write(BitConverter.GetBytes((uint)(DESC + 2 * made.Length)), 0, 4);
+                }
+                b.Flush(true);
+            }
+            st.modelsSha = Util.ShaFile(tmp); Util.Replace(tmp, dest);
+            st.modelsSource = stamp; st.Find(rel).sha = st.modelsSha; Save();
+            Log("models.pak built from the player's own, " + st.modelsSha);
+            CacheOf(cache);
+        }
+
+        // The game rewrites its list of models when models.pak changes: with this copy it does so here and not in its own PAK folder.
+        void CacheOf(string rel)
+        {
+            string from = G("PAK\\Models.tmp"); if (File.Exists(G(rel)) || !File.Exists(from)) return;
+            Own(rel, "cache"); Util.Copy(from, G(rel));
+        }
+
+        // ------------------------------------------------------------------ Nuova Ancaria: built here too, see Nuova.cs
+
+        List<string[]> Made(bool elf)                                            // file to make in its folder, the player's file it is made from
+        {
+            var l = new List<string[]> { new[] { "Pak\\Items.pak", "PAK\\Items.pak" }, new[] { "Pak\\Creature.pak", "PAK\\Creature.pak" }, new[] { "bin\\Balance.bin", "bin\\Balance.bin" }, new[] { "Pak\\sndProfiles.pak", "PAK\\sndProfiles.pak" } };
+            if (Directory.Exists(G("scripts"))) foreach (var d in Directory.GetDirectories(G("scripts")))
+                { string f = "scripts\\" + Path.GetFileName(d) + "\\global.res"; if (File.Exists(G(f))) l.Add(new[] { f, f }); }
+            foreach (var f in Nuova.Scripts(Game)) l.Add(new[] { f, f });
+            l.Add(new[] { "Pak\\models.pak", elf && File.Exists(G("remaster\\Pak\\models.pak")) ? "remaster\\Pak\\models.pak" : "PAK\\models.pak" });
+            return l;
+        }
+
+        void NewAncaria(Options o, bool repair)
+        {
+            if (M.nuova == null) return;
+            var made = Made(o.Elf); string stamp = M.version;
+            foreach (var x in made) { var f = new FileInfo(G(x[1])); stamp += "|" + x[1] + (f.Exists ? "," + f.Length + "," + f.LastWriteTimeUtc.Ticks : ""); }
+            Func<string[], Entry> entry = x => st.Find(Nuova.Folder + "\\" + x[0]);
+            if (st.nuovaSource == stamp && HasNew && (!repair || made.All(x => entry(x) == null || Util.ShaFile(G(entry(x).path)) == entry(x).sha))) return;
+            st.nuovaSource = null; Save();
+            try
+            {
+                foreach (var x in made) if (!File.Exists(G(x[1]))) throw new NotThese("no " + x[1]);
+                if (!made.Any(x => x[0].EndsWith("StartCode.bin", StringComparison.OrdinalIgnoreCase))) throw new NotThese("no StartCode.bin");
+                foreach (var x in made)
+                {
+                    Stop.ThrowIfCancellationRequested();
+                    string rel = Nuova.Folder + "\\" + x[0], dest = G(rel), name = Path.GetFileName(x[0]).ToLowerInvariant();
+                    if (name == "models.pak")
+                    {
+                        Own(rel, "new"); if (File.Exists(dest)) Util.Delete(dest);               // the space for one is enough
+                        Nuova.Models(G(x[1]), dest + ".sa-tmp", M.nuova, f => Util.Read(Fresh(f)), n => { Stop.ThrowIfCancellationRequested(); Fault(n); Step("new", n); });
+                        st.Find(rel).sha = Util.ShaFile(dest + ".sa-tmp"); Util.Replace(dest + ".sa-tmp", dest); Save(); continue;
+                    }
+                    var a = Util.Read(G(x[1]));
+                    var b = name == "items.pak" ? Nuova.Items(a, M.nuova) : name == "creature.pak" ? Nuova.Creatures(a, M.nuova) : name == "balance.bin" ? Nuova.Balance(a, M.nuova) : name == "startcode.bin" ? Stables.Script(a, M.nuova)
+                        : name == "global.res" ? Nuova.Texts(a, M.nuova, Path.GetFileName(Path.GetDirectoryName(x[0]))) : Nuova.Voices(a);
+                    if (b == null) { Log("left as it is: " + x[1]); continue; }
+                    Own(rel, "new"); Util.WriteAll(dest, b); st.Find(rel).sha = Util.Sha(b); Save();
+                }
+                st.nuovaSource = stamp; Save(); Log("Nuova Ancaria built from the player's own files");
+            }
+            catch (NotThese e)
+            {
+                Log("Nuova Ancaria left out: " + e.Message); Notes.Add("new_skipped");
+                foreach (var e2 in st.files.Where(x => x.kind == "new").ToArray()) { Restore(e2); st.files.Remove(e2); }
+                Save();
+            }
+        }
+
+        // ------------------------------------------------------------------ copies of what gets replaced
+
+        // From here on `rel` is the launcher's; what was there before moves to the backup folder (copy: stays in place too).
+        void Own(string rel, string kind, bool copy = false)
+        {
+            var known = st.Find(rel);
+            if (known != null) { if (known.had && !File.Exists(Keep(rel))) KeepOld(rel, copy); return; }      // stopped before the copy: it is still the old one
+            MakeDir(Path.GetDirectoryName(rel));
+            string f = G(rel); var e = new Entry { path = rel, kind = kind, had = File.Exists(f) };
+            if (e.had) e.oldSha = Util.ShaFile(f);
+            st.files.Add(e); Save();
+            if (e.had) KeepOld(rel, copy);
+        }
+
+        void KeepOld(string rel, bool copy)
+        {
+            string k = Keep(rel); Directory.CreateDirectory(Path.GetDirectoryName(k));
+            if (!copy) { Util.Normal(G(rel)); Util.Replace(G(rel), k); }
+            else
+            {
+                string tmp = k + ".sa-tmp"; Util.Copy(G(rel), tmp); Util.Normal(tmp);
+                if (Util.ShaFile(tmp) != st.Find(rel).oldSha) throw new IOException("the copy of " + rel + " is not the same");
+                Util.Replace(tmp, k);
+            }
+            Log("kept a copy of " + rel);
+        }
+
+        void MakeDir(string rel)
+        {
+            if (string.IsNullOrEmpty(rel) || Directory.Exists(G(rel))) return;
+            MakeDir(Path.GetDirectoryName(rel));
+            if (!st.dirs.Contains(rel)) st.dirs.Add(rel);
+            if (rel != KEEP) Save();
+            Directory.CreateDirectory(G(rel));
+        }
+
+        // Files that the game and the engine write by themselves: the ones already there come back as they were.
+        void Snapshot()
+        {
+            if (st.Find("PAK\\Texture.TMP") != null) return;
+            foreach (var rel in new[] { "PAK\\Models.tmp", "PAK\\Texture.TMP" }.Concat(M.generated.SelectMany(Matches)))
+            {
+                if (st.Find(rel) != null) continue;
+                var e = new Entry { path = rel, kind = "written", had = File.Exists(G(rel)) };
+                if (e.had) { if (new FileInfo(G(rel)).Length > 256 << 20) continue; e.oldSha = Util.ShaFile(G(rel)); }
+                st.files.Add(e); if (e.had) KeepOld(rel, true);
+            }
+            Save();
+        }
+
+        IEnumerable<string> Matches(string pattern)
+        {
+            string d = Path.GetDirectoryName(pattern); if (!Directory.Exists(G(d))) return new string[0];
+            return Directory.GetFiles(G(d), Path.GetFileName(pattern)).Select(f => Path.Combine(d, Path.GetFileName(f))).ToArray();
+        }
+
+        // Files of an earlier version, or of a choice changed meanwhile (the elf, the language).
+        void DropStale(List<Item> items, Options o)
+        {
+            foreach (var e in st.files.ToArray())
+            {
+                if (e.kind == "written" || items.Any(i => string.Equals(i.path, e.path, StringComparison.OrdinalIgnoreCase))) continue;
+                if ((e.kind == "built" || e.kind == "cache") && o.Elf || e.kind == "new" && M.nuova != null) continue;
+                Log("no longer needed: " + e.path); Restore(e); st.files.Remove(e); if (e.kind == "built") st.modelsSource = null; Save();
+            }
+        }
+
+        // ------------------------------------------------------------------ remove
+
+        // What is really in a folder: a file that somebody still holds after it was deleted has only its name left, and not for long.
+        static List<string> Left(string dir) { return Directory.EnumerateFileSystemEntries(dir).Where(f => File.Exists(f) || Directory.Exists(f)).ToList(); }
+
+        void Restore(Entry e)
+        {
+            string f = G(e.path), k = Keep(e.path);
+            if (File.Exists(k)) { Directory.CreateDirectory(Path.GetDirectoryName(f)); if (File.Exists(f)) Util.Normal(f); Util.Replace(k, f); }
+            else if (!e.had && File.Exists(f)) { Util.Normal(f); Util.Delete(f); }       // had and no copy: never touched
+            if (File.Exists(f + ".sa-tmp")) Util.Delete(f + ".sa-tmp");
+            if (e.kind == "switch" && File.Exists(f + OFF) && Util.ShaFile(f + OFF) == e.sha) Util.Delete(f + OFF);
+        }
+
+        public void Remove()
+        {
+            using (Alone())
+            {
+                if (st == null) throw new SetupError("not_installed");
+                if (Running()) throw new SetupError("running");
+                if (!CanWrite()) throw new SetupError("no_rights", Game);
+                foreach (var d in new[] { "ancaria", "remaster", KEEP }) if (Util.IsLink(G(d))) throw new SetupError("link", G(d));
+                foreach (var e in st.files) if (File.Exists(Keep(e.path)) && Util.ShaFile(Keep(e.path)) != e.oldSha) throw new SetupError("copy_changed", Keep(e.path));
+                Mods.Undo(Game, Log);                                             // first the mods of other people: theirs is the last word on their own files
+                if (st.phase != "removing") { if (st.phase == "installed") Remember(); st.phase = "removing"; Save(); }
+                Log("remove from " + Game);
+                var order = st.files.OrderBy(e => e.path == "ddraw.dll" ? 0 : e.kind == "switch" ? 1 : e.kind == "ini" ? 2 : 3).ToList();
+                var check = order.Where(e => e.had).ToList(); int k = 0;
+                foreach (var e in order) { Progress("remove", new object[] { e.path }, ++k, order.Count); Restore(e); Die("removed:" + k); }
+                bool noted = st.Find("PAK\\Texture.TMP") != null;                  // stopped before Snapshot: what is there is the player's
+                if (noted) foreach (var rel in M.generated.SelectMany(Matches).ToArray()) if (st.Find(rel) == null || !st.Find(rel).had) Util.Delete(G(rel));
+                var wrong = check.Where(e => !File.Exists(G(e.path)) || Util.ShaFile(G(e.path)) != e.oldSha).Select(e => e.path).ToList();
+                if (wrong.Count > 0) throw new SetupError("not_same", string.Join(", ", wrong));
+                string games = Nuova.Folder + "\\save";
+                foreach (var d in st.dirs.Where(d => d != KEEP).Concat(new[] { "remaster\\backup_pannello", games, Nuova.Folder, "remaster" }).Distinct().OrderByDescending(d => d.Length))
+                    if (Directory.Exists(G(d)))
+                    {
+                        var left = Left(G(d));
+                        if (left.Count == 0) Util.DeleteDir(G(d), false);
+                        else if (d == games) { Notes.Add("left_saves"); Log("kept: the games of Nuova Ancaria, " + left.Count + " files"); }
+                        else if (st.dirs.Contains(d) && !(left.Count == 1 && G(games).StartsWith(left[0], StringComparison.OrdinalIgnoreCase))) { Notes.Add("left|" + G(d)); Log("left alone, not from this program: files in " + d); }
+                    }
+                foreach (var d in new[] { Keep(""), Fresh("") }) Util.DeleteDir(d, true);
+                Die("almost"); Util.Delete(Diary); Die("no-diary"); st = null; Leftover();          // the diary goes last: until then a removal can be finished
+                Log("removed, " + check.Count + " files as they were");
+            }
+        }
+
+        // ------------------------------------------------------------------ the player's choices outlive the mod
+
+        string ChoicesFile(string rel) { return Path.Combine(ChoicesDir, Util.Sha(Encoding.UTF8.GetBytes(Game.ToLowerInvariant())).Substring(0, 12) + "-" + Path.GetFileName(rel)); }
+
+        static bool Tests(string[] x) { return x[0].Equals("Debug", StringComparison.OrdinalIgnoreCase) || x[0] == "motore" && (x[1] == "mod" || x[1] == "pacchetti"); }      // for looking into the engine, or the list of the other mods: not a choice
+        void Remember()
+        {
+            foreach (var e in st.files.Where(e => e.kind == "ini" && File.Exists(G(e.path))))
+                try
+                {
+                    string start = Ini.Latin.GetString(Util.Read(Fresh(e.path))), kept = "";
+                    foreach (var x in Ini.All(Ini.Latin.GetString(Util.Read(G(e.path))))) if (!Tests(x) && Ini.Get(start, x[0], x[1]) != x[2]) kept = Ini.Set(kept, x[0], x[1], x[2]);
+                    if (kept != "") Util.WriteAll(ChoicesFile(e.path), Ini.Latin.GetBytes(kept)); else if (File.Exists(ChoicesFile(e.path))) Util.Delete(ChoicesFile(e.path));
+                }
+                catch (Exception x) { Log("choices not kept: " + x.Message); }
+        }
+
+        string Choices(string rel, string text, string[][] force)
+        {
+            string f = ChoicesFile(rel); if (!File.Exists(f)) return text;
+            foreach (var x in Ini.All(Ini.Latin.GetString(Util.Read(f))))
+                if (!Tests(x) && !force.Any(y => Same(y, x)) && Ini.Get(text, x[0], x[1]) != x[2]) text = Ini.Set(text, x[0], x[1], x[2]);
+            Log("the choices of the last time are back in " + rel); return text;
+        }
+
+        void ReadMe()
+        {
+            Util.WriteAll(Path.Combine(Game, KEEP, "READ ME.txt"), Encoding.UTF8.GetBytes(
+                "Sacra Ancaria keeps here the files it replaced and the list of what it added.\r\nDo not delete this folder: the launcher needs it to put your game back as it was.\r\n\r\n" +
+                "Sacra Ancaria tiene qui i file che ha sostituito e l'elenco di quelli aggiunti.\r\nNon cancellare questa cartella: serve al launcher per rimettere il gioco com'era.\r\n"));
+        }
+
+        class Lock : IDisposable { public Mutex M; public void Dispose() { M.ReleaseMutex(); M.Dispose(); } }
+        IDisposable Alone()
+        {
+            var m = new Mutex(false, "Local\\SacraAncaria-" + Util.Sha(Encoding.UTF8.GetBytes(Game.ToLowerInvariant())).Substring(0, 16));
+            bool got; try { got = m.WaitOne(0); } catch (AbandonedMutexException) { got = true; }
+            if (!got) { m.Dispose(); throw new SetupError("twice"); }
+            return new Lock { M = m };
+        }
+    }
+}

@@ -1,0 +1,15 @@
+# Built or personal files: never to be published
+*.exe
+*.dll
+*.pdb
+*.obj
+*.log
+*.bin
+*.pak
+*.PAK
+*.anc
+[Ss]ettings.cfg
+STEAM_Settings.cfg
+__pycache__/
+/engine/out/
+/engine/vcpkg_installed/

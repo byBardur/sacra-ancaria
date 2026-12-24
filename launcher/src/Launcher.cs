@@ -1,0 +1,539 @@
+// Sacra Ancaria launcher. Copyright (C) 2026 Bardur. GPL-3.0-or-later, see LICENSE.
+// The window. At any moment there is one big button, and it does the next thing: install, go on, update, play. What to show is decided
+// in one place (Look) from what is on the computer, so that the window can be closed and opened again at any point.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.Windows.Shell;
+using System.Windows.Threading;
+
+namespace SacraAncaria
+{
+    public enum Scene { Search, NoGame, BadExe, Ready, NoSpace, Half, Work, Self, Remove, Removed, Done, Play, Update, Broken, Off, Running, Starting, NotStarted, Problem }
+
+    public class MainWindow
+    {
+        public readonly Window W; public bool busy; public Scene scene = Scene.Search;
+        readonly Manifest m; readonly List<string> parts; readonly Action<string> log; readonly string logFile; readonly Memory mem;
+        Engine engine; string game, reason, mode = Modes.Old, page = ""; List<string> notes = new List<string>(); Release newer; Action again;
+        CancellationTokenSource stop; bool dx12 = true, later, fresh, removed, leaving; int percent; double left; int slide; string flash; Parcel parcel;
+        readonly DispatcherTimer slides = new DispatcherTimer { Interval = TimeSpan.FromSeconds(7) }, watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        const string PANEL = "Sacra Ancaria - Impostazioni.exe";
+        T E<T>(string n) where T : class { return W.FindName(n) as T; }
+        static string T(string k, params object[] a) { return Texts.T(k, a); }
+
+        public MainWindow(Manifest manifest, string start, List<string> parts, Action<string> log, string logFile, Memory memory)
+        {
+            m = manifest; this.parts = parts; this.log = log; this.logFile = logFile; mem = memory;
+            using (var s = typeof(MainWindow).Assembly.GetManifestResourceStream("Launcher.xaml")) W = (Window)XamlReader.Load(s);
+            Pictures(); Letters(null); W.TaskbarItemInfo = new TaskbarItemInfo();
+            var area = SystemParameters.WorkArea; double k = Math.Min(1.35, Math.Min(area.Width / 1280, area.Height / 760) * (area.Height < 900 ? 0.95 : 0.85)); W.Width = 1280 * k; W.Height = 760 * k;
+            var l = E<ComboBox>("Lang"); foreach (var n in Texts.Names) l.Items.Add(n); l.SelectedIndex = Texts.Lang;
+            l.SelectionChanged += (o, e) => { Texts.Lang = l.SelectedIndex; mem.lang = Texts.Code; Home.Save(mem); Show(); };
+            E<Border>("Head").MouseLeftButtonDown += (o, e) => { try { W.DragMove(); } catch (InvalidOperationException) { } };
+            E<Button>("Min").Click += (o, e) => W.WindowState = WindowState.Minimized; E<Button>("Quit").Click += (o, e) => W.Close();
+            E<Button>("Go").Click += (o, e) => Main(); E<Button>("Back").Click += (o, e) => Turn(page == "copies" ? "saves" : page == "ways" ? "mods" : ""); E<Button>("Back2").Click += (o, e) => Turn(""); E<Button>("Pick").Click += (o, e) => Choose();
+            W.AllowDrop = true; W.DragOver += (o, e) => { e.Effects = Playable && !busy && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; }; W.Drop += (o, e) => { var l = e.Data.GetData(DataFormats.FileDrop) as string[]; if (l != null) Later(() => Give(l)); };
+            for (int i = 1; i < 5; i++) { var b = E<Button>("B" + i); b.Click += (o, e) => { var a = b.Tag as Action; if (a != null) a(); }; }
+            E<RadioButton>("Old").Click += (o, e) => Choose(Modes.Old); E<RadioButton>("New").Click += (o, e) => Choose(Modes.New);
+            W.Closing += (o, e) => { if (busy && scene != Scene.Remove && stop != null) { leaving = true; stop.Cancel(); } if (busy) e.Cancel = true; };
+            W.Closed += (o, e) => { if (removed) Home.Leave(); };
+            slides.Tick += (o, e) => Next(); slides.Start(); watch.Tick += (o, e) => { if (!busy && (scene == Scene.Running || (scene == Scene.Play || scene == Scene.Done) && engine != null && engine.Running())) Refresh(); else if (!busy && scene != Scene.Running && page == "mods" && Stamp() != told) { listed = null; Others(); } }; watch.Start();
+            game = start; Next();
+        }
+
+        // ------------------------------------------------------------------ start
+
+        public void Begin(bool go, bool uninstall)
+        {
+            Show();
+            Task.Run(() => { bool b = Engine.DirectX12(); Later(() => { dx12 = b; if (!busy) Show(); }); });
+            Task.Run(() =>
+            {
+                var r = Online.Newer(m, Home.Mine, log, CancellationToken.None); var t = Online.News(m, log, CancellationToken.None); var l = Online.Suggested(m, log, CancellationToken.None);
+                Later(() => { newer = r; if (t != null) mem.news = t; if (l != null) mem.tips = l; if (t != null || l != null) Home.Save(mem); if (!busy) Refresh(); });
+            });
+            Action then = () =>
+            {
+                if (engine == null || engine.ByHand) return;
+                if (uninstall) Remove(); else if (go && (scene == Scene.Ready || scene == Scene.Half || scene == Scene.Update)) Work(false);
+            };
+            if (Finder.IsGame(game)) { Open(game); then(); } else Search(then);
+        }
+        void Later(Action a) { W.Dispatcher.BeginInvoke(a); }
+        void Turn(string p) { if (parcel != null) { parcel.Dispose(); parcel = null; } page = p; flash = null; listed = null; Show(); }
+
+        async void Search(Action then = null)
+        {
+            scene = Scene.Search; busy = true; stop = new CancellationTokenSource(); Show(); var t = stop.Token;
+            string found = await Task.Run(() => Finder.Find() ?? Finder.Everywhere(Finder.Disks(), d => m.exes.Exists(x => x.stamp == Util.PeStamp(Path.Combine(d, "Sacred.exe"))), t));
+            busy = false; if (leaving) { W.Close(); return; }
+            Open(found); if (then != null && found != null) then();
+        }
+
+        void Open(string dir)
+        {
+            engine = null; game = Finder.IsGame(dir) ? dir : null; reason = null; notes.Clear(); page = "";
+            if (game != null)
+                try
+                {
+                    engine = new Engine(m, game) { Log = log };
+                    if (engine.Finish()) { engine = new Engine(m, game) { Log = log }; notes.Add("finished"); }
+                    if (Playable && !engine.Running()) { try { Mods.Settle(game, log); } catch (Exception e) { log(e.ToString()); } string g = game; Task.Run(() => { try { Mods.Mark(g, log); } catch (Exception e) { log(e.ToString()); } }); }
+                    if (mem.game != game) { mem.game = game; if (Home.AtHome || Directory.Exists(Home.Dir)) Home.Save(mem); }
+                    mode = Modes.Get(game); Letters(game); log("game: " + game + ", " + engine.Phase + (engine.ByHand ? ", by hand" : "") + ", " + mode);
+                }
+                catch (Exception e) { log(e.ToString()); reason = Texts.Of(e); }
+            Refresh(); Keep();
+        }
+
+        // ------------------------------------------------------------------ what is there, and what comes next
+
+        public void Refresh() { bool played = scene == Scene.Running; scene = Look(); Show(); if (played && scene != Scene.Running) Keep(); }
+        // The copies of the saved games, while the window stays free; only of a game this program was allowed to touch.
+        void Keep()
+        {
+            if (!Playable || scene == Scene.Running) return; string g = game;
+            Task.Run(() => { if (Copies.Make(g, log) > 0) Later(() => { if (page == "saves" || page == "copies") Show(); }); });
+        }
+        Scene Look()
+        {
+            if (game == null) return Scene.NoGame;
+            if (reason != null || engine == null) return Scene.Problem;
+            if (engine.Exe() == null) return Scene.BadExe;
+            if (engine.Running()) return Scene.Running;
+            if (engine.ByHand || engine.Phase == "installed")
+            {
+                if (File.Exists(Path.Combine(game, "ddraw.dll" + Engine.OFF)) && !File.Exists(Path.Combine(game, "ddraw.dll"))) return Scene.Off;
+                if (engine.ByHand) return Scene.Play;
+                if (!later && (newer != null || engine.Installed != m.version)) return Scene.Update;
+                if (engine.Broken().Count > 0) return Scene.Broken;
+                return fresh ? Scene.Done : Scene.Play;
+            }
+            if (engine.Phase != "none") return Scene.Half;
+            return Short() ? Scene.NoSpace : removed ? Scene.Removed : Scene.Ready;
+        }
+        Options Chosen() { return new Options { Elf = engine.Current != null && engine.Current.elf, Lang = Texts.Code, PartDirs = parts }; }
+        long Need() { return engine.Needed(Chosen()) + (300L << 20); }
+        bool Short() { return engine.Free() < Need(); }
+        bool Playable { get { return engine != null && (engine.ByHand || engine.Phase == "installed"); } }
+
+        void Main()
+        {
+            if (busy && scene != Scene.Work && scene != Scene.Self) return; flash = null;
+            switch (scene)
+            {
+                case Scene.NoGame: case Scene.BadExe: Browse(); break;
+                case Scene.Ready: case Scene.Half: case Scene.Update: case Scene.Removed: Work(false); break;
+                case Scene.Broken: Work(true); break;
+                case Scene.Work: case Scene.Self: if (stop != null) { E<Button>("Go").IsEnabled = false; stop.Cancel(); } break;
+                case Scene.Off: Try(() => { foreach (var n in new[] { "version.dll", "ddraw.dll" }) { string f = Path.Combine(game, n); if (File.Exists(f + Engine.OFF) && !File.Exists(f)) Util.Move(f + Engine.OFF, f); } }); Open(game); break;
+                case Scene.NoSpace: Refresh(); break;
+                case Scene.Problem: var a = again; again = null; reason = null; if (a != null) a(); else Open(game); break;
+                case Scene.Play: case Scene.Done: case Scene.NotStarted: Start(); break;
+            }
+        }
+        void Try(Action a) { try { a(); } catch (Exception e) { log(e.ToString()); reason = Texts.Of(e); } }
+
+        // ------------------------------------------------------------------ the work
+
+        async void Work(bool repair, bool? elf = null)
+        {
+            page = ""; if (newer != null && !later) { Renew(); return; }
+            if (!await Allowed()) { again = () => Work(repair, elf); return; } Home.Settle(game);
+            var o = Chosen(); if (elf != null) o.Elf = elf.Value; bool first = engine.Phase == "none", same = engine.Phase == "installed" && engine.Installed == m.version;
+            if (await Run(Scene.Work, e => { Copies.Make(e.Game, log); e.Install(o, repair); })) { fresh = first || !same; if (same && elf == null) notes.Insert(0, "done_repair"); removed = false; Home.SizeIs(m.files.Sum(i => i.size)); Refresh(); }
+            else again = () => Work(repair, elf);
+        }
+        async void Remove()
+        {
+            if (!Yes && MessageBox.Show(W, T("x_ask"), "Sacra Ancaria", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            page = ""; if (!await Allowed()) { again = Remove; return; } bool open = mem.shared == game;
+            if (!await Run(Scene.Remove, e => { Copies.Make(e.Game, log); e.Remove(); if (open) Home.Admin("--unshare " + Which); })) { again = Remove; return; }
+            if (Directory.Exists(Copies.Dir)) notes.Add("k_left|" + Copies.Dir); removed = true; mode = Modes.Old; mem.copies.Clear(); mem.shared = null; Refresh();
+        }
+        string Which { get { return "--game \"" + game + "\" --log \"" + logFile + "\""; } }
+
+        // The game is in a folder where only the administrator writes: Windows asks once, and from then on whoever plays may write there (Engine.Share).
+        async Task<bool> Allowed()
+        {
+            if (engine.CanWrite()) return true; busy = true; stop = null; Show();
+            bool ok = await Task.Run(() => Home.Admin("--share " + Which) && engine.CanWrite()); busy = false; if (leaving) { W.Close(); return false; }
+            if (ok) { mem.shared = game; Home.Save(mem); return true; }
+            reason = T("no_rights", game); scene = Scene.Problem; Show(); return false;
+        }
+
+        async Task<bool> Run(Scene what, Action<Engine> job)
+        {
+            scene = what; busy = true; stop = new CancellationTokenSource(); percent = 0; left = -1; reason = null; notes.Clear(); Show();
+            long at = 0, all = 1; var clock = Stopwatch.StartNew(); var seen = new Queue<KeyValuePair<double, long>>(); double said = -9;
+            engine.Stop = stop.Token; engine.Notes.Clear(); engine.Progress = (k, a, d, t) => { all = Math.Max(1, t); at = d; };
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            timer.Tick += (o, e) =>
+            {
+                double now = clock.Elapsed.TotalSeconds; long d = at; seen.Enqueue(new KeyValuePair<double, long>(now, d)); while (seen.Count > 2 && now - seen.Peek().Key > 20) seen.Dequeue();
+                E<ProgressBar>("Bar").Value = 1000.0 * d / all; W.TaskbarItemInfo.ProgressValue = (double)d / all; percent = (int)(100.0 * d / all);
+                if (now > 6 && now - said > 3) { double v = (d - seen.Peek().Value) / Math.Max(0.1, now - seen.Peek().Key); left = v > 1000 ? (all - d) / v : -1; said = now; }
+                Words();
+            };
+            timer.Start(); Exception wrong = null; var eng = engine;
+            try { await Task.Run(() => { using (new Awake()) job(eng); }); } catch (Exception e) { wrong = e; log((e is OperationCanceledException) ? "stopped" : e.ToString()); }
+            timer.Stop(); busy = false; notes = eng.Notes.Distinct().ToList();
+            try { engine = new Engine(m, game) { Log = log }; } catch (Exception e) { log(e.ToString()); reason = Texts.Of(e); }
+            if (leaving) { W.Close(); return false; }
+            if (wrong is OperationCanceledException) { Refresh(); return false; }
+            if (wrong != null) { reason = Texts.Of(wrong); scene = Scene.Problem; Show(); return false; }
+            return true;
+        }
+
+        // A newer version of this program: it takes the place of the old one, starts and goes on by itself.
+        async void Renew()
+        {
+            scene = Scene.Self; busy = true; stop = new CancellationTokenSource(); percent = 0; left = -1; Show(); var r = newer; Exception wrong = null; var t = stop.Token; string to = Path.Combine(Home.Dir, "download.exe");
+            try
+            {
+                await Task.Run(() =>
+                {
+                    using (new Awake()) Online.Fetch(m, r, to, (d, all) => Later(() => { if (scene != Scene.Self) return; percent = (int)(100 * d / all); E<ProgressBar>("Bar").Value = 1000.0 * d / all; W.TaskbarItemInfo.ProgressValue = (double)d / all; }), t);
+                    Home.Settle(game); Home.Swap(Util.Read(to)); Util.Delete(to);
+                });
+                Again(Home.Exe, "--go");
+            }
+            catch (Exception e) { wrong = e; log(e.ToString()); }
+            busy = false; if (leaving || wrong == null) { W.Close(); return; }
+            if (wrong is OperationCanceledException) { Refresh(); return; }
+            reason = Texts.Of(wrong); again = () => { reason = null; Work(false); }; scene = Scene.Problem; Show();
+        }
+        void Again(string exe, string what)
+        {
+            var i = new ProcessStartInfo(exe, what + " --game \"" + game + "\" --lang " + Texts.Code + " --home \"" + Home.Dir + "\" --games \"" + Copies.Dir + "\"" + string.Concat(parts.Select(p => " --parts \"" + p.TrimEnd('\\') + "\"")) + More) { UseShellExecute = true };
+            Util.Patient(() => { using (Process.Start(i)) { } });                                    // just written: an antivirus reads it first
+        }
+        public static string More = ""; public static bool Yes;                // only for the tests: what a restart carries on, no question before removing
+
+        async void Start()
+        {
+            page = ""; scene = Scene.Starting; busy = true; stop = null; Show(); bool there = false;
+            try { await Task.Run(() => Copies.Make(game, log)); Modes.Set(game, mode); Play.Start(game); for (int i = 0; i < 240 && !there; i++) { await Task.Delay(500); there = engine.Running(); } } catch (Exception e) { log(e.ToString()); }
+            log(there ? "the game is open, " + mode : "the game did not start"); if (there) await Task.Delay(2500);
+            busy = false; if (there) W.Close(); else { scene = Scene.NotStarted; Show(); }
+        }
+
+        void Choose(string what)
+        {
+            mode = what; flash = null; if (!engine.Running()) Try(() => Modes.Set(game, mode)); if (reason != null) { scene = Scene.Problem; mode = Modes.Get(game); } Show();
+        }
+
+        void Browse()
+        {
+            string d = Folder.Pick(W, T("choose")); if (d == null) return;
+            for (string u = d; u != null; u = Path.GetDirectoryName(u)) if (Finder.IsGame(u)) { d = u; break; }                  // a folder inside the game is fine too
+            later = fresh = removed = false; if (Finder.IsGame(d)) { Open(d); return; }
+            string inside = null; Mouse.OverrideCursor = Cursors.Wait; try { inside = Finder.Everywhere(new[] { d }, x => true, new CancellationTokenSource(20000).Token); } finally { Mouse.OverrideCursor = null; }
+            if (inside != null) Open(inside); else { flash = T("no_game", d); Show(); }
+        }
+
+        // ------------------------------------------------------------------ showing it
+
+        void Put(string box, string t) { E<TextBlock>(box).Text = t; }
+        // The letters of the titles, in the game's font, are wrong or missing for é, è, ê, ó, í, ú and the like: such a title takes the letters of the texts.
+        static string TitleFont(string t) { return t.All(c => c < 128 || "àáäöüßñç".IndexOf(c) >= 0) ? "FontTitle" : "FontText"; }
+        void Head(string box, string t) { var b = E<TextBlock>(box); b.Text = t; b.SetResourceReference(TextBlock.FontFamilyProperty, TitleFont(t)); }
+        static Visibility If(bool b) { return b ? Visibility.Visible : Visibility.Collapsed; }
+
+        public void Show()
+        {
+            drawn++;
+            bool home = Playable && scene != Scene.Work && scene != Scene.Self && scene != Scene.Remove && scene != Scene.Problem || scene == Scene.Starting || scene == Scene.NotStarted, list = scene == Scene.Ready || scene == Scene.NoSpace;
+            E<Grid>("PageStart").Visibility = If(page == "" && !home); E<Grid>("PageHome").Visibility = If(page == "" && home); E<ContentControl>("PageRows").Visibility = If(page != "" && page != "mods"); E<Grid>("PageMods").Visibility = If(page == "mods");
+            E<System.Windows.Documents.Run>("Sub").Text = T("subtitle"); Head("StartTitle", T("news")); Head("NewsTitle", T("news")); Head("ChecksTitle", T("c_title")); E<Button>("Back").Content = T("back"); Caption();
+            var said = Online.Read(mem.news, Texts.Code); if (said.Count == 0) said = Online.Read(Manifest.Text("NEWS.md"), Texts.Code); E<ItemsControl>("News1").ItemsSource = said; E<ItemsControl>("News2").ItemsSource = said;
+            E<ContentControl>("Checks").Visibility = If(list); E<ContentControl>("StartNews").Visibility = If(!list); if (list) Checks();
+            E<ComboBox>("Lang").IsEnabled = !busy; E<ProgressBar>("Bar").Visibility = If(scene == Scene.Work || scene == Scene.Self || scene == Scene.Remove);
+            E<StackPanel>("Smalls").Visibility = If(!busy); W.TaskbarItemInfo.ProgressState = busy && scene != Scene.Starting && scene != Scene.Search ? TaskbarItemProgressState.Normal : scene == Scene.Problem ? TaskbarItemProgressState.Error : TaskbarItemProgressState.None;
+            if (home && game != null)
+            {
+                bool has = Modes.HasNew(game); if (!has) mode = Modes.Old; var a = E<RadioButton>("Old"); var b = E<RadioButton>("New"); a.IsChecked = mode == Modes.Old; b.IsChecked = mode == Modes.New; a.IsEnabled = !busy; b.IsEnabled = has && !busy; b.Opacity = has ? 1 : 0.55;
+                Put("OldSub", T("v_sub")); Put("Old1", T("v_1")); Put("Old2", T("v_2")); Put("NewSub", T("a_sub")); Put("New1", has ? T("a_1") : T("a_no")); Put("New2", has ? T("a_2") : "");
+            }
+            if (page == "saves") Saves(); else if (page == "copies") Backups(); else if (page == "help") Help(); else if (page == "mods") Others(); else if (page == "ways") Versions();
+            Words(); Buttons();
+            string v = engine == null ? null : engine.ByHand ? null : engine.Phase == "installed" ? engine.Installed : m.version;
+            Put("Version", v == null ? "" : engine.Phase == "installed" && newer == null && v == m.version ? T(m.latest == null || m.latest == "" ? "version" : "latest", Home.Named(v)) : T("version", Home.Named(v)));
+        }
+
+        // The two lines above everything: what is happening, what to do.
+        void Words()
+        {
+            string big = "", note = ""; string way = mode == Modes.New ? "Nuova Ancaria" : "Vanilla";
+            switch (scene)
+            {
+                case Scene.Search: big = T("h_search"); note = T("n_search"); break;
+                case Scene.NoGame: big = T("h_nogame"); note = T("n_nogame"); break;
+                case Scene.BadExe: big = T("h_badexe"); note = T("n_badexe"); break;
+                case Scene.Ready: big = T("h_ready"); note = T("n_ready"); break;
+                case Scene.NoSpace: big = T("h_space"); note = T("n_space", Engine.Size(Need()), Engine.Size(engine.Free()), (Path.GetPathRoot(game) ?? "").TrimEnd('\\')); break;
+                case Scene.Half: big = T("h_half"); note = T("n_half"); break;
+                case Scene.Work: big = T("h_work", percent); note = left < 0 ? T("n_work0") : T("n_work", Texts.Time(left)); break;
+                case Scene.Self: big = T("h_self"); note = T("n_work0"); break;
+                case Scene.Remove: big = T("h_remove"); break;
+                case Scene.Removed: big = T("done_remove"); note = Notes(""); break;
+                case Scene.Done: big = T("h_done"); note = Notes(T("n_done")); break;
+                case Scene.Play: big = T("h_play"); note = Notes(mode == Modes.New && Empty ? T("n_empty") : engine != null && Play.Steam(game) ? T("n_play", way) : T("n_play2", way)); break;
+                case Scene.Update: big = T("h_update", Home.Named(newer != null ? newer.version : m.version)); note = T("n_update"); break;
+                case Scene.Broken: big = T("h_broken"); note = T("n_broken"); break;
+                case Scene.Off: big = T("h_off"); note = T("n_off"); break;
+                case Scene.Running: big = T("h_running"); note = T("n_running"); break;
+                case Scene.Starting: big = T("h_starting"); note = T("n_starting"); break;
+                case Scene.NotStarted: big = T("h_notstarted"); note = Play.Steam(game) ? T("n_notstarted") : T("n_notstarted2"); break;
+                case Scene.Problem: big = T("h_problem"); note = reason ?? ""; break;
+            }
+            if (page == "ways") { big = parcel.Name; note = ""; }
+            if (page == "mods") { big = found < 0 ? T("mods") : T(found == 0 ? "m_none" : found == 1 ? "m_one" : "m_many", found); note = scene == Scene.Running ? T("m_running") : found < 0 ? "" : T(found == 0 ? "m_free0" : "m_free"); }
+            Put("Big", big); Put("Note", flash ?? note); E<TextBlock>("Note").Foreground = (Brush)W.FindResource(scene == Scene.Problem || flash != null ? "Amber" : "Yellow");
+        }
+        string Notes(string t) { return string.Join(" ", new[] { t }.Concat(notes.Select(n => n.Contains("|") ? T(n.Split('|')[0], n.Split('|')[1]) : T(n))).Where(x => x != "")); }
+        bool Empty { get { return Modes.Files(game, Modes.New, false).Count == 0 && Modes.Files(game, Modes.Old, false).Count > 0; } }
+
+        void Buttons()
+        {
+            string t = null;
+            switch (scene)
+            {
+                case Scene.NoGame: case Scene.BadExe: t = "choose"; break;
+                case Scene.Ready: case Scene.Removed: t = "install"; break;
+                case Scene.Half: t = "resume"; break;
+                case Scene.Work: case Scene.Self: t = "stop"; break;
+                case Scene.Update: t = "update"; break;
+                case Scene.Broken: t = "r_b"; break;
+                case Scene.Off: t = "turn_on"; break;
+                case Scene.NoSpace: case Scene.Problem: t = "again"; break;
+                case Scene.Play: case Scene.Done: case Scene.NotStarted: t = "play"; break;
+            }
+            var go = E<Button>("Go"); go.Visibility = t == null ? Visibility.Hidden : Visibility.Visible; if (t != null) { go.Content = T(t); go.SetResourceReference(Control.FontFamilyProperty, TitleFont(T(t))); } go.IsEnabled = !(busy && (page == "mods" || stop != null && stop.IsCancellationRequested));
+            var l = new List<KeyValuePair<string, Action>>(); Action<string, Action> add = (k, a) => l.Add(new KeyValuePair<string, Action>(k, a));
+            if (scene == Scene.NoGame || scene == Scene.BadExe) add("search", () => Search());
+            if (scene == Scene.Update) add("anyway", () => { later = true; Refresh(); });
+            if (Playable && scene != Scene.Problem && page == "")
+            {
+                if (scene == Scene.Play && mode == Modes.New && Empty) add("bring", () => Turn("saves"));
+                if (Texts.Code == "it" && File.Exists(Path.Combine(game, PANEL))) add("settings", () => { Try(() => Play.Open(new ProcessStartInfo(Path.Combine(game, PANEL)) { UseShellExecute = true, WorkingDirectory = game })); });
+                if (!l.Exists(x => x.Key == "bring")) add("saves", () => Turn("saves")); if (l.Count < 3) add("mods", () => Turn("mods"));
+            }
+            if (scene != Scene.Search && page == "") add("help", () => Turn("help"));
+            for (int i = 1; i < 5; i++) { var b = E<Button>("B" + i); b.Visibility = If(i <= l.Count); if (i <= l.Count) { b.Content = T(l[i - 1].Key); b.Tag = l[i - 1].Value; } }
+        }
+
+        void Checks()
+        {
+            var p = E<StackPanel>("CheckList"); p.Children.Clear();
+            Action<bool, string, string> row = (ok, t, n) =>
+            {
+                var d = new DockPanel { Margin = new Thickness(0, 0, 0, 12) }; var i = new Image { Width = 34, Height = 34, Margin = new Thickness(0, 1, 13, 0), VerticalAlignment = VerticalAlignment.Top }; i.SetResourceReference(Image.SourceProperty, ok ? "img_sfera_si" : "img_sfera"); RenderOptions.SetBitmapScalingMode(i, BitmapScalingMode.HighQuality);
+                var s = new StackPanel(); s.Children.Add(Line(t, 21, ok ? "White" : "Amber")); s.Children.Add(Line(n, 17.5, "Soft")); d.Children.Add(i); d.Children.Add(s); p.Children.Add(d);
+            };
+            row(true, T("c_game"), game); row(!Short(), Short() ? T("h_space") : T("c_space"), T("c_space2", Engine.Size(Need()), Engine.Size(engine.Free())));
+            bool others = false; try { others = Mods.In(game, engine, log).Any(x => x.kind != "changed"); } catch (Exception x) { log(x.ToString()); }
+            if (!dx12 || !others) row(dx12, T(dx12 ? "c_card" : "c_nocard"), dx12 ? "DirectX 12" : T("c_nocard2")); row(true, T("c_saves"), T("c_saves2")); if (others) row(true, T("c_mods"), T("c_mods2"));          // there is room for five
+            using (var s = new Source(m, parts, CancellationToken.None)) { long f = engine.ToFetch(Chosen(), s); row(true, f == 0 ? T("c_here") : T("c_down", Engine.Size(f)), T(f == 0 ? "c_here2" : "c_down2")); }
+        }
+        TextBlock Line(string t, double size, string color) { return new TextBlock { Text = t, FontSize = size, Foreground = (Brush)W.FindResource(color), TextWrapping = TextWrapping.Wrap }; }
+
+        void Row(FrameworkElement picture, string title, string note, string button, Action a)
+        {
+            var g = new DockPanel { Margin = new Thickness(0, 0, 10, 14) };
+            if (button != null) { var b = new Button { Content = button, Style = (Style)W.FindResource("Small"), Margin = new Thickness(18, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsEnabled = a != null, MinWidth = 190 }; if (a != null) b.Click += (o, e) => a(); DockPanel.SetDock(b, Dock.Right); g.Children.Add(b); }
+            if (picture != null) { DockPanel.SetDock(picture, Dock.Left); g.Children.Add(picture); }
+            var s = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; s.Children.Add(Line(title, 21, "White")); if (!string.IsNullOrEmpty(note)) s.Children.Add(Line(note, 17.5, "Soft")); g.Children.Add(s); E<StackPanel>("Rows").Children.Add(g);
+        }
+
+        // A page of rows: its title, a line of text or none. The files are read meanwhile, so what comes after looks first if the page is still the one asked for.
+        int drawn;
+        void Page(string title, string text) { Head("RowsTitle", title); Put("RowsText", text ?? ""); E<TextBlock>("RowsText").Visibility = If(!string.IsNullOrEmpty(text)); E<StackPanel>("Rows").Children.Clear(); }
+        void Game(Save s, string button, Action a)
+        {
+            var i = new Image { Source = s.Picture ?? W.Icon, Stretch = s.Picture != null ? Stretch.UniformToFill : Stretch.Uniform, Margin = new Thickness(s.Picture != null ? 0 : 14), Opacity = s.Picture != null ? 1 : 0.55 }; RenderOptions.SetBitmapScalingMode(i, BitmapScalingMode.HighQuality);
+            var pic = new Border { Width = 112, Height = 84, Margin = new Thickness(0, 0, 18, 0), Background = Brushes.Black, BorderBrush = (Brush)W.FindResource("Soft"), BorderThickness = new Thickness(1), Child = i };
+            Row(pic, (s.Hero == "" ? s.Own : s.Hero) + (s.Level > 0 ? ", " + T("s_level", s.Level) : ""), Modes.Name(s.Mode) + " · " + T(s.IsHero ? "k_hero" : "s_when", s.When), button == null ? null : T(button), a);
+        }
+
+        async void Saves()
+        {
+            bool both = Modes.HasNew(game), free = !engine.Running(); int mine = drawn, copies = 0; Page(T("saves"), both ? T("s_text") : null);
+            var l = await Task.Run(() => { copies = Copies.Count(game); return Copies.Now(game, false, log); }); if (mine != drawn) return;
+            Row(null, T("k_t"), T("k_n", copies), T("k_b"), () => Turn("copies")); if (l.Count == 0) Row(null, T("s_none"), "", null, null);
+            foreach (var x in l)
+            {
+                var s = x; string there; bool here = s.Mode == Modes.New, done = !here && mem.copies.TryGetValue(s.Sha, out there) && Modes.Files(game, Modes.New, false).Exists(f => f.Name.Equals(there, StringComparison.OrdinalIgnoreCase));
+                Game(s, here || !both ? null : done ? "s_there" : "s_copy", done || !free ? (Action)null : () => Bring(s));
+            }
+        }
+        void Bring(Save s)
+        {
+            try { bool plain; mem.copies[s.Sha] = Save.Copy(s.Path, Modes.Places(game, Modes.New), m.nuova, log, out plain); Home.Save(mem); log("copied " + s.Name + " as " + mem.copies[s.Sha]); Choose(Modes.New); flash = plain ? T("s_plain") : T("s_done", Modes.Name(Modes.New)); page = "saves"; }
+            catch (Exception e) { log(e.ToString()); flash = Texts.Of(e); }
+            Show();
+        }
+
+        async void Backups()
+        {
+            bool free = !engine.Running(); int mine = drawn; HashSet<string> now = null; Page(T("k_t"), T("k_text"));
+            var l = await Task.Run(() => { now = new HashSet<string>(Copies.Now(game, true, log).Select(s => s.Mode + s.Sha.Substring(0, 10))); return Copies.All(game, log); }); if (mine != drawn) return;
+            if (l.Count == 0) Row(null, T("s_none"), "", null, null);
+            foreach (var x in l) { var s = x; bool there = now.Contains(s.Mode + s.Sha); Game(s, there ? "s_there" : "k_put", there || !free ? (Action)null : () => PutBack(s)); }
+            if (Directory.Exists(Copies.Dir)) Row(null, T("k_where"), Copies.Dir, T("k_open"), () => Try(() => Play.Open(new ProcessStartInfo("explorer.exe", "\"" + Copies.Dir + "\""))));
+        }
+        void PutBack(Save s)
+        {
+            try { Copies.Back(s, game, log); flash = s.IsHero ? T("k_done") : T("s_done", Modes.Name(s.Mode)); } catch (Exception e) { log(e.ToString()); flash = Texts.Of(e); }
+            Show();
+        }
+
+        // ------------------------------------------------------------------ the mods of other people (Mods.cs, Parcel.cs)
+
+        int found = -1; string listed;                                         // how many there are; for which scene and language the page is filled
+        async void Others()
+        {
+            Head("HereTitle", T("m_here")); Head("ThereTitle", T("m_there")); Put("DropHere", T("m_drop")); E<Button>("Pick").Content = T("m_pick"); E<Button>("Back2").Content = T("back"); E<Grid>("PageMods").IsEnabled = !busy;
+            string now = scene + Texts.Code; bool free = scene != Scene.Running; E<Button>("Pick").IsEnabled = free; if (busy || !free && listed == now) return;                 // the disk stays quiet while somebody plays
+            int mine = drawn; var e = engine; string g = game; told = Stamp(); List<Mod> l; try { l = await Task.Run(() => Mods.In(g, e, log)); } catch (Exception x) { log(x.ToString()); if (mine == drawn) { flash = Texts.Of(x); Words(); } return; } if (mine != drawn) return;
+            found = l.Count(m => m.kind != "changed"); Words(); E<StackPanel>("ModsHere").Children.Clear();
+            var tips = Tips.Of(mem.tips); Func<string, Tip> known = n => tips.Find(t => t.Is(n));
+            foreach (var x in l) { var m = x; var k = m.added ? known(m.name) : null; int c = m.name.IndexOf(" · "); Mod("ModsHere", m.on, k == null ? m.name : k.name + (c < 0 ? "" : m.name.Substring(c)), k == null ? m.by : k.by, m.Note, m.Amber, m.Fixed ? null : m.on ? "m_off" : "m_on", free ? () => Switch(m, !m.on) : (Action)null, m.added && !m.on && free ? () => Do(t => { Mods.Drop(g, m, log); return T("m_is_out", m.name); }) : (Action)null); }
+            var a = await Task.Run(() => Parcel.Arrived(g)); if (mine != drawn) return; E<StackPanel>("ModsThere").Children.Clear(); listed = now;
+            foreach (var x in a) { string f = x; var k = known(Parcel.Title(f)); Mod("ModsThere", null, k == null ? Parcel.Title(f) : k.name, k == null ? "" : k.by, k == null || k.Note == "" ? T("m_arrived") : k.Note + " " + T("m_arrived"), false, "m_add", free ? () => Give(new[] { f }) : (Action)null); }
+            var rest = tips.Where(t => !l.Any(m => m.added && t.Is(m.name)) && !a.Any(f => t.Is(Parcel.Title(f)))).ToList(); if (a.Count == 0 || rest.Count > 0) { var n = Line(T(rest.Count > 0 ? "m_tried" : "m_empty"), 18.5, "Soft"); n.Margin = new Thickness(0, a.Count > 0 ? 6 : 0, 8, 16); E<StackPanel>("ModsThere").Children.Add(n); }
+            foreach (var x in rest) { var t = x; Mod("ModsThere", null, t.name, t.by, t.Note, false, "m_page", () => Try(() => { Play.Web(t.page); flash = T("m_opens") + (t.page.Contains("nexusmods.com") ? " " + T("m_join") : ""); Words(); })); }
+        }
+        // The browser has just put something among the downloads: the page looks again by itself.
+        DateTime told; static DateTime Stamp() { try { return Parcel.Downloads == null ? default(DateTime) : Directory.GetLastWriteTimeUtc(Parcel.Downloads); } catch (Exception) { return default(DateTime); } }
+        // One of them: is it on, whose it is, what it does, the button for it; `gone`: it can go away altogether.
+        void Mod(string where, bool? on, string title, string by, string note, bool amber, string button, Action a, Action gone = null)
+        {
+            var g = new DockPanel { Margin = new Thickness(0, 0, 8, 15) };
+            if (button != null) { var b = new Button { Content = T(button), Style = (Style)W.FindResource("Small"), Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsEnabled = a != null, MinWidth = 150 }; if (a != null) b.Click += (o, e) => a(); DockPanel.SetDock(b, Dock.Right); g.Children.Add(b); }
+            if (on != null) { var i = new Image { Width = 36, Height = 36, Margin = new Thickness(0, 2, 14, 0), VerticalAlignment = VerticalAlignment.Top }; i.SetResourceReference(Image.SourceProperty, on.Value ? "img_sfera_si" : "img_sfera"); RenderOptions.SetBitmapScalingMode(i, BitmapScalingMode.HighQuality); DockPanel.SetDock(i, Dock.Left); g.Children.Add(i); }
+            var s = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; var l = Line("", 21, "White"); l.Inlines.Add(new System.Windows.Documents.Run(title)); if (!string.IsNullOrEmpty(by)) l.Inlines.Add(new System.Windows.Documents.Run("  " + T("m_by", by)) { FontSize = 17, Foreground = (Brush)W.FindResource("Soft") }); s.Children.Add(l);
+            var n = Line("", 17.5, amber ? "Amber" : "Soft"); n.Inlines.Add(new System.Windows.Documents.Run(note)); if (gone != null) { var w = new Button { Content = T("m_out"), Style = (Style)W.FindResource("Word") }; w.Click += (o, e) => gone(); n.Inlines.Add(new System.Windows.Documents.Run("  ")); n.Inlines.Add(new System.Windows.Documents.InlineUIContainer(w) { BaselineAlignment = BaselineAlignment.Center }); }
+            if (note != "" || gone != null) s.Children.Add(n); g.Children.Add(s); E<StackPanel>(where).Children.Add(g);
+        }
+        static string Said(string key, string name, List<string> gone, bool rules) { return T(key, name) + (gone.Count > 0 ? " " + T("m_instead", string.Join(", ", gone)) : "") + (rules ? " " + T("m_safe") : ""); }
+        void Switch(Mod m, bool on) { string g = game; bool rules = on && m.kind == "rules"; Do(t => { if (rules) Copies.Make(g, log); return Said(on ? "m_is_on" : "m_is_off", m.name, Mods.Turn(g, m, on, log), rules); }); }
+        async void Do(Func<CancellationToken, string> job)
+        {
+            if (busy || !await Allowed()) return; busy = true; stop = new CancellationTokenSource(); flash = T("m_wait"); Show(); var t = stop.Token; string said;
+            try { said = await Task.Run(() => { using (new Awake()) return job(t); }); } catch (Exception e) { log(e.ToString()); said = Texts.Of(e); }
+            busy = false; if (leaving) { W.Close(); return; } flash = said; Show();
+        }
+
+        void Choose()
+        {
+            var d = new Microsoft.Win32.OpenFileDialog { Title = T("m_drop"), Multiselect = true, InitialDirectory = Parcel.Downloads ?? "", Filter = "zip, rar, 7z, pak…|*.zip;*.rar;*.7z;*.pak;*.grn;*.tga;*.mp3;*.res;*.bin|*.*|*.*" }; if (d.ShowDialog(W) == true) Give(d.FileNames);
+        }
+        // Files or a folder of a mod: dragged in, chosen, or found among the downloads.
+        public async void Give(IList<string> paths)
+        {
+            if (!Playable || busy || scene == Scene.Problem || paths.Count == 0) return; Turn("mods"); if (engine.Running()) { flash = T("m_running"); Words(); return; }
+            if (!await Allowed()) return; string g = game; Parcel p = null; busy = true; stop = null; flash = T("m_wait"); Show();
+            try { p = await Task.Run(() => new Parcel(paths, g)); flash = null; } catch (Exception e) { log(e.ToString()); flash = Texts.Of(e); }
+            busy = false; if (p == null) { Show(); return; } parcel = p; if (p.Ways.Count > 1) { page = "ways"; Show(); } else Take(p.Ways[0]);
+        }
+        void Versions() { Page(parcel.Name, T("m_which")); foreach (var x in parcel.Ways) { var w = x; int n = w.Pieces.Count; Row(null, w.Name == "" ? parcel.Name : w.Name, T(n == 1 ? "m_files1" : "m_files", n), T("m_this"), () => Take(w)); } }
+        void Take(Way w)
+        {
+            var p = parcel; parcel = null; page = "mods"; string g = game; bool rules = Mods.KindOf(w.Pieces.Select(x => x.To)) == "rules";
+            Do(t => { using (p) { if (rules) Copies.Make(g, log); return Said("m_is_in", p.Name, p.Into(g, w, t, log), rules); } });
+        }
+
+        void Help()
+        {
+            Head("RowsTitle", T("help")); bool ours = engine != null && !engine.ByHand && engine.Phase != "none"; E<StackPanel>("Rows").Children.Clear();
+            Put("RowsText", engine != null && engine.ByHand ? T("byhand") : ""); E<TextBlock>("RowsText").Visibility = If(engine != null && engine.ByHand); bool free = engine == null || !engine.Running();
+            if (ours) Row(null, T("r_t"), T("r_n"), T("r_b"), free ? () => Work(true) : (Action)null);
+            Row(null, T("l_t"), T("l_n"), T("l_b"), Ask);
+            Row(null, T("f_t"), game ?? "", T("f_b"), Browse);
+            if (ours && engine.Phase == "installed" && m.models != null && m.models.Count > 0) Row(null, T("e_t"), T("e_n"), T(engine.Current.elf ? "e_off" : "e_on"), free ? () => Work(false, !engine.Current.elf) : (Action)null);
+            if (ours) Row(null, T("x_t"), T("x_n"), T("x_b"), free ? Remove : (Action)null);
+        }
+        string Theirs() { try { return string.Join("; ", Mods.In(game, engine, log).Select(m => m.name + (m.by == "" ? "" : " (" + m.by + ")") + ", " + m.kind + (m.on ? "" : ", off") + (m.added ? ", added" : "") + (m.kind == "changed" ? ": " + m.Note : ""))); } catch (Exception e) { return e.Message; } }
+        void Ask()
+        {
+            string facts = "launcher " + Home.Mine + "\r\n" + Environment.OSVersion + (Environment.Is64BitOperatingSystem ? ", 64 bit" : ", 32 bit") + "\r\nDirectX 12: " + dx12 + "\r\ngame: " + (game ?? "not found") + "\r\n" + (engine == null ? "" : "state: " + engine.Phase + " " + engine.Installed + (engine.ByHand ? ", by hand" : "") + ", " + mode + "\r\nmods: " + Theirs() + "\r\nfree: " + Engine.Size(engine.Free()) + "\r\nmissing: " + string.Join(", ", engine.Broken()));
+            try { flash = T("l_done", Report.Make(game, logFile, Home.Desktop, facts)); } catch (Exception e) { log(e.ToString()); flash = Texts.Of(e); Show(); return; }
+            if (!string.IsNullOrEmpty(m.page)) try { Play.Web(m.page.Replace("/releases", "/issues/new?template=problem.md")); flash += " " + T("l_send"); } catch (Exception e) { log("the page for the help: " + e.Message); }
+            Show();
+        }
+
+        // ------------------------------------------------------------------ pictures and letters
+
+        void Next()
+        {
+            if (E<Grid>("PageStart").Visibility != Visibility.Visible && slide > 0) return;
+            Image a = E<Image>(slide % 2 == 0 ? "Slide1" : "Slide2"), b = E<Image>(slide % 2 == 0 ? "Slide2" : "Slide1"); a.Source = Bitmap("p" + (slide % 6 + 1) + ".jpg");
+            Panel.SetZIndex(a, 1); Panel.SetZIndex(b, 0); if (slide > 0) a.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromSeconds(0.9))); else a.Opacity = 1;
+            slide++; Caption();
+        }
+        void Caption() { Put("Caption", T("p_" + ((slide + 5) % 6 + 1))); }
+
+        static BitmapSource Bitmap(string name)
+        {
+            using (var s = typeof(MainWindow).Assembly.GetManifestResourceStream(name)) { var b = new BitmapImage(); b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.StreamSource = s; b.EndInit(); b.Freeze(); return b; }
+        }
+        void Pictures()
+        {
+            foreach (var r in typeof(MainWindow).Assembly.GetManifestResourceNames().Where(r => r.StartsWith("gui.") && r.EndsWith(".png"))) W.Resources["img_" + Path.GetFileNameWithoutExtension(r.Substring(4))] = Bitmap(r);
+            W.Resources["img_vanilla"] = Bitmap("vanilla.jpg"); W.Resources["img_nuova"] = Bitmap("nuova.jpg"); W.Icon = Bitmap("icon.png");
+            var back = new ImageBrush(Bitmap("gui.sfondo.jpg")) { Stretch = Stretch.UniformToFill }; back.Freeze(); W.Resources["br_sfondo"] = back;
+            foreach (var n in new[] { "h", "h_basso", "v", "v_dx" })
+            {
+                var i = (BitmapSource)W.Resources["img_cornice_" + n]; var b = new ImageBrush(i) { TileMode = TileMode.Tile, Stretch = Stretch.Fill, ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, i.PixelWidth / 2.0, i.PixelHeight / 2.0) };
+                RenderOptions.SetBitmapScalingMode(b, BitmapScalingMode.HighQuality); b.Freeze(); W.Resources["br_" + n] = b;
+            }
+        }
+        void Letters(string dir)
+        {
+            Func<string, string, FontFamily> f = (file, name) =>
+            {
+                const string rest = "Palatino Linotype, Georgia, Segoe UI";
+                try { if (dir != null && File.Exists(Path.Combine(dir, "font", file))) return new FontFamily(new Uri(Path.Combine(dir, "font") + "\\"), "./#" + name + ", " + rest); } catch (Exception) { }
+                return new FontFamily(rest);
+            };
+            W.Resources["FontText"] = f("ANTQS__.TTF", "AntiquaSSK"); W.Resources["FontTitle"] = f("CAROLING.TTF", "Carolingia");
+        }
+    }
+
+    // The window of Windows to choose a folder.
+    static class Folder
+    {
+        [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")] class Dialog { }
+        [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IFileDialog
+        {
+            [PreserveSig] int Show(IntPtr parent); void SetFileTypes(uint n, IntPtr f); void SetFileTypeIndex(uint i); void GetFileTypeIndex(out uint i); void Advise(IntPtr e, out uint c); void Unadvise(uint c);
+            void SetOptions(uint o); void GetOptions(out uint o); void SetDefaultFolder(IntPtr i); void SetFolder(IntPtr i); void GetFolder(out IntPtr i); void GetCurrentSelection(out IntPtr i);
+            void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string s); void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string s); void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string s); void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string s);
+            void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string s); void GetResult(out IShellItem i);
+        }
+        [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IShellItem { void BindToHandler(IntPtr a, ref Guid b, ref Guid c, out IntPtr d); void GetParent(out IShellItem i); void GetDisplayName(uint kind, [MarshalAs(UnmanagedType.LPWStr)] out string s); }
+        public static string Pick(Window w, string title)
+        {
+            var d = (IFileDialog)new Dialog(); uint o; d.GetOptions(out o); d.SetOptions(o | 0x20 | 0x40); d.SetTitle(title);                    // folders only, on a disk
+            if (d.Show(new WindowInteropHelper(w).Handle) != 0) return null; IShellItem i; string s; d.GetResult(out i); i.GetDisplayName(0x80058000, out s); return s;
+        }
+    }
+}

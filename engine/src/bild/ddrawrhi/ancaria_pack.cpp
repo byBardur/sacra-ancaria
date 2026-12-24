@@ -1,0 +1,221 @@
+#include "ddrawrhi/ancaria_pack.h"
+#include "log.h"
+
+#include <libdeflate.h>
+#include <windows.h>
+
+#include <algorithm>
+#include <cstring>
+#include <iterator>
+#include <string>
+
+namespace DDrawRhi::AncariaPack
+{
+    namespace
+    {
+        struct Head
+        {
+            char magic[4];
+            uint32_t pictures, drawings, none;
+            uint64_t index;
+        };
+        static_assert(sizeof(Head) == 24);
+
+        struct Pack
+        {
+            std::vector<HANDLE> files;
+            std::vector<Picture> pictures;      // by name; `none`: the file it is in
+            std::vector<Drawing> drawings;      // by number
+        };
+
+        bool readAt(HANDLE file, uint64_t offset, void* into, uint32_t bytes)
+        {
+            OVERLAPPED at = {};
+            at.Offset = static_cast<DWORD>(offset);
+            at.OffsetHigh = static_cast<DWORD>(offset >> 32);
+            DWORD done = 0;
+            return ReadFile(file, into, bytes, &done, &at) && done == bytes;
+        }
+
+        // The bytes of all levels, `block` texels a side, `bytes` a block.
+        uint64_t levelBytes(uint32_t w, uint32_t h, uint32_t levels, uint32_t block, uint32_t bytes)
+        {
+            uint64_t n = 0;
+            for (uint32_t i = 0; i < levels; ++i)
+            {
+                n += uint64_t((std::max(w >> i, 1u) + block - 1) / block) * ((std::max(h >> i, 1u) + block - 1) / block) * bytes;
+            }
+            return n;
+        }
+
+        bool valid(const Picture& p, uint64_t end)
+        {
+            return p.width && p.height && p.width <= 4096 && p.height <= 4096 && p.levels >= 1 && p.levels <= 13 && p.kind >= 1 && p.kind <= 3 &&
+                p.colorBytes == (p.kind == 3 ? 0 : levelBytes(p.width, p.height, p.levels, 1, 4)) && (p.kind != 3 || !p.colorPacked) &&
+                p.reliefBytes == (p.kind == 1 ? 0 : levelBytes(p.width * (p.kind == 2 ? 2u : 1u), p.height, p.levels, 4, 16)) &&
+                p.offset <= end && uint64_t(p.colorPacked) + p.reliefPacked <= end - p.offset;
+        }
+
+        // Puts `path`'s pictures and drawings among those there are, in the place of those of the same name or number.
+        void add(Pack& into, const std::wstring& path)
+        {
+            const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_RANDOM_ACCESS, nullptr);
+            if (file == INVALID_HANDLE_VALUE)
+            {
+                return;
+            }
+            std::vector<Picture> pictures;
+            std::vector<Drawing> drawings;
+            const auto byName = [](const Picture& a, const Picture& b) { return std::memcmp(a.name, b.name, sizeof(a.name)) < 0; };
+            const auto byNumber = [](const Drawing& a, const Drawing& b) { return a.number < b.number; };
+            Head head = {};
+            LARGE_INTEGER size = {};
+            bool ok = GetFileSizeEx(file, &size) && readAt(file, 0, &head, sizeof(head)) && std::memcmp(head.magic, "ANC1", 4) == 0 &&
+                head.pictures <= 65536 && head.drawings <= 65536 &&
+                head.index + uint64_t(head.pictures) * sizeof(Picture) + uint64_t(head.drawings) * sizeof(Drawing) == uint64_t(size.QuadPart);
+            if (ok)
+            {
+                pictures.resize(head.pictures);
+                drawings.resize(head.drawings);
+                const uint32_t bytes = head.pictures * uint32_t(sizeof(Picture));
+                ok = (!bytes || readAt(file, head.index, pictures.data(), bytes)) &&
+                    (drawings.empty() || readAt(file, head.index + bytes, drawings.data(), head.drawings * uint32_t(sizeof(Drawing))));
+                for (Picture& x : pictures)
+                {
+                    ok = ok && valid(x, head.index);
+                    x.none = static_cast<uint16_t>(into.files.size());
+                }
+                ok = ok && std::is_sorted(pictures.begin(), pictures.end(), byName) && std::is_sorted(drawings.begin(), drawings.end(), byNumber);
+            }
+            const std::string name = [&] {
+                std::string n;
+                for (wchar_t c : path.substr(path.find_last_of(L"\\/") + 1))
+                {
+                    n += c < 0x80 ? static_cast<char>(c) : '?';
+                }
+                return n;
+            }();
+            if (!ok)
+            {
+                LOG("Ancaria's pictures: {} is damaged or of another version; it is left out", name);
+                CloseHandle(file);
+                return;
+            }
+            into.files.push_back(file);
+            LOG("Ancaria's pictures: {} with {} sheets, {} drawings known to the light, {} MB", name, pictures.size(), drawings.size(), size.QuadPart >> 20);
+            // set_union takes the first range's of two that are equal: the later file's.
+            std::vector<Picture> allPictures;
+            std::vector<Drawing> allDrawings;
+            std::set_union(pictures.begin(), pictures.end(), into.pictures.begin(), into.pictures.end(), std::back_inserter(allPictures), byName);
+            std::set_union(drawings.begin(), drawings.end(), into.drawings.begin(), into.drawings.end(), std::back_inserter(allDrawings), byNumber);
+            into.pictures = std::move(allPictures);
+            into.drawings = std::move(allDrawings);
+        }
+
+        Pack open()
+        {
+            Pack p;
+            wchar_t list[2048];
+            const DWORD n = GetEnvironmentVariableW(L"ANCARIA_PACK", list, static_cast<DWORD>(std::size(list)));     // the benches' (tools/banco)
+            if (n && n < std::size(list))
+            {
+                for (const wchar_t* at = list; *at;)
+                {
+                    const wchar_t* end = wcschr(at, L';');
+                    add(p, end ? std::wstring(at, end) : std::wstring(at));
+                    at = end ? end + 1 : at + wcslen(at);
+                }
+                return p;
+            }
+            // Every pack of the folder in the order of their names: a later one (an update, somebody's own sheets) goes over the
+            // earlier ones.
+            std::vector<std::wstring> names;
+            WIN32_FIND_DATAW found = {};
+            const HANDLE search = FindFirstFileW(L".\\ancaria\\*.pak", &found);
+            if (search != INVALID_HANDLE_VALUE)
+            {
+                do
+                {
+                    names.push_back(found.cFileName);
+                } while (FindNextFileW(search, &found));
+                FindClose(search);
+            }
+            std::sort(names.begin(), names.end(), [](const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) < 0; });
+            for (const std::wstring& name : names)
+            {
+                add(p, L".\\ancaria\\" + name);
+            }
+            return p;
+        }
+
+        const Pack& pack()
+        {
+            static const Pack* const made = new Pack(open());      // never freed: worker threads read it until the end
+            return *made;
+        }
+    }
+
+    bool present()
+    {
+        return !pack().pictures.empty();
+    }
+
+    const Picture* find(std::string_view name)
+    {
+        const std::vector<Picture>& all = pack().pictures;
+        char key[sizeof(Picture::name)] = {};
+        if (all.empty() || name.empty() || name.size() > sizeof(key))
+        {
+            return nullptr;
+        }
+        std::transform(name.begin(), name.end(), key, [](char c) { return c >= 'a' && c <= 'z' ? char(c - 32) : c; });
+        const auto it = std::lower_bound(all.begin(), all.end(), key,
+            [](const Picture& a, const char* k) { return std::memcmp(a.name, k, sizeof(a.name)) < 0; });
+        return it != all.end() && std::memcmp(it->name, key, sizeof(key)) == 0 ? &*it : nullptr;
+    }
+
+    const Picture* reliefOfGround(const Picture& sheet)
+    {
+        std::string_view name(sheet.name, strnlen(sheet.name, sizeof(sheet.name)));
+        const size_t dot = name.rfind('.');
+        const Picture* p = sheet.kind == 1 && dot != std::string_view::npos ? find(std::string(name.substr(0, dot)) + ".RIL") : nullptr;
+        return p && p->kind == 3 && p->levels == 1 ? p : nullptr;
+    }
+
+    const Drawing* drawing(uint32_t number)
+    {
+        const std::vector<Drawing>& all = pack().drawings;
+        const auto it = std::lower_bound(all.begin(), all.end(), number, [](const Drawing& a, uint32_t n) { return a.number < n; });
+        return it != all.end() && it->number == number ? &*it : nullptr;
+    }
+
+    bool read(const Picture& picture, std::vector<uint8_t>& color, std::vector<uint8_t>* relief)
+    {
+        struct Inflate
+        {
+            libdeflate_decompressor* const it = libdeflate_alloc_decompressor();
+            ~Inflate() { libdeflate_free_decompressor(it); }
+        };
+        thread_local std::vector<uint8_t> packed;
+        thread_local const Inflate own;
+        libdeflate_decompressor* const inflate = own.it;
+        const bool both = relief && picture.reliefBytes;
+        packed.resize(size_t(picture.colorPacked) + (both ? picture.reliefPacked : 0));
+        if (!inflate || picture.none >= pack().files.size() || !readAt(pack().files[picture.none], picture.offset, packed.data(), static_cast<uint32_t>(packed.size())))
+        {
+            return false;
+        }
+        color.resize(picture.colorBytes);
+        if (picture.colorBytes &&
+            libdeflate_zlib_decompress(inflate, packed.data(), picture.colorPacked, color.data(), color.size(), nullptr) != LIBDEFLATE_SUCCESS)
+        {
+            return false;
+        }
+        if (relief)
+        {
+            relief->resize(both ? picture.reliefBytes : 0);
+        }
+        return !both || libdeflate_zlib_decompress(inflate, packed.data() + picture.colorPacked, picture.reliefPacked, relief->data(),
+            relief->size(), nullptr) == LIBDEFLATE_SUCCESS;
+    }
+}

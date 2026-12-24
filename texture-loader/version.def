@@ -1,0 +1,21 @@
+; Sacra Ancaria, version.dll. Copyright (C) 2026 Bardur. GPL-3.0-or-later, see LICENSE.
+LIBRARY version.dll
+EXPORTS
+    GetFileVersionInfoA=Prx_GetFileVersionInfoA@16
+    GetFileVersionInfoByHandle=Prx_GetFileVersionInfoByHandle@16
+    GetFileVersionInfoExA=Prx_GetFileVersionInfoExA@20
+    GetFileVersionInfoExW=Prx_GetFileVersionInfoExW@20
+    GetFileVersionInfoSizeA=Prx_GetFileVersionInfoSizeA@8
+    GetFileVersionInfoSizeExA=Prx_GetFileVersionInfoSizeExA@12
+    GetFileVersionInfoSizeExW=Prx_GetFileVersionInfoSizeExW@12
+    GetFileVersionInfoSizeW=Prx_GetFileVersionInfoSizeW@8
+    GetFileVersionInfoW=Prx_GetFileVersionInfoW@16
+    VerFindFileA=Prx_VerFindFileA@32
+    VerFindFileW=Prx_VerFindFileW@32
+    VerInstallFileA=Prx_VerInstallFileA@32
+    VerInstallFileW=Prx_VerInstallFileW@32
+    VerLanguageNameA=Prx_VerLanguageNameA@12
+    VerLanguageNameW=Prx_VerLanguageNameW@12
+    VerQueryValueA=Prx_VerQueryValueA@16
+    VerQueryValueW=Prx_VerQueryValueW@16
+    AncariaPath=Prx_AncariaPath@8

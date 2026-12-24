@@ -1,0 +1,19 @@
+Sacra Ancaria - the artwork
+(C) 2026 Bardur
+
+The textures, the start page and the other menu screens, the restored films, the mouse pointers, the 3D models and the look of
+the settings panel and of the launcher are licensed, for Bardur's part of them, under the
+Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International license (CC BY-NC-ND 4.0).
+
+In short (the license itself is what counts):
+- you may share the mod as it is, saying that it is by Bardur and linking to where it comes from;
+- you may not sell it or use it commercially;
+- you may not share modified versions of the artwork without Bardur's permission.
+
+Summary:        https://creativecommons.org/licenses/by-nc-nd/4.0/
+Full license:   https://creativecommons.org/licenses/by-nc-nd/4.0/legalcode
+
+The artwork starts from that of Sacred Gold, created by Ascaron. All rights to the game belong to their owners; this license
+covers only what Bardur added. Sacra Ancaria is an unofficial, free fan project for people who own the game.
+
+The programs are under another license: the engine (ddraw.dll), version.dll and the launcher are GPL-3.0, see GPL-3.0.txt.
