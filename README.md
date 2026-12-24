@@ -64,8 +64,8 @@ Open the launcher, press **Help**, then **Remove**: the game goes back to exactl
 
 | Key | |
 |---|---|
-| F11 | the new light off and on: the "before and after" |
-| Shift+F11 | starts or stops the snow |
+| F11 | the new light off and on: the "before and after" (F10 if you have Sacred Gear, whose mods open with F11) |
+| Shift+F11 | starts or stops the snow (Shift+F10 with Sacred Gear) |
 | Alt+Enter | full screen or window |
 | Ctrl+B | a clean picture, in the folder `Capture` |
 | M | the world map: drag it with the right mouse button, hold the left one on a place to see it from close |
@@ -112,7 +112,7 @@ Each of them is sold once in a game, so take care of it. The skill Trading lower
 
 - **Wood elf:** some of the game's armours do not fit the new model yet, and the body shows through in places. So she stays as in the game unless you choose the new one, in the launcher under **Help**.
 - **Characters and monsters** have the skins of the original game made sharper, but their shapes are still the original ones.
-- **A graphics card that stops:** on a player's laptop (RTX 4050) the picture froze a second after the world appeared. 0.9.1 takes away what most likely caused it. Should your card stop, the game says so and closes, and uses the card more carefully from the next start on: please send me the report (*Help*), it says what the card was doing.
+- **A graphics card that stops:** on a player's laptop (RTX 4050) the card stopped within a second after the game came back from a film or from the map, most likely while it went from rest to full power. Should yours stop, the game says so and closes. From the next start on it uses the card more carefully and, since 0.9.2, asks an NVIDIA card to stay awake while the game is open. If it stops again, please send me the report (*Help*): it says what the card was doing. On a laptop this can help too: NVIDIA Control Panel, *Manage 3D settings*, `Sacred.exe`, *Power management mode*, *Prefer maximum performance*.
 - **The German version** of the game is accepted but has not been tried. Other versions are refused.
 - **The settings panel** (a small program, next to the game) is only in Italian for now, and is installed only if you choose Italian. The options inside the game are in English, German, French, Spanish and Italian.
 - **Online play** has not been tested.
@@ -151,7 +151,7 @@ Sacred was created by Ascaron. This is an unofficial fan project; all rights to 
 
 **Serve** Sacred Gold in inglese (Steam o GOG), Windows 10 o 11 e una scheda grafica con DirectX 12.
 
-**Tasti:** F11 luce prima e dopo, Maiusc+F11 neve, Alt+Invio schermo intero o finestra, Ctrl+B foto, M mappa del mondo (si trascina col tasto destro). Il resto è nelle opzioni del gioco.
+**Tasti:** F11 luce prima e dopo, Maiusc+F11 neve (F10 e Maiusc+F10 se hai Sacred Gear), Alt+Invio schermo intero o finestra, Ctrl+B foto, M mappa del mondo (si trascina col tasto destro). Il resto è nelle opzioni del gioco.
 
 **È una beta:** sul mio PC funziona tutto, adesso serve provarla sui vostri. Se qualcosa non va, in **Aiuto** il launcher prepara il file da mandarmi, e **Togli** rimette sempre il gioco com'era. La 1.0 arriverà da sola, col bottone *Aggiorna*.
 

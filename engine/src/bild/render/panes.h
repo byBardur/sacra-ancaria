@@ -3,8 +3,8 @@
 #include <cstdint>
 
 // The windows and open doors of the houses, one by one. Not all of them are lit at night: who sleeps has put out the light, and the later it is
-// the more of them do. Which ones, and how bright each is, stands in windows.inc (motore/luce/accese.py), for every house of the world: the
-// same house always has the same lights.
+// the more of them do. Which ones, and how bright each is, is another matter of chance every night; the same night always has the same lights.
+// The house and the room behind each pane stand in windows.inc (motore/luce/accese.py).
 namespace Panes
 {
     struct Pane
@@ -14,8 +14,8 @@ namespace Panes
     };
     constexpr size_t kMost = 16;
 
-    // Once a frame: the hour the world is lit for. In a dungeon they are all lit.
-    void at(float hour, bool dungeon);
+    // Once a frame: the day of the game and the hour the world is lit for. In a dungeon they are all lit.
+    void at(int day, float hour, bool dungeon);
     // Those of a drawing (an entry of mixed.pak) of the static object at `x`, `y`; how many.
     size_t of(uint32_t number, int32_t x, int32_t y, Pane (&panes)[kMost]);
 }

@@ -26,7 +26,7 @@ namespace Rhi
         // D3D12: Device Removed Extended Data (breadcrumbs, page faults), logged when the device is removed.
         bool dred = false;
         // D3D12, for a card that has given up once: the barriers all drivers have known for ten years instead of the enhanced ones, every
-        // texture in memory of its own (no placedResources) that is there before anything is asked of it.
+        // texture in memory of its own (no placedResources) that is there before anything is asked of it, and an NVIDIA card kept awake.
         bool careful = false;
         bool vsync = true;
         // Frames the CPU may queue ahead of the GPU (1 = lowest input latency).

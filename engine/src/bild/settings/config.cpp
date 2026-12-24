@@ -308,6 +308,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.storms = readInt(ini, L"Render", L"Storms", Config::render.storms) != 0;
     Config::render.eyes = readInt(ini, L"Render", L"Eyes", Config::render.eyes) != 0;
     Config::render.variety = readInt(ini, L"Render", L"Variety", Config::render.variety) != 0;
+    Config::render.aura = readInt(ini, L"Render", L"Aura", Config::render.aura) != 0;
     Config::render.sharpness = std::clamp(readInt(ini, L"Render", L"Sharpness", Config::render.sharpness), 0, 100);
     Config::render.smoothWalk = readInt(ini, L"Render", L"SmoothWalk", Config::render.smoothWalk) != 0;
     // The held pieces' depth bands use the vertex constants the light needs.
@@ -421,8 +422,10 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::debug.ways = readInt(ini, L"Debug", L"Ways", Config::debug.ways);
     Config::debug.rain = std::clamp(readInt(ini, L"Debug", L"Rain", Config::debug.rain), -1, 100);
     Config::debug.storm = std::max(readInt(ini, L"Debug", L"Storm", Config::debug.storm), 0);
+    Config::debug.day = readInt(ini, L"Debug", L"Day", Config::debug.day);
     Config::debug.hour = std::clamp(static_cast<float>(_wtof(readString(ini, L"Debug", L"Hour", L"-1").c_str())), -1.0f, 23.99f);
     Config::debug.original = readInt(ini, L"Debug", L"Original", Config::debug.original) != 0;
+    Config::debug.aura = std::clamp(readInt(ini, L"Debug", L"Aura", Config::debug.aura), 0, 15);
     if (Config::debug.original)
     {
         SetEnvironmentVariableW(L"ANCARIA_PACK", L"-");                     // no such file: the game's own sheets (ancaria_pack.cpp)

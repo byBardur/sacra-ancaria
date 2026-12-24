@@ -66,8 +66,8 @@ namespace DDrawRhi
         void endWorld(const Luce::View* view = nullptr);
         // The world is being drawn for the light (beginWorld's `lightArt`, where the GPU can).
         bool lit() const { return m_light; }
-        // The model drawn next: the height of the ground it stands on, in the game's model space, how much it glows, and how far beside
-        // its place all of it is drawn (target pixels). `look`: what sets it apart from its like, ff.hlsl's `veste` (kPlainLook: nothing); on its
+        // The model drawn next: the height of the ground it stands on, in the game's model space, how much it glows (below 2; on it, twice, the
+        // light along its outline: WorldLight's aura), and how far beside its place all of it is drawn (target pixels). `look`: what sets it apart from its like, ff.hlsl's `veste` (kPlainLook: nothing); on its
         // size four times how bright its eyes are, 0..31: they are lit where a texture has some (Surface::eyes).
         using Look = std::array<float, 4>;
         static constexpr Look kPlainLook = {64.0f + 64.0f * 128.0f + 64.0f * 16384.0f, 1.0f, 0.0f, 0.0f};

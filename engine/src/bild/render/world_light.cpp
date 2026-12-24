@@ -203,6 +203,12 @@ namespace
         return static_cast<double>(t.QuadPart - start) / static_cast<double>(frequency);
     }
 
+    int days(int year, int month, int day)
+    {
+        year -= month < 3 ? 1 : 0;
+        return 365 * year + year / 4 - year / 100 + year / 400 + ((month + 9) % 12 * 306 + 5) / 10 + day;
+    }
+
     // The game's clock in minutes, and its day counted from the first of a new game (14 February 1370); false: not found, or
     // nothing sensible there.
     bool readClock(float& minutes, int& day)
@@ -233,7 +239,7 @@ namespace
             return false;
         }
         minutes = time[0] * 60.0f + time[1] + time[2] / 60.0f;
-        day = year > 0 && year < 10000 && date[0] <= 12 && date[1] <= 31 ? (year - 1370) * 372 + (date[0] - 2) * 31 + date[1] - 14 : 0;
+        day = year > 0 && year < 10000 && date[0] <= 12 && date[1] <= 31 ? days(year, date[0], date[1]) - days(1370, 2, 14) : 0;
         return true;
     }
 
@@ -251,6 +257,7 @@ namespace
     {
         float minutes = 750.0f;
         const bool clock = readClock(minutes, g.day);
+        g.day = Config::debug.day >= 0 ? Config::debug.day : g.day;
         if (Config::debug.hour >= 0.0f)
         {
             return Config::debug.hour;
@@ -497,6 +504,29 @@ namespace
 
     decltype(Addr::cObject3D_drawModel)::Ptr g_origDrawModel = nullptr;
 
+    // [Render] Aura. Who wears enough that resists an element (blows, fire, magic, poison: these bits of drawModel's flags, in this order) has
+    // the game run a texture over the whole model, once for each. Without the bits it doesn't; what the shader draws instead (ff.hlsl, aura)
+    // rides on the model's glow, twice it: which of them, 4 bits, and where in its eight seconds it is, 10 bits.
+    constexpr uint32_t kResists = 0x7800;
+
+    float aura(const cObject* object, uint32_t& flags)
+    {
+        if (Config::debug.aura)
+        {
+            cObjectManager* objects = Addr::g_pObjectManager.address ? cObjectManager::instance() : nullptr;
+            const cObject* hero = objects ? objects->hero() : nullptr;
+            flags |= hero && hero->id == object->id ? static_cast<uint32_t>(Config::debug.aura) << 11 & kResists : 0;
+        }
+        const uint32_t which = (flags & kResists) >> 11;
+        if (!which || !Config::render.aura)
+        {
+            return 0.0f;
+        }
+        flags &= ~kResists;
+        const uint32_t when = static_cast<uint32_t>(std::fmod(secondsNow(), 8.0) * 128.0) & 1023;
+        return 2.0f * static_cast<float>(which | when << 4);
+    }
+
     // The object stands on a pond the snow has frozen over (the shader's imbiancaTerra does so from the shore on, at half its snow).
     bool onIce(const void* object)
     {
@@ -600,7 +630,8 @@ namespace
             // Its size is about the spot it stands on: not known, it has the game's.
             Variety::Look own = Variety::of(type, object->id);
             own.scale = sound ? own.scale : 1.0f;
-            model(ground, glow, beside ? x : 0.0f, beside ? y : 0.0f, dressed(own, eyesNow(object->id), standsX, standsY));
+            const float shines = glow + aura(object, flagsHigh);
+            model(ground, shines, beside ? x : 0.0f, beside ? y : 0.0f, dressed(own, eyesNow(object->id), standsX, standsY));
             g.underIce = onIce(self);
             Footprints::begin(g.haveOrigin ? object->id : 0, type);
             const uint32_t result = g_origDrawModel(self, edx, device, modelOf, instance, flagsLow, flagsHigh);
@@ -986,12 +1017,19 @@ namespace
         s_off = !on;
     }
 
+    // F11 opens Sacred Gear's mods too: with it in the game, LuceKey as it comes is F10, which neither the game nor those mods use.
+    int luceKey()
+    {
+        static const bool s_gear = GetModuleHandleW(L"SacredGear.dll") || GetModuleHandleW(L"SacredGear.asi");
+        return s_gear && Config::render.luceKey == VK_F11 ? VK_F10 : Config::render.luceKey;
+    }
+
     // [Render] LuceKey: each press turns the light off and on again, the picture before and after; with Shift it lets it snow, or stop.
     bool offByKey()
     {
         static bool s_down = false;
         static uint64_t s_looked = 0;
-        const int key = Config::render.luceKey;
+        const int key = luceKey();
         if (key <= 0)
         {
             return s_off;
@@ -1525,7 +1563,8 @@ const Luce::View* WorldLight::endFrame()
     }
     g.hour = std::fmod(g.hour + ahead + 24.0f, 24.0f);
     v.hour = g.hour;
-    Panes::at(v.hour, v.dungeon);
+    // Around midnight the clock can be a day ahead of the hour shown.
+    Panes::at(g.day + (target - g.hour > 12.0f ? 1 : target - g.hour < -12.0f ? -1 : 0), v.hour, v.dungeon);
     v.wildlife = Config::render.wildlife;
     weatherNow(light, v, passed);
     g.shown = true;

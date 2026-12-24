@@ -1,5 +1,18 @@
 # Changes
 
+## 0.9.2, beta
+
+The same in both ways to play, Vanilla and Nuova Ancaria:
+
+- Other windows are lit every night. Which houses are still up, which of their rooms, in what order they go to bed and how bright each candle is: all of it is drawn anew for each night of the game. The house that was dark yesterday may be awake tonight.
+- A window that is dark stays dark when someone walks behind the house and the wall lets you see through.
+- Whoever wears enough against blows, fire, magic or poison has a thin light along the outline, in the colour of the element, instead of a stain of colour that runs over the whole body. With more than one, the colours pass up the body in turn. The idea comes from the Energy Aura of [SacredEngineRemake](https://github.com/Aytackydln/SacredEngineRemake). `Aura=0` under `[Render]` in `SacredBild.ini` brings the game's own back.
+- An NVIDIA card that has stopped once is asked to stay awake while the game is open. On a player's laptop it stopped each time within a second after the game came back from a film or from the map, most likely while it went from rest to full power. No setting of the PC changes. I cannot try this on such a laptop myself: if your card still stops, please send the report.
+- With Sacred Gear in the game the key for the light is F10, and Shift+F10 for the snow: F11 opens the mods of Sacred Gear, and one press did both.
+- The report that the launcher prepares (*Help*) also says what Windows noted about the graphics card in the last two weeks.
+
+Thanks to the players who wrote.
+
 ## 0.9.1, beta
 
 The same in both ways to play, Vanilla and Nuova Ancaria:

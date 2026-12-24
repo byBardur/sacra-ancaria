@@ -65,6 +65,9 @@ namespace Config
         bool eyes = true;
         // [Render] Variety, with the light: every creature has a size and a shade of its own (render/variety.h).
         bool variety = true;
+        // [Render] Aura, with the light: who wears enough against blows, fire, magic or poison shines along the outline, in the element's
+        // color (aura in ff.hlsl); false: the game's own shimmer, a texture that runs over the whole body once for each of them.
+        bool aura = true;
         // [Render] Sharpness, with the light: how crisp the lit world is made after its frames were gathered (Accumula in luce.hlsl), 0-100.
         int sharpness = 40;
         // [Render] SmoothWalk, with the light: whoever walks and the camera that goes along are drawn between the game's whole steps

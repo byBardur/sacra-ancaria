@@ -1,4 +1,5 @@
 #include "rhi/backend.h"
+#include "rhi/nvidia.h"
 
 #include "log.h"
 
@@ -311,6 +312,17 @@ namespace Rhi::Detail
                 {
                     LOG("RHI: Direct3D 12: NVRHI device creation failed");
                     return false;
+                }
+                if (m_identity.vendor == 0x10DE)
+                {
+                    if (settings.careful)
+                    {
+                        Nvidia::stayAwake(m_d3d.p);
+                    }
+                    if (settings.dred)
+                    {
+                        Nvidia::watchPower();
+                    }
                 }
                 return true;
             }

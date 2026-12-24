@@ -16,6 +16,7 @@ Sacra Ancaria is built on the work of many people. Thank you!
 | [DirectX-Headers](https://github.com/microsoft/DirectX-Headers) by Microsoft, MIT; [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) by the Khronos Group, Apache-2.0 / MIT | |
 | [SMAA](https://github.com/iryoku/smaa) by Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro and Diego Gutierrez, MIT | smooth edges |
 | [FidelityFX RCAS](https://github.com/GPUOpen-Effects/FidelityFX-FSR) by AMD, MIT | how much the picture may be sharpened |
+| Energy Aura of [SacredEngineRemake](https://github.com/Aytackydln/SacredEngineRemake) by Aytac Kayadelen, MIT | the idea of the light along the outline for who resists an element |
 | [Dear ImGui](https://github.com/ocornut/imgui) by Omar Cornut, MIT | windows |
 | [SDL](https://github.com/libsdl-org/SDL) by Sam Lantinga and contributors, zlib | controllers |
 | [Detours](https://github.com/microsoft/Detours) by Microsoft, MIT | |

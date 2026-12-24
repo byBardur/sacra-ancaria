@@ -28,6 +28,8 @@ namespace Config
         int rain = -1;                 // the rain the light shows, 0..100, whatever the game's weather; -1 = that. Only for looking at it
         int storm = 0;                 // lightning every so many seconds, whatever the weather; 0 = when the rain has it
         float hour = -1.0f;            // the hour the light shows (22.3), whatever the game's clock says; -1 = the clock's. Only for looking at it
+        int day = -1;                  // the day it shows (the snow, the lit windows), counted from the first of a new game; -1 = the clock's. Only for looking at it
+        int aura = 0;                  // the hero shows a resistance to blows (1), fire (2), magic (4), poison (8), whatever is worn. Only for looking at it
         bool original = false;         // the game as it was, for a film's "before": none of Ancaria's pictures, its light and what it adds
         int ways = 0;                  // the tour's home and world: the window goes through its ways (WindowMode), so many seconds each; 0 = not
         std::string film;              // "movie\\Intro.wmv": played in the place of the first film of the start

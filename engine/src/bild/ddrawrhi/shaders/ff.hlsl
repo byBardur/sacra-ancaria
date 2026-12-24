@@ -514,7 +514,9 @@ VSOut vsMain(VSIn v)
         const float3 n = mul(float4(modelNormal, 0.0), normalMatrix).xyz;
         o.normal.xyz = dot(n, n) > 0.0 ? normalize(n) * float3(1, 1, -1) : float3(0, 0, 1);
         o.normal.w = 0.5 * (o.position.y / o.position.w - foot.y / foot.w) * target.y * depthMap.z;
-        o.glow = depthMap.y;
+        const uint outline = (uint)(depthMap.y * 0.5);      // what aura() shows, twice it on the glow (world_light.cpp)
+        o.glow = depthMap.y - 2.0 * (float)outline;
+        o.wind.z = (float)outline;
         const uint shade = (uint)veste.x;
         o.diffuse.rgb *= float3(shade & 127, shade >> 7 & 127, shade >> 14 & 127) / 64.0;
         o.wind.x = (float)(shade >> 21) / 7.0;
@@ -951,6 +953,8 @@ float4 psMain(VSOut i) : SV_Target
 #define EXTRA_RELIEF (1u << 15)         // stage 1 is the relief texture of stage 0
 #define EXTRA_OPAQUE (1u << 29)         // no blending: the pixel replaces what was there
 #define EXTRA_TINT (1u << 30)           // multiplied with the target: a shadow or a tint, nothing of its own
+#define AURA_WIDE 0.62                  // a resistance's light: over what turns away, and at the very edge (aura)
+#define AURA_THIN 0.60
 #define RELIEF_HEIGHT 2720.0            // relief pixels: what 1 stands for in a relief's height (motore/pacchetto/crea_ancaria.py)
 
 struct LuceOut
@@ -1066,6 +1070,32 @@ float3 eyesShine(VSOut i, float3 painted)
     own /= max(max(own.r, own.g), max(own.b, 0.2));
     const float open = smoothstep(0.65, 1.0, i.normal.w / (2.0 * i.ground.y * at.w));
     return own * own * ((0.4 + 0.6 * max(painted.r, max(painted.g, painted.b))) * shows * open * (float)(what & 31) / 31.0);
+}
+#endif
+
+#ifndef GROUND_ARRAY
+// [Render] Aura: who resists blows, fire, magic or poison has a thin light along the outline, in the game's own color for each. The more a
+// surface turns away from the viewer the more it shines, so the body stays as it is painted. It breathes, two seconds a breath; more than one
+// element pass up the body one after the other, eight seconds a round, so each of them can be told.
+// After the Energy Aura of SacredEngineRemake, Copyright (c) 2026 Aytac Kayadelen, MIT (THIRD-PARTY.txt).
+static const float3 kElements[4] = { float3(0.75, 0.75, 1.0), float3(1.0, 0.376, 0.251), float3(0.376, 0.251, 1.0), float3(0.251, 1.0, 0.251) };
+
+float3 aura(uint what, float facing, float high)
+{
+    const uint which = what & 15, many = countbits(which);
+    const float when = (float)(what >> 4) / 1024.0, at = frac(high / 96.0 - when) * (float)many;
+    float3 color = 0;
+    float turn = 0.5;
+    for (uint e = 0; e < 4; ++e)
+    {
+        if ((which >> e & 1) == 0)
+            continue;
+        const float away = abs(at - turn);
+        color += kElements[e] * (many == 1 ? 1.0 : smoothstep(1.0, 0.0, min(away, (float)many - away)));
+        turn += 1.0;
+    }
+    const float edge = saturate(1.0 - facing), square = edge * edge;
+    return color * ((AURA_WIDE * square + AURA_THIN * square * square * square) * (0.9 + 0.1 * sin(when * 25.1327412)));
 }
 #endif
 
@@ -1186,7 +1216,11 @@ LuceOut psLuce(VSOut i)
         o.relief = float4(0, 0, 0, 0);
         return o;
     }
-    const float solid = cover > 0.55 ? 1.0 : 0.0;
+    // A window drawn once more (render/panes.h) only says how dark it is. The color is there: a wall seen through isn't to get thicker.
+    const bool again = kind == KIND_HOUSE && i.glow > 0.0;
+    if (again && (DRAW.alphaArgs & EXTRA_OPAQUE) == 0)
+        o.color.a = o.fire.a = 0;
+    const float solid = cover > (again ? 0.5 : 0.55) ? 1.0 : 0.0;
     if (kind == KIND_MODEL)
     {
         const float3 n = normalize(i.normal.xyz);
@@ -1195,6 +1229,13 @@ LuceOut psLuce(VSOut i)
         o.fire = float4(o.color.rgb * (i.glow * cover), cover);
 #ifndef GROUND_ARRAY
         o.fire.rgb += eyesShine(i, o.color.rgb) * (0.95 * cover);
+        if (i.wind.z > 0.5)
+        {
+            // By night it shines, by day it colors what the sun shows.
+            const float3 light = aura((uint)(i.wind.z + 0.5), abs(n.z), i.normal.w / (2.0 * i.ground.y)) * cover;
+            o.fire.rgb += light;
+            o.color.rgb += light * (1.0 - saturate(o.color.rgb));
+        }
 #endif
         return o;
     }

@@ -235,6 +235,16 @@ namespace
         }
     }
 
+    // How much of a quad shows at `x`, `y`: a wall seen through goes from corner to corner over the two triangles (Batch).
+    uint32_t alphaAt(const Vertex (&v)[4], float x, float y)
+    {
+        const float s = (x - v[0].x) / (v[2].x - v[0].x), t = (y - v[0].y) / (v[1].y - v[0].y);
+        const auto a = [&](int c) { return static_cast<float>(v[c].color >> 24); };
+        const float shows = s + t < 1.0f ? a(0) + s * (a(2) - a(0)) + t * (a(1) - a(0))
+            : a(3) + (1.0f - s) * (a(1) - a(3)) + (1.0f - t) * (a(2) - a(3));
+        return static_cast<uint32_t>(std::clamp(shows + 0.5f, 0.0f, 255.0f)) << 24;
+    }
+
     // Where a pass keeps, in its stack frame, whether statics are lit and the light object.
     struct Locals
     {
@@ -514,7 +524,8 @@ namespace
                     const Panes::Pane& p = panes[pane];
                     const float x[2] = {std::max(v[0].x, (box[0] + p.x0) / z + cx), std::min(v[2].x, (box[0] + p.x1) / z + cx)};
                     const float y[2] = {std::max(v[0].y, (box[1] + p.y0) / z + cy), std::min(v[1].y, (box[1] + p.y1) / z + cy)};
-                    if (!(p.x1 > p.x0) || !(x[1] > x[0]) || !(y[1] > y[0]))
+                    const float dark = std::round(p.dark * 255.0f);
+                    if (!(p.x1 > p.x0) || !(x[1] > x[0]) || !(y[1] > y[0]) || dark < 1.0f)
                     {
                         continue;
                     }
@@ -526,7 +537,9 @@ namespace
                         w[c].y = y[c & 1];
                         w[c].u = v[0].u + (w[c].x - v[0].x) * du;
                         w[c].v = v[0].v + (w[c].y - v[0].y) * dv;
-                        w[c].rhw = 2.0f + std::round(p.dark * 255.0f);
+                        w[c].z = depth ? g.spriteDepth(view, w[c].y, height) : w[c].z;
+                        w[c].rhw = 2.0f + dark;
+                        w[c].color = alphaAt(v, w[c].x, w[c].y) | (w[c].color & 0xFFFFFF);
                     }
                     g_batch.add(proxy, w);
                 }

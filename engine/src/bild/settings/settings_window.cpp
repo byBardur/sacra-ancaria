@@ -366,6 +366,7 @@ namespace
         living(L"Lightning in heavy rain", L"Storms", Config::render.storms, L"With Ancaria's light: in some heavy rains lightning lights the land for a moment, and the game's own thunder follows.");
         living(L"Eyes that shine in the dark", L"Eyes", Config::render.eyes, L"With Ancaria's light: wolves, goblins, the undead and demons have eyes that glow at night, as they are painted.");
         living(L"No two beasts alike", L"Variety", Config::render.variety, L"With Ancaria's light: every creature has a size and a shade of its own. Only the picture.");
+        living(L"A soft glow for resistances", L"Aura", Config::render.aura, L"With Ancaria's light: who wears enough against blows, fire, magic or poison shines faintly along the outline, in the element's color. Off: the game's own shimmer over the whole body.");
         ui.check(L"Bindless textures", {L"Render", L"Bindless"}, Config::render.bindless)
             .tip(L"Textures sit in one table the shaders pick from, so changing a texture binds nothing. Falls back by "
                  L"itself where the GPU can't do it.");

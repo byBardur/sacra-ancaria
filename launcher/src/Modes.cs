@@ -4,6 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.Eventing.Reader;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -159,10 +161,25 @@ namespace SacraAncaria
             {
                 Action<string, string> add = (n, t) => { using (var w = new StreamWriter(z.CreateEntry(n, CompressionLevel.Optimal).Open(), new UTF8Encoding(false))) w.Write(Clean(t)); };
                 add("facts.txt", facts);
+                string card; try { card = Card(); } catch (Exception e) { card = "not readable: " + e.Message; }
+                add("windows.txt", card);
                 if (File.Exists(log)) add("launcher.log", Tail(log));
                 if (game != null) foreach (var n in Files) if (File.Exists(Path.Combine(game, n))) add(Path.GetFileName(n), Tail(Path.Combine(game, n)));
             }
             if (File.Exists(to)) Util.Delete(to); Util.Move(tmp, to); return name;
+        }
+        // What Windows noted about the graphics card in the last two weeks, newest first: when a card stops, the reason is often only there. (4123: that HDR could be on.)
+        static string Card()
+        {
+            const string q = "*[System[Provider[@Name='nvlddmkm' or @Name='Display' or @Name='amdkmdag' or @Name='amduw23g' or @Name='igfxn' or @Name='igfxnd'] and Level > 0 and Level < 4 and EventID != 4123 and TimeCreated[timediff(@SystemTime) < 1209600000]]]";
+            var o = new StringBuilder(); int n = 0;
+            using (var r = new EventLogReader(new EventLogQuery("System", PathType.LogName, q) { ReverseDirection = true }))
+                for (EventRecord e; n < 60 && (e = r.ReadEvent()) != null; n++) using (e)
+                {
+                    string what = string.Join(" ", e.Properties.Where(p => !(p.Value is byte[])).Select(p => Convert.ToString(p.Value, CultureInfo.InvariantCulture))).Trim();
+                    o.Append(e.TimeCreated.HasValue ? e.TimeCreated.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) : "?").Append(' ').Append(e.ProviderName).Append(' ').Append(e.Id).Append(": ").AppendLine(what.Length > 300 ? what.Substring(0, 300) : what);
+                }
+            return n == 0 ? "nothing about the graphics card in the last two weeks" : o.ToString();
         }
         static string Tail(string path)                                                                // the last 4 MB are plenty
         {
