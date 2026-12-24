@@ -86,6 +86,8 @@ namespace DDrawRhi
             void sampleMoved();
             void beginTimerQuery(nvrhi::ITimerQuery* query);
             void endTimerQuery(nvrhi::ITimerQuery* query);
+            // [Debug] RhiDred: names what comes next, up to mark(nullptr), in the log's report about a card that stopped. A literal.
+            void mark(const char* name);
 
             // Context only: where the calls go (a real list, or a stream).
             void bind(nvrhi::ICommandList* direct, Stream* stream)
@@ -206,6 +208,10 @@ namespace DDrawRhi
         using OverlayActiveFn = bool (*)();
         using OverlayDrawFn = void (*)(nvrhi::ITexture* target, HWND window);
         void setOverlay(OverlayActiveFn active, OverlayDrawFn draw);
+
+        // Called on the game's thread, instead of the next frame, once the graphics card gave the device up (Rhi::lost).
+        using LostFn = void (*)(HWND window);
+        void whenLost(LostFn fn);
 
         // The game's window (DirectDraw's cooperative level window): the swap chain goes on it.
         void setWindow(HWND window);

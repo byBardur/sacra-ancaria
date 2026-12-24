@@ -174,6 +174,7 @@ void ConfigFile::load(const std::wstring& gameDir)
         Config::ddraw.nvrhi = _wcsicmp(backend.c_str(), L"nvrhi") == 0;
         Config::ddraw.d3d9 = !Config::ddraw.nvrhi && _wcsicmp(backend.c_str(), L"chain") != 0;
         Config::ddraw.vulkan = _wcsicmp(readString(ini, L"Render", L"Api", L"d3d12").c_str(), L"vulkan") == 0;
+        Config::ddraw.careful = readBool(ini, L"DDraw", L"Careful", Config::ddraw.careful);
         Config::debug.rhiValidation = readBool(ini, L"Debug", L"RhiValidation", false);
         Config::debug.rhiDred = readBool(ini, L"Debug", L"RhiDred", false);
     }
@@ -397,6 +398,14 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::debug.uiTrace = readInt(ini, L"Debug", L"UiTrace", Config::debug.uiTrace) != 0;
     Config::debug.menuTour = readInt(ini, L"Debug", L"MenuTour", Config::debug.menuTour);
     Config::debug.tourLoad = readInt(ini, L"Debug", L"TourLoad", Config::debug.tourLoad);
+    Config::debug.eat = readInt(ini, L"Debug", L"Eat", Config::debug.eat);
+    Config::debug.eatAt = readInt(ini, L"Debug", L"EatAt", Config::debug.eatAt);
+    Config::debug.slow = std::clamp(readInt(ini, L"Debug", L"Slow", Config::debug.slow), 1, 1000);      // at 8000 the driver itself gave up
+    Config::debug.lose = readInt(ini, L"Debug", L"Lose", Config::debug.lose);
+    Config::debug.ringMb = std::clamp(readInt(ini, L"Debug", L"RingMb", Config::debug.ringMb), 1, 32);
+    Config::debug.splitKb = std::clamp(readInt(ini, L"Debug", L"SplitKb", Config::debug.splitKb), 0, 1 << 20);
+    Config::debug.splitCopies = std::clamp(readInt(ini, L"Debug", L"SplitCopies", Config::debug.splitCopies), 0, 1 << 20);
+    Config::debug.memoryTrace = readInt(ini, L"Debug", L"MemoryTrace", Config::debug.memoryTrace);
     Config::debug.twice = readInt(ini, L"Debug", L"Twice", Config::debug.twice) != 0;
     Config::debug.frames = readInt(ini, L"Debug", L"Frames", Config::debug.frames);
     Config::debug.windows = readInt(ini, L"Debug", L"Windows", Config::debug.windows);

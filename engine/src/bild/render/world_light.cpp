@@ -27,6 +27,7 @@
 #include "display/focus.h"
 #include "display/monitor.h"
 #include "display/resolution.h"
+#include "render/panes.h"
 #include "render/shoal.h"
 #include "render/smoke.h"
 #include "render/variety.h"
@@ -1349,23 +1350,25 @@ float WorldLight::bent(uint32_t what, float row, int32_t x, int32_t y)
     return static_cast<float>(2u + (foot | (when & 63) << 13 | what << 19));
 }
 
-void WorldLight::drawn(const Drawing& what, float left, float top, float right, float bottom, float row, bool flat)
+void WorldLight::drawn(const Drawing& what, float left, float top, float right, float bottom, float row, bool flat, float lit)
 {
     g.light.shines = g.light.shines || (what.what & Drawing::Shines) != 0;
     if (!(row > -8000.0f))
     {
         return;
     }
-    for (size_t i = 0; i < std::size(what.light) && (what.what & (Drawing::Shines | Drawing::Trunk)) == Drawing::Shines; ++i)
+    const bool room = (what.what & (Drawing::Shines | Drawing::Doorway)) == Drawing::Doorway, lights = (what.what & (Drawing::Shines | Drawing::Doorway)) != 0;
+    for (size_t i = 0; i < std::size(what.light) && lights && !(what.what & Drawing::Trunk); ++i)
     {
         const DDrawRhi::AncariaPack::Light& l = what.light[i];
-        if (!l.radius || g.own.size() >= 256)
+        if (!l.radius || g.own.size() >= 256 || (room && lit < 0.02f))
         {
             break;
         }
-        const float s = g.scale / g.zoom, y = top * g.scale + 0.5f * l.y * s, strength = 0.55f / 255.0f;
-        // On what is painted lying down (Floor) it stands a little over the spot it is painted at.
-        const float foot = what.what & Drawing::Floor ? y + 64.0f * s : flat ? y + 14.0f * s : std::max(row * g.scale, y + 14.0f * s);
+        const float s = g.scale / g.zoom, y = top * g.scale + 0.5f * l.y * s, strength = (room ? 1.4f * lit : 0.55f) / 255.0f;
+        // On what is painted lying down (Floor) it stands a little over the spot it is painted at; in a room behind an open door (Doorway)
+        // over the floor seen through it, behind the wall's own line.
+        const float foot = room ? y + 40.0f * s : what.what & Drawing::Floor ? y + 64.0f * s : flat ? y + 14.0f * s : std::max(row * g.scale, y + 14.0f * s);
         g.own.push_back({left * g.scale + 0.5f * l.x * s, y, foot, l.radius * s,
             l.red * strength, l.green * strength, l.blue * strength, what.number + static_cast<uint32_t>(i) * 37u});
     }
@@ -1522,6 +1525,7 @@ const Luce::View* WorldLight::endFrame()
     }
     g.hour = std::fmod(g.hour + ahead + 24.0f, 24.0f);
     v.hour = g.hour;
+    Panes::at(v.hour, v.dungeon);
     v.wildlife = Config::render.wildlife;
     weatherNow(light, v, passed);
     g.shown = true;

@@ -4,6 +4,7 @@
 #include "ddrawrhi/texture_stream.h"
 #include "ddrawrhi/directdraw.h"
 #include "ddraw9/format.h"
+#include "settings/config/debug.h"
 #include "settings/config/render.h"
 #include "log.h"
 
@@ -510,6 +511,10 @@ namespace DDrawRhi
             QueryPerformanceFrequency(&f);
             ++Context::counters().textures;
             Context::counters().textureMicros += static_cast<uint64_t>((t1.QuadPart - t0.QuadPart) * 1000000 / f.QuadPart);
+            if (Config::debug.d3dStats)
+            {
+                LOG("NVRHI backend: {} {}x{}, format {}", desc.debugName, desc.width, desc.height, static_cast<int>(desc.format));
+            }
             if (m_gpu && m_kind == Kind::RenderTarget)
             {
                 Context::commands()->clearTextureFloat(m_gpu, nvrhi::AllSubresources, nvrhi::Color(0.0f, 0.0f, 0.0f, 1.0f));

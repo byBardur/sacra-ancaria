@@ -292,6 +292,12 @@ std::string Language::code()
     return Addr::g_language.address ? std::string(currentCode()) : std::string();
 }
 
+int Language::ofFive(std::string_view code)
+{
+    const auto is = [&](std::string_view a) { return code.size() >= 2 && (code[0] | 0x20) == a[0] && (code[1] | 0x20) == a[1]; };
+    return is("it") ? 1 : is("de") || is("ge") ? 2 : is("fr") ? 3 : is("es") || is("sp") ? 4 : 0;
+}
+
 std::wstring Language::text(const char* key)
 {
     const cTextTable* table = g_textTable.load();

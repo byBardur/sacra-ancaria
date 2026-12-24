@@ -74,16 +74,13 @@ namespace nvrhi::d3d12
     }
 #endif
 
-    void WaitForFence(ID3D12Fence* fence, uint64_t value, HANDLE event)
+    void WaitForFence(ID3D12Fence* fence, uint64_t value, HANDLE)
     {
-        // Test if the fence has been reached
+        // Ancaria: without the device's event. The game's thread (the upload ring is full) and the render thread (as many frames queued as
+        // allowed) wait at the same time: with one event for both the one woke at the other's value, and what the card still read was
+        // written over. Without an event the call itself returns at the value.
         if (fence->GetCompletedValue() < value)
-        {
-            // If it's not, wait for it to finish using an event
-            ResetEvent(event);
-            fence->SetEventOnCompletion(value, event);
-            WaitForSingleObject(event, INFINITE);
-        }
+            fence->SetEventOnCompletion(value, nullptr);
     }
 
 #if NVRHI_D3D12_WITH_LINALG
@@ -311,7 +308,7 @@ namespace nvrhi::d3d12
         }
 
         // sacred-bild: residency without waiting (Context::residencyFence)
-        if (SUCCEEDED(m_Context.device->QueryInterface(&m_Context.device3)) &&
+        if (desc.queuedResidency && SUCCEEDED(m_Context.device->QueryInterface(&m_Context.device3)) &&
             FAILED(m_Context.device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_Context.residencyFence))))
         {
             m_Context.device3 = nullptr;

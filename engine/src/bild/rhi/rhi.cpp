@@ -213,6 +213,17 @@ namespace Rhi
         return g_backend ? g_backend->videoMemory() : 0;
     }
 
+    std::string memoryNow()
+    {
+        uint64_t used = 0, budget = 0;
+        return g_backend && g_backend->memoryNow(used, budget) ? std::to_string(used >> 20) + " of " + std::to_string(budget >> 20) + " MB" : "?";
+    }
+
+    bool lost()
+    {
+        return g_backend && g_backend->lost();
+    }
+
     bool unifiedMemory()
     {
         return g_backend && g_backend->unifiedMemory();

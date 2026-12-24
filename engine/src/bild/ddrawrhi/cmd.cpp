@@ -1,7 +1,9 @@
 // DDrawRhi's command-list calls, recorded for the render thread (command_stream.h) or made directly.
+#include "settings/config/debug.h"
 #include "ddrawrhi/command_stream.h"
 #include "ddrawrhi/context.h"
 
+#include <cstdio>
 #include <algorithm>
 #include <cstring>
 #include <vector>
@@ -27,6 +29,7 @@ namespace DDrawRhi::Context
             EndTimer,
             Sample,
             Dispatch,
+            Mark,
         };
 
         template <class T>
@@ -474,6 +477,21 @@ namespace DDrawRhi::Context
         put(m_stream->bytes, query);
     }
 
+    void Cmd::mark(const char* name)
+    {
+        if (!Config::debug.rhiDred)
+        {
+            return;
+        }
+        if (m_direct)
+        {
+            name ? m_direct->beginMarker(name) : m_direct->endMarker();
+            return;
+        }
+        put(m_stream->bytes, Op::Mark);
+        put(m_stream->bytes, name);
+    }
+
     void replay(const Stream& stream, nvrhi::ICommandList* list, nvrhi::ICommandList* (*split)(nvrhi::ICommandList*))
     {
         Reader in = {stream.bytes.data()};
@@ -481,8 +499,8 @@ namespace DDrawRhi::Context
         nvrhi::GraphicsState state;
         uint32_t draws = 0;
         // Splitting: what the list holds so far, and what a new list must be given again before the next draw.
-        constexpr uint64_t kSplitBytes = 16u << 20;
-        constexpr uint32_t kSplitCopies = 512;     // AMD takes 1 MB command memory pieces for copies into render targets
+        const uint64_t kSplitBytes = uint64_t(Config::debug.splitKb) << 10;
+        const uint32_t kSplitCopies = static_cast<uint32_t>(Config::debug.splitCopies);     // AMD takes 1 MB command memory pieces for copies into render targets
         uint64_t listBytes = 0;
         uint32_t listCopies = 0;
         bool haveState = false, stateLost = false;
@@ -512,6 +530,23 @@ namespace DDrawRhi::Context
             }
             listBytes += bytes;
             listCopies += copies;
+        };
+        // With DRED every copy says what it writes: the record of a lost card then names the one it was at.
+        const auto named = [&](const char* what, nvrhi::ITexture* t, uint32_t slice, uint32_t level) {
+            if (Config::debug.rhiDred)
+            {
+                const nvrhi::TextureDesc& d = t->getDesc();
+                char name[90];
+                std::snprintf(name, sizeof(name), "%s %ux%u, slice %u of %u, level %u of %u, format %d", what, d.width, d.height, slice, d.arraySize,
+                    level, d.mipLevels, static_cast<int>(d.format));
+                list->beginMarker(name);
+            }
+        };
+        const auto done = [&] {
+            if (Config::debug.rhiDred)
+            {
+                list->endMarker();
+            }
         };
         const auto drawing = [&] {
             if (stateLost)
@@ -546,14 +581,18 @@ namespace DDrawRhi::Context
                 const auto a = in.get<WriteTextureArgs>();
                 upload(a.bytes, 0);
                 const uint8_t* data = a.blob ? stream.blobs[a.blob - 1].get() : in.take(static_cast<size_t>(a.bytes));
+                named("write", a.texture, a.arraySlice, a.mipLevel);
                 list->writeTexture(a.texture, a.arraySlice, a.mipLevel, data, static_cast<size_t>(a.rowPitch));
+                done();
                 break;
             }
             case Op::CopyTexture:
             {
                 const auto a = in.get<CopyArgs>();
                 upload(0, 1);
+                named("copy to", static_cast<nvrhi::ITexture*>(a.dest), a.destSlice.arraySlice, a.destSlice.mipLevel);
                 list->copyTexture(static_cast<nvrhi::ITexture*>(a.dest), a.destSlice, static_cast<nvrhi::ITexture*>(a.src), a.srcSlice);
+                done();
                 break;
             }
             case Op::CopyToStaging:
@@ -656,6 +695,12 @@ namespace DDrawRhi::Context
             case Op::EndTimer:
                 list->endTimerQuery(in.get<nvrhi::ITimerQuery*>());
                 break;
+            case Op::Mark:
+            {
+                const auto* name = in.get<const char*>();
+                name ? list->beginMarker(name) : list->endMarker();
+                break;
+            }
             }
         }
         counters().draws += draws;

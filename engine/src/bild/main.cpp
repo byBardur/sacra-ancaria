@@ -4,6 +4,7 @@
 #include "instance.h"
 #include "log.h"
 #include "patch.h"
+#include "diag/card_lost.h"
 #include "diag/profiler.h"
 #include "proxy.h"
 #include "settings/settings_window.h"
@@ -75,6 +76,7 @@ namespace
     // From here on everything reads the settings (config/).
     bool startGame(const std::wstring& gameDir)
     {
+        CardLost::startAfter(gameDir);
         if (!Proxy::init(gameDir))
         {
             return false;

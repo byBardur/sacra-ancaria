@@ -519,6 +519,10 @@ namespace nvrhi
         // textures that are written whole before they are read. Render targets and UAVs are never placed.
         bool sharesMemory = false;
 
+        // Ancaria: D3D12: its memory is there when createTexture returns, instead of the queues waiting for it before their next lists. For
+        // a large texture made on a thread of its own while the game is being drawn.
+        bool waitsForMemory = false;
+
         Color clearValue;
         bool useClearValue = false;
 
@@ -545,6 +549,7 @@ namespace nvrhi
         constexpr TextureDesc& setIsTypeless(bool value) { isTypeless = value; return *this; }
         constexpr TextureDesc& setIsVirtual(bool value) { isVirtual = value; return *this; }
         constexpr TextureDesc& setSharesMemory(bool value) { sharesMemory = value; return *this; }  // sacred-bild
+        constexpr TextureDesc& setWaitsForMemory(bool value) { waitsForMemory = value; return *this; }
         constexpr TextureDesc& setClearValue(const Color& value) { clearValue = value; useClearValue = true; return *this; }
         constexpr TextureDesc& setUseClearValue(bool value) { useClearValue = value; return *this; }
         constexpr TextureDesc& setInitialState(ResourceStates value) { initialState = value; return *this; }

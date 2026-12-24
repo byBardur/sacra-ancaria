@@ -73,6 +73,12 @@ uint64_t Rhi::PipelineCache::hash(const void* data, size_t size)
     return h;
 }
 
+void Rhi::PipelineCache::forget()
+{
+    DeleteFileW(path(0).c_str());
+    DeleteFileW(path(1).c_str());
+}
+
 std::vector<uint8_t> Rhi::PipelineCache::load(const Identity& id)
 {
     const std::wstring file = path(id.api);

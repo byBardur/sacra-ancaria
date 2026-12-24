@@ -8,6 +8,7 @@
 #include "ddrawrhi/device.h"
 #include "log.h"
 #include "rhi/rhi.h"
+#include "settings/config/ddraw.h"
 #include "settings/config/render.h"
 
 #include <algorithm>
@@ -61,8 +62,9 @@ namespace DDrawRhi::Ground
         constexpr size_t kMaxArrays = 16;
         constexpr uint64_t kArrayTexels = 64ull << 20;
         std::vector<SheetArray> g_arrays;      // Context lock
-        // The next array of Ancaria's sheets, made in the background while the last one fills up: so much memory takes some cards tens of
-        // milliseconds.
+        // The next array of Ancaria's sheets, made in the background: so much memory takes some cards tens of milliseconds. The second one is
+        // begun with the first, while the place still loads: nearly every place fills it within a second or two of play, and there 358 MB asked
+        // for at once came just as the card had begun to draw the world.
         std::future<nvrhi::TextureHandle> g_spare;
 
         nvrhi::TextureDesc arrayDesc(uint32_t w, uint32_t h, uint32_t slices, nvrhi::Format format, uint32_t mips)
@@ -111,6 +113,17 @@ namespace DDrawRhi::Ground
             }
             g_writtenSerial = Context::recordingSerial();
             g_written += bytes;
+        }
+
+        // With a card that has given up once: it is done with everything that reads the arrays before one of them is written.
+        void carefully()
+        {
+            if (Config::ddraw.careful && g_writtenSerial != Context::recordingSerial())
+            {
+                Context::flush(true);
+                g_written = 0;
+                g_writtenSerial = Context::recordingSerial();
+            }
         }
 
         // Ancaria's sheets have twice the game's size: up to 716 MB. A card with less than three gigabytes of its own gets them at the game's.
@@ -181,6 +194,7 @@ namespace DDrawRhi::Ground
         {
             return PlaceResult::Unsupported;
         }
+        carefully();
         size_t at = g_arrays.size();
         for (size_t i = 0; i < g_arrays.size(); ++i)
         {
@@ -271,8 +285,8 @@ namespace DDrawRhi::Ground
                 LOG("NVRHI backend: ground: a {}x{} array of {} sheets could not be created", d.width, d.height, a.capacity);
                 return PlaceResult::Unsupported;
             }
-            LOG("NVRHI backend: ground: sheet array {} ({}x{}, {} slices, format {}, {} mip levels)", g_arrays.size() + 1,
-                d.width, d.height, a.capacity, static_cast<int>(a.format), a.mips);
+            LOG("NVRHI backend: ground: sheet array {} ({}x{}, {} slices, format {}, {} mip levels); video memory: {}", g_arrays.size() + 1,
+                d.width, d.height, a.capacity, static_cast<int>(a.format), a.mips, Rhi::memoryNow());
             g_arrays.push_back(std::move(a));
         }
         SheetArray& a = g_arrays[at];
@@ -286,12 +300,14 @@ namespace DDrawRhi::Ground
             slice = a.free.back();
             a.free.pop_back();
         }
-        if (picture && !g_spare.valid() && a.capacity == a.maxCapacity && a.free.empty() && a.used == a.capacity * 3 / 4 &&
+        if (picture && !g_spare.valid() && a.capacity == a.maxCapacity && a.free.empty() && a.used == (g_arrays.size() == 1 ? 1 : a.capacity * 3 / 4) &&
             std::none_of(g_arrays.begin(), g_arrays.end(), [&](const SheetArray& o) {
                 return &o != &a && o.width == a.width && o.height == a.height && o.format == a.format && o.mips == a.mips && o.room(); }))
         {
-            g_spare = std::async(std::launch::async, [desc = arrayDesc(a.width, a.height, a.capacity, a.format, a.mips)] {
-                return Context::device()->createTexture(desc); });
+            g_spare = std::async(std::launch::async, [desc = arrayDesc(a.width, a.height, a.capacity, a.format, a.mips).setWaitsForMemory(true)] {
+                nvrhi::TextureHandle texture = Context::device()->createTexture(desc);
+                LOG("NVRHI backend: ground: the next sheet array is {}; video memory: {}", texture ? "ready" : "not to be had", Rhi::memoryNow());
+                return texture; });
         }
         if (shape.size() == kShapeBytes && !a.shape && Config::render.luce)
         {

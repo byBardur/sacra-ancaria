@@ -148,6 +148,7 @@ set(DDRAW_SOURCES
   src/bild/proxy.cpp
   src/bild/settings/config.cpp
   src/bild/crash_dump.cpp
+  src/bild/diag/card_lost.cpp
   src/bild/diag/profiler.cpp
   src/bild/settings/settings_window.cpp
   src/bild/system_ddraw.cpp
@@ -178,6 +179,7 @@ set(DDRAW_SOURCES
   src/bild/render/storm.cpp
   src/bild/render/shoal.cpp
   src/bild/render/variety.cpp
+  src/bild/render/panes.cpp
   src/bild/render/cliffs.cpp
   src/bild/render/world_light.cpp
   src/bild/render/menu_pages.cpp

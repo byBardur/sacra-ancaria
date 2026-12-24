@@ -12,6 +12,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <format>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -60,6 +62,36 @@ namespace Rhi::Detail
         }
 
         constexpr UINT kImages = 3;
+
+        // The driver's version as Windows counts it, and as NVIDIA does (32.0.15.9186 is 591.86).
+        std::string driverName(uint32_t vendor, uint64_t version)
+        {
+            const auto part = [&](int i) { return static_cast<uint32_t>(version >> (48 - 16 * i) & 0xFFFF); };
+            const uint32_t own = part(2) % 10 * 10000 + part(3);
+            return std::format("{}.{}.{}.{}", part(0), part(1), part(2), part(3)) + (vendor == 0x10DE ? std::format(" ({}.{:02})", own / 100, own % 100) : "");
+        }
+
+        const char* removedName(HRESULT reason)
+        {
+            switch (reason)
+            {
+            case DXGI_ERROR_DEVICE_HUNG: return "hung: a piece of work never came to an end";
+            case DXGI_ERROR_DEVICE_REMOVED: return "removed: its driver crashed or was replaced";
+            case DXGI_ERROR_DEVICE_RESET: return "reset by another program's work";
+            case DXGI_ERROR_DRIVER_INTERNAL_ERROR: return "an error in the driver";
+            case DXGI_ERROR_INVALID_CALL: return "an invalid call";
+            default: return "?";
+            }
+        }
+
+        std::string operationName(D3D12_AUTO_BREADCRUMB_OP op)
+        {
+            static constexpr const char* kNames[] = {"marker", "begin", "end", "draw", "draw indexed", "indirect", "dispatch", "copy buffer", "copy texture",
+                "copy resource", "copy tiles", "resolve", "clear target", "clear unordered", "clear depth", "barrier", "bundle", "present",
+                "resolve queries", "begin submission", "end submission"};
+            const auto i = static_cast<size_t>(op);
+            return i < std::size(kNames) ? kNames[i] : i == 45 ? "barrier" : i == 46 ? "start of the list" : "operation " + std::to_string(i);
+        }
 
         // What Windows says of the monitor under the window. Asked on a thread of its own: DXGI and the display configuration take their time.
         // Never destroyed: the thread may outlive the game's last frame.
@@ -264,6 +296,11 @@ namespace Rhi::Detail
                 deviceDesc.pipelineLibraryLock = &m_libraryLock;
                 deviceDesc.pAdapter = m_adapter.p;
                 deviceDesc.placedResources = settings.placedResources;
+                deviceDesc.enableEnhancedBarriers = deviceDesc.queuedResidency = !settings.careful;
+                if (settings.careful)
+                {
+                    LOG("RHI: Direct3D 12: carefully ([DDraw] Careful): plain barriers, no memory shared or waited for by the card");
+                }
                 deviceDesc.pGraphicsCommandQueue = m_queue.p;
                 if (settings.validation)
                 {
@@ -316,6 +353,20 @@ namespace Rhi::Detail
             nvrhi::IDevice* device() override { return m_device; }
             const std::string& adapterName() const override { return m_adapterName; }
             uint64_t videoMemory() const override { return m_videoMemory; }
+            bool memoryNow(uint64_t& used, uint64_t& budget) const override
+            {
+                Com<IDXGIAdapter3> adapter;
+                DXGI_QUERY_VIDEO_MEMORY_INFO info = {};
+                if (!m_adapter || FAILED(m_adapter->QueryInterface(IID_PPV_ARGS(adapter.put()))) ||
+                    FAILED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info)))
+                {
+                    return false;
+                }
+                used = info.CurrentUsage;
+                budget = info.Budget;
+                return true;
+            }
+            bool lost() const override { return m_lost; }
             bool adapter(LUID& luid) const override
             {
                 auto* device = m_device ? static_cast<ID3D12Device*>(m_device->getNativeObject(nvrhi::ObjectTypes::D3D12_Device).pointer) : nullptr;
@@ -668,7 +719,21 @@ namespace Rhi::Detail
             // Why the device went, and with DRED (Debug.RhiDred) what the GPU was doing and where it faulted.
             void logRemoved()
             {
-                LOG("RHI: Direct3D 12: removed reason {:08x}", static_cast<uint32_t>(m_d3d->GetDeviceRemovedReason()));
+                if (m_lost)
+                {
+                    return;
+                }
+                const HRESULT reason = m_d3d->GetDeviceRemovedReason();
+                uint64_t used = 0, budget = 0;
+                memoryNow(used, budget);
+                LOG("RHI: Direct3D 12: removed reason {:08x} ({}); driver {}, {} of {} MB of video memory taken", static_cast<uint32_t>(reason),
+                    removedName(reason), driverName(m_identity.vendor, m_identity.driver), used >> 20, budget >> 20);
+                logDoings();
+                m_lost = true;
+            }
+
+            void logDoings()
+            {
                 if (!m_dred)
                 {
                     LOG("RHI: Direct3D 12: [Debug] RhiDred=1 logs what the GPU was doing");
@@ -683,29 +748,62 @@ namespace Rhi::Detail
                 if (SUCCEEDED(dred->GetAutoBreadcrumbsOutput1(&crumbs)))
                 {
                     int lists = 0;
-                    for (const D3D12_AUTO_BREADCRUMB_NODE1* n = crumbs.pHeadAutoBreadcrumbNode; n && lists < 16; n = n->pNext)
+                    const auto reached = [](const D3D12_AUTO_BREADCRUMB_NODE1* n) { return n->pLastBreadcrumbValue ? *n->pLastBreadcrumbValue : 0u; };
+                    bool all = true;        // nothing was left to do: the lists it had finished, how they begin
+                    for (const D3D12_AUTO_BREADCRUMB_NODE1* n = crumbs.pHeadAutoBreadcrumbNode; n; n = n->pNext)
                     {
-                        const UINT done = n->pLastBreadcrumbValue ? *n->pLastBreadcrumbValue : 0;
-                        if (done >= n->BreadcrumbCount)
+                        all = all && reached(n) >= n->BreadcrumbCount;
+                    }
+                    for (const D3D12_AUTO_BREADCRUMB_NODE1* n = crumbs.pHeadAutoBreadcrumbNode; n && lists < (all ? 3 : 16); n = n->pNext)
+                    {
+                        const UINT done = reached(n);
+                        if (all ? n->BreadcrumbCount < 100 : done >= n->BreadcrumbCount)
                         {
-                            continue;   // finished
+                            continue;
                         }
                         ++lists;
-                        LOG("RHI: DRED: command list '{}' queue '{}': {} of {} operations done", narrow(n->pCommandListDebugNameW),
-                            narrow(n->pCommandQueueDebugNameW), done, n->BreadcrumbCount);
-                        const UINT from = done > 6 ? done - 6 : 0, to = std::min(n->BreadcrumbCount, done + 4);
-                        for (UINT i = from; i < to; ++i)
-                        {
-                            std::string context;
+                        constexpr UINT kKept = 65536;       // the last operations of a list, round and round
+                        const auto operation = [&](UINT i) { return n->pCommandHistory[i % kKept]; };
+                        const auto context = [&](UINT i) -> std::string {
                             for (UINT c = 0; c < n->BreadcrumbContextsCount; ++c)
                             {
                                 if (n->pBreadcrumbContexts[c].BreadcrumbIndex == i)
                                 {
-                                    context = narrow(n->pBreadcrumbContexts[c].pContextString);
+                                    return narrow(n->pBreadcrumbContexts[c].pContextString);
                                 }
                             }
-                            LOG("RHI: DRED:   {} op {} {}{}", i == done ? ">>" : "  ", i, static_cast<int>(n->pCommandHistory[i]),
-                                context.empty() ? "" : " " + context);
+                            return {};
+                        };
+                        // The named stretch (Cmd::mark) the card was in.
+                        std::vector<std::string> in;
+                        for (UINT i = n->BreadcrumbCount > kKept ? n->BreadcrumbCount - kKept : 0; i <= done; ++i)
+                        {
+                            if (operation(i) == D3D12_AUTO_BREADCRUMB_OP_BEGINEVENT)
+                            {
+                                in.push_back(context(i));
+                            }
+                            else if (operation(i) == D3D12_AUTO_BREADCRUMB_OP_ENDEVENT && !in.empty())
+                            {
+                                in.pop_back();
+                            }
+                        }
+                        LOG("RHI: DRED: command list '{}' queue '{}': {} of {} operations done, in '{}'", narrow(n->pCommandListDebugNameW),
+                            narrow(n->pCommandQueueDebugNameW), done, n->BreadcrumbCount, in.empty() ? "" : in.back());
+                        // How the list begins, on one line: where in the frame the card was.
+                        std::string begin;
+                        for (UINT i = 0, many = 0; i < std::min(n->BreadcrumbCount, 80u) && n->BreadcrumbCount <= kKept; i += many)
+                        {
+                            for (many = 1; i + many < n->BreadcrumbCount && operation(i + many) == operation(i); ++many)
+                            {
+                            }
+                            const std::string name = operation(i) == D3D12_AUTO_BREADCRUMB_OP_BEGINEVENT ? context(i) : operationName(operation(i));
+                            begin += std::format("{}{}{}", i ? ", " : "", name, many > 1 ? std::format(" x{}", many) : "");
+                        }
+                        LOG("RHI: DRED:   it begins: {}", begin);
+                        const UINT from = done > 14 ? done - 14 : 0, to = std::min(n->BreadcrumbCount, done + 10);
+                        for (UINT i = from; i < to; ++i)
+                        {
+                            LOG("RHI: DRED:   {} {} {} {}", i == done ? ">>" : "  ", i, operationName(operation(i)), context(i));
                         }
                     }
                 }
@@ -770,7 +868,8 @@ namespace Rhi::Detail
                         }
                         m_adapterName = narrow(desc.Description);
                         m_videoMemory = desc.DedicatedVideoMemory;
-                        LOG("RHI: Direct3D 12: adapter {} ({} MB video memory)", m_adapterName, desc.DedicatedVideoMemory >> 20);
+                        LOG("RHI: Direct3D 12: adapter {} ({} MB video memory), driver {}", m_adapterName, desc.DedicatedVideoMemory >> 20,
+                            driverName(m_identity.vendor, m_identity.driver));
                         return true;
                     }
                 }
@@ -850,6 +949,7 @@ namespace Rhi::Detail
             std::atomic<uint32_t> m_shownFor[8] = {};
             DXGI_FRAME_STATISTICS m_shown = {};
             bool m_presentFailed = false;
+            std::atomic<bool> m_lost{false};        // and the log says why
         };
     }
 

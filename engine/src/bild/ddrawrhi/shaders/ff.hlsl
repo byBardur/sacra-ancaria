@@ -97,7 +97,7 @@ float4x4 vsMatrix(uint at) { return float4x4(vsVector(at), vsVector(at + 1), vsV
 #define power asfloat(data[vsBase + 26].x)
 #define vsFlags (data[vsBase + 26].y)
 #define materialSources (data[vsBase + 26].z)   // 2 bits each: diffuse, specular, ambient, emissive (0 material, 1 color 1, 2 color 2)
-#define lightCount (data[vsBase + 26].w)
+#define lightCount min(data[vsBase + 26].w, 8u)     // never more than the device writes: a loop that trusts memory can hang the card
 #define texCoords (data[vsBase + 27])   // per stage: coordinate set (bits 0-15), transform count (bits 16-23), projected (bit 24)
 #define groundTransform vsVector(28)    // FLAG_GROUND: target pixels = position * x + (y, z); depth w
 #define vento vsVector(28)              // LUCE, the world's own quads: the wind (Luce::wind)
@@ -329,7 +329,7 @@ VSOut vsMain(VSIn v)
             p = float4(v.position.xy * groundTransform.x + groundTransform.yz, groundTransform.w, 1.0);
 #ifdef LUCE
         else if (p.w > 1.5)
-            p.zw = float2(0, 1);        // a plant (below): what stands there is not its depth
+            p.zw = float2(0, 1);        // a plant or a window (below): what stands there is not its depth
 #endif
         const float w = p.w != 0.0 ? 1.0 / p.w : 1.0;
         const float kCenter = 0.5 - 1.0 / 128.0;
@@ -490,6 +490,8 @@ VSOut vsMain(VSIn v)
                 o.piece = float4(at, at + uint2(1u << ((v.diffuse >> 4) & 15), 1u << (v.diffuse & 15))) / 256.0;
                 o.diffuse.rgb = float3(1, 1, 1);
             }
+            if (kind == KIND_HOUSE && (vsFlags & FLAG_GROUND) == 0 && v.position.w > 1.5)
+                o.glow = (v.position.w - 2.0) / 255.0;      // a window or an open door drawn once more (render/panes.h): how dark it is
             if ((kind == KIND_OBJECT || kind == KIND_FLAT) && (vsFlags & FLAG_GROUND) == 0 && v.position.w > 1.5)
             {
                 // WorldLight::bent: the row it stands on (half pixels, 13 bits), when a gust gets there (6) and what it is; its middle is in z.
@@ -1203,7 +1205,7 @@ LuceOut psLuce(VSOut i)
         const float stands = y + r.x * RELIEF_HEIGHT * unit;
         const float row = i.ground.x > 0.5 * LOWER ? stands + (i.ground.x - LOWER) : max(i.ground.x, stands);
         const bool rocks = house && i.ground.w > 8191.5;    // WorldLight::kRocks, for the snow (luce.hlsl, imbiancaCosa): glass below zero
-        float glass = kind == KIND_HOUSE ? saturate((r.y * 255.0 - 128.0) / 127.0) : house ? 0.0 : own;     // embers in a thing: the snow stays away
+        float glass = kind == KIND_HOUSE ? saturate((r.y * 255.0 - 128.0) / 127.0) * (1.0 - i.glow) : house ? 0.0 : own;    // embers in a thing: the snow stays away
         if (rocks && glass < 0.01)
             glass = -1.0;
         o.relief = float4(n * (255.0 / 127.0) - 128.0 / 127.0, glass, solid);

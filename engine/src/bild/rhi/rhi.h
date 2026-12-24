@@ -25,6 +25,9 @@ namespace Rhi
         bool validation = false;
         // D3D12: Device Removed Extended Data (breadcrumbs, page faults), logged when the device is removed.
         bool dred = false;
+        // D3D12, for a card that has given up once: the barriers all drivers have known for ten years instead of the enhanced ones, every
+        // texture in memory of its own (no placedResources) that is there before anything is asked of it.
+        bool careful = false;
         bool vsync = true;
         // Frames the CPU may queue ahead of the GPU (1 = lowest input latency).
         int maxFrameLatency = 1;
@@ -75,6 +78,10 @@ namespace Rhi
     bool adapter(LUID& luid);
     // The adapter's own memory in bytes; 0: not known. Where the memory is unified it says nothing.
     uint64_t videoMemory();
+    // For the log: "1432 of 5178 MB", what the process takes of it now and what Windows lets it have; "?": not known.
+    std::string memoryNow();
+    // Whether the adapter gave the device up (Direct3D 12: device removed): all it held is gone and nothing is drawn any more.
+    bool lost();
     // Whether the adapter's memory is unified (one pool for the CPU and the GPU: Direct3D 12's UMA architecture, Vulkan
     // memory types that are device-local and host-visible with no device-local-only type beside them).
     bool unifiedMemory();

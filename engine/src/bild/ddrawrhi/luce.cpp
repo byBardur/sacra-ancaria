@@ -4,6 +4,7 @@
 #include "ddrawrhi/ore.h"
 #include "ddrawrhi/bindless.h"
 #include "rhi/rhi.h"
+#include "settings/config/debug.h"
 #include "log.h"
 
 #include "ddrawrhi/shaders/luce_shaders.inc"
@@ -705,7 +706,7 @@ namespace DDrawRhi::Luce
                 m.lucciole *= 1.0f - c;
                 m.saturo = to(m.saturo, 0.94f * m.saturo);
                 m.lampade = std::max(m.lampade, 0.35f * c);
-                m.vetro = std::max(m.vetro, 0.30f * c);
+                m.vetro = std::max(m.vetro, 0.19f * c);
                 m.nebbia = std::min(m.nebbia + 0.05f * v.rain + 0.04f * v.snow + 0.26f * v.fog, 0.34f);
             }
             if (!v.dungeon && v.flash > 0.0f)
@@ -1319,11 +1320,23 @@ namespace DDrawRhi::Luce
             std::copy(rett, rett + 4, p.rett);
             cmd->dispatch(s.pipeline, s.set, &p, sizeof(p), (b.right - b.left + 7) / 8, (b.bottom - b.top + 7) / 8);
         };
+        const auto named = [&](const Step& s) {
+            cmd->mark(s.name);
+            run(s);
+            cmd->mark(nullptr);
+        };
+        for (int again = 1; again < Config::debug.slow; ++again)
+        {
+            for (const Step& s : g.steps)
+            {
+                named(s);
+            }
+        }
         for (Step& s : g.steps)
         {
             if (!g.profile || s.busy)
             {
-                run(s);
+                named(s);
                 continue;
             }
             if (!s.timer)
@@ -1331,7 +1344,7 @@ namespace DDrawRhi::Luce
                 s.timer = Context::device()->createTimerQuery();
             }
             cmd->beginTimerQuery(s.timer);
-            run(s);
+            named(s);
             cmd->endTimerQuery(s.timer);
             s.busy = true;
         }

@@ -361,7 +361,7 @@ namespace DDrawRhi
             // The upload ring. Positions are absolute (they only grow); the buffer offset is the position modulo the size.
             // Each presented frame remembers where its data started: the ring waits for the oldest frame before writing
             // over it.
-            constexpr uint32_t kRingSize = 32u << 20;
+            uint32_t g_ringSize = 32u << 20;     // [Debug] RingMb (tests)
             nvrhi::BufferHandle g_ring;
             uint8_t* g_ringData = nullptr;
             uint64_t g_head = 0;
@@ -372,6 +372,7 @@ namespace DDrawRhi
                 uint64_t start;
             };
             std::deque<RingFrame> g_ringFrames;
+            uint64_t g_ringMost = 0, g_ringFlight = 0;      // of a frame, and of all that were waiting; since the last log
 
             std::unordered_map<uint32_t, nvrhi::SamplerHandle> g_samplers;
 
@@ -433,6 +434,7 @@ namespace DDrawRhi
             std::unordered_map<const void*, nvrhi::BindingSetHandle> g_uiSets;     // by texture (and sampler bit)
             OverlayActiveFn g_overlayActive = nullptr;
             OverlayDrawFn g_overlayDraw = nullptr;
+            LostFn g_whenLost = nullptr;
 
             struct UiConstants
             {
@@ -460,7 +462,8 @@ namespace DDrawRhi
                 s.vsync = Config::display.vsync;
                 s.maxFrameLatency = Config::display.maxFrameLatency;
                 s.pipelineCache = Config::render.pipelineCache;
-                s.placedResources = Config::render.placedResources;
+                s.careful = Config::ddraw.careful;
+                s.placedResources = Config::render.placedResources && !s.careful;
                 s.directUpload = Config::render.directUpload;
                 s.vulkanUploadLocal = Config::render.vulkanUploadLocal;
                 s.vk.presentPacing = Config::render.vkPresentPacing;
@@ -477,7 +480,8 @@ namespace DDrawRhi
                 g_commands = dev->createCommandList();
 
                 nvrhi::BufferDesc ring;
-                ring.byteSize = kRingSize;
+                g_ringSize = static_cast<uint32_t>(Config::debug.ringMb) << 20;
+                ring.byteSize = g_ringSize;
                 ring.debugName = "DDrawRhi upload ring";
                 ring.isVertexBuffer = true;
                 ring.isIndexBuffer = true;
@@ -582,6 +586,8 @@ namespace DDrawRhi
             // The ring's frames are the serials of the lists that last read their data.
             void ringFrameEnded(uint64_t serial)
             {
+                g_ringMost = std::max(g_ringMost, g_head - g_frameStart);
+                g_ringFlight = std::max(g_ringFlight, g_head - (g_ringFrames.empty() ? g_frameStart : g_ringFrames.front().start));
                 g_ringFrames.push_back({serial, g_frameStart});
                 g_frameStart = g_head;
             }
@@ -722,6 +728,8 @@ namespace DDrawRhi
                         "{:.0f} draws a frame, {} lists split", k.replayTicks.exchange(0) * ms, k.executeTicks.exchange(0) * ms,
                         k.presentTicks.exchange(0) * ms, k.gameWaitTicks.exchange(0) * ms, k.draws.exchange(0) / double(t.frames),
                         k.splits.exchange(0));
+                    LOG("NVRHI backend: upload ring: {} KB a frame at most, {} KB held at most, {} lists behind", g_ringMost >> 10, g_ringFlight >> 10, g_ringFrames.size());
+                    g_ringMost = g_ringFlight = 0;
                     uint64_t passes = 0, batches = 0, images = 0;
                     if (Rhi::backendStats(passes, batches, images))
                     {
@@ -1348,7 +1356,7 @@ namespace DDrawRhi
         bool upload(uint32_t bytes, Upload& out, uint32_t element)
         {
             bytes = (bytes + 15) & ~15u;
-            if (!g_ringData || bytes > kRingSize)
+            if (!g_ringData || bytes > g_ringSize)
             {
                 return false;
             }
@@ -1358,17 +1366,17 @@ namespace DDrawRhi
                 if (element > 1)
                 {
                     // The offset in the buffer, not the position, must be a whole number of elements.
-                    const uint32_t over = static_cast<uint32_t>(pos % kRingSize) % element;
+                    const uint32_t over = static_cast<uint32_t>(pos % g_ringSize) % element;
                     pos += over ? element - over : 0;
                 }
-                if (pos % kRingSize + bytes > kRingSize)
+                if (pos % g_ringSize + bytes > g_ringSize)
                 {
-                    pos += kRingSize - pos % kRingSize;     // never split: start the next lap
+                    pos += g_ringSize - pos % g_ringSize;     // never split: start the next lap
                 }
                 // The GPU's progress is asked for only when the ring looks full: asking costs a call into the
                 // driver (a kernel call on some), and uploads come with nearly every draw.
                 uint64_t oldest = g_ringFrames.empty() ? g_frameStart : g_ringFrames.front().start;
-                if (pos + bytes - oldest > kRingSize)
+                if (pos + bytes - oldest > g_ringSize)
                 {
                     while (!g_ringFrames.empty() && gpuDone(g_ringFrames.front().frame, false))
                     {
@@ -1376,11 +1384,11 @@ namespace DDrawRhi
                     }
                     oldest = g_ringFrames.empty() ? g_frameStart : g_ringFrames.front().start;
                 }
-                if (pos + bytes - oldest <= kRingSize)
+                if (pos + bytes - oldest <= g_ringSize)
                 {
                     g_head = pos + bytes;
                     out.buffer = g_ring;
-                    out.offset = static_cast<uint32_t>(pos % kRingSize);
+                    out.offset = static_cast<uint32_t>(pos % g_ringSize);
                     out.data = g_ringData + out.offset;
                     return true;
                 }
@@ -1396,9 +1404,14 @@ namespace DDrawRhi
                     if (!logged)
                     {
                         logged = true;
-                        LOG("NVRHI backend: a frame's vertex data exceeds {} MB; flushing mid-frame", kRingSize >> 20);
+                        LOG("NVRHI backend: a frame's vertex data exceeds {} MB; flushing mid-frame", g_ringSize >> 20);
                     }
+                    const bool recording = g_open;
                     flush(true);
+                    if (recording)
+                    {
+                        commandsKeepPending();      // whoever asks for room is in the middle of a draw
+                    }
                 }
             }
         }
@@ -1813,8 +1826,14 @@ namespace DDrawRhi
             return g_window;
         }
 
+        void whenLost(LostFn fn) { g_whenLost = fn; }
+
         HRESULT present(nvrhi::ITexture* frame, const RECT* srcRect)
         {
+            if (g_whenLost && Rhi::lost())
+            {
+                g_whenLost(g_window);
+            }
             std::scoped_lock lock(g_lock);
             if (!g_available || !frame)
             {

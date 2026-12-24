@@ -1,5 +1,20 @@
 # Changes
 
+## 0.9.1, beta
+
+The same in both ways to play, Vanilla and Nuova Ancaria:
+
+- Light comes out of open doors at night. Before, a house with bright windows was dark behind its door.
+- Not every window is lit any more. Each house has lights of its own, always the same ones: some families are still up, others have gone to bed, and the later it is, the fewer lights are left. The windows are softer too, and no door outshines the windows beside it.
+- The water of rivers and sea moves in its place. Before, half of the rivers seemed to run uphill.
+- A player's graphics card stopped a second after the world appeared. What most likely caused it is gone. If a card stops anyway, the game says so instead of standing still, uses the card more carefully from the next start on, offers Direct3D 9 if even that does not help, and notes what the card was doing for the report in *Help*.
+
+Only in Nuova Ancaria:
+
+- The game's ready-made heroes of level 29 for Underworld are there from the start. Before, its list of heroes was empty.
+
+Thanks to the players who pointed these out.
+
 ## 0.9.0, beta
 
 The first public version: tried on one PC so far, it needs yours.

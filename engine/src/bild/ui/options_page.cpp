@@ -6,6 +6,7 @@
 #include "display/resolution.h"
 #include "display/window_mode.h"
 #include "game/film.h"
+#include "game/language.h"
 #include "log.h"
 #include "render/world_light.h"
 #include "rhi/rhi.h"
@@ -142,12 +143,6 @@ namespace
     };
     int g_language = 0;
     const char* text(Text t) { return kTexts[t][g_language]; }
-
-    int languageOf(std::string_view code)
-    {
-        const auto is = [&](std::string_view a) { return code.size() >= 2 && (code[0] | 0x20) == a[0] && (code[1] | 0x20) == a[1]; };
-        return is("it") ? 1 : is("de") || is("ge") ? 2 : is("fr") ? 3 : is("es") || is("sp") ? 4 : 0;
-    }
 
     std::string utf8(const std::wstring& w)
     {
@@ -609,7 +604,7 @@ bool OptionsPage::available()
 
 void OptionsPage::open(const std::string& language)
 {
-    g_language = languageOf(language);
+    g_language = Language::ofFive(language);
     readOurs();
     g_warm.fill(0.0f);
     g_drag = -1;

@@ -15,6 +15,7 @@
 #include "device_proxy.h"
 #include "world_light.h"
 #include "ddrawrhi/surface.h"
+#include "render/panes.h"
 #include "render/shoal.h"
 #include "engine/sacred_addr.h"
 #include "sacred/render.h"
@@ -375,10 +376,19 @@ namespace
             what && what->bottom && count ? cy + (box[1] + static_cast<float>(what->bottom)) / z : 1e9f,
             what ? static_cast<float>(what->lower) / z : 0.0f,
             !what ? 0 : what->what & Drawing::Lantern && !house ? WorldLight::kWarm : WorldLight::volume(index, *what));
+        // The windows and open doors of a house: each has its own light, or none.
+        Panes::Pane panes[Panes::kMost];
+        const size_t glazed = what && house && !shines ? Panes::of(index, *reinterpret_cast<const int32_t*>(record + 0xE),
+            *reinterpret_cast<const int32_t*>(record + 0x12), panes) : 0;
         if (what && count)
         {
+            float room = 1.0f;
+            for (size_t i = 0; i < glazed; ++i)
+            {
+                room = panes[i].x1 > panes[i].x0 ? room : 1.0f - panes[i].dark;
+            }
             WorldLight::drawn(*what, box[0] / z + cx, box[1] / z + cy, box[2] / z + cx, box[3] / z + cy, row,
-                (descFlags & 4) != 0);
+                (descFlags & 4) != 0, room);
         }
         uint32_t plant = what && !house && !inside && !depth ? WorldLight::bends(index) : 0;
         for (uint32_t i = 0; plant && i < count; ++i)
@@ -497,7 +507,29 @@ namespace
             {
                 // Drawn for the light, a piece samples only its own texels and has no use for the strips.
                 const bool strips = z != 1.0f && !luce;
-                g_batch.add(proxy, v, strips ? 2 : 0);
+                g_batch.add(proxy, v, strips ? 2 : static_cast<uint32_t>(glazed));
+                for (size_t pane = 0; pane < glazed; ++pane)
+                {
+                    // The same pixels once more, and at the corners how dark this window is (ff.hlsl, psLuce).
+                    const Panes::Pane& p = panes[pane];
+                    const float x[2] = {std::max(v[0].x, (box[0] + p.x0) / z + cx), std::min(v[2].x, (box[0] + p.x1) / z + cx)};
+                    const float y[2] = {std::max(v[0].y, (box[1] + p.y0) / z + cy), std::min(v[1].y, (box[1] + p.y1) / z + cy)};
+                    if (!(p.x1 > p.x0) || !(x[1] > x[0]) || !(y[1] > y[0]))
+                    {
+                        continue;
+                    }
+                    const float du = (v[2].u - v[0].u) / (v[2].x - v[0].x), dv = (v[1].v - v[0].v) / (v[1].y - v[0].y);
+                    Vertex w[4] = {v[0], v[1], v[2], v[3]};
+                    for (int c = 0; c < 4; ++c)
+                    {
+                        w[c].x = x[c >> 1];
+                        w[c].y = y[c & 1];
+                        w[c].u = v[0].u + (w[c].x - v[0].x) * du;
+                        w[c].v = v[0].v + (w[c].y - v[0].y) * dv;
+                        w[c].rhw = 2.0f + std::round(p.dark * 255.0f);
+                    }
+                    g_batch.add(proxy, w);
+                }
                 if (strips)
                 {
                     // Zoomed, a piece keeps the fraction of its position while the ground and the pieces around are a

@@ -26,5 +26,8 @@ namespace Rhi::PipelineCache
     // Saves `data` for `id` (a copy is written on a background thread).
     void save(const Identity& id, std::vector<uint8_t> data);
 
+    // Deletes what is saved, for every API.
+    void forget();
+
     uint64_t hash(const void* data, size_t size);
 }

@@ -12,6 +12,12 @@ namespace Config
         int menuTour = 0;              // seconds of each of the start menu's screens, shown one after the other (MenuTour); 0 = off
         int tourLoad = 0;              // after the tour the first savegame is loaded and the world shown for so many seconds; 0 = not
         std::string tourClicks;        // after the tour these places of the start menu are clicked instead, "0.5,0.38,2;...": places on the screen (0..1), seconds before each
+        int eat = 0, eatAt = 0;        // MB of the address space taken away from the game when the tour enters the world, and how far into the largest free block
+        int slow = 1;                  // the light's passes drawn so many times over: a graphics card so much slower
+        int lose = 0;                  // the tour's world: after so many seconds the graphics card gives the device up; 0 = not
+        int ringMb = 32;               // the memory vertices go to the card through
+        int splitKb = 16384, splitCopies = 512;     // a list is cut in two past so much to load
+        int memoryTrace = 0;           // seconds from then on in which the memory is logged ten times a second
         bool twice = false;            // and loaded once more from the world, before anything is shown or recorded (a copy with its hero moved)
         int windows = 0;               // the tour's world: the game's own windows (inventory, log book, map ...) one after the other, so many seconds each
         int pictures = 0;              // the tour's world: a picture every so many seconds from then on, and nothing after it

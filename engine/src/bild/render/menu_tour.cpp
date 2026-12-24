@@ -9,17 +9,21 @@
 #include "render/world_light.h"
 #include "sacred/render.h"
 #include "sacred/ui.h"
+#include "rhi/rhi.h"
 #include "settings/config/debug.h"
+#include "diag/d3d_stats.h"
 #include "log.h"
 #include "sig.h"
 
 #include <windows.h>
+#include <d3d12.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 namespace
@@ -46,6 +50,40 @@ namespace
         const wchar_t* text[3];     // begin, end, end of the storage
     };
     static_assert(offsetof(WindowEvent, from) == 0x28 && offsetof(WindowEvent, to) == 0x48 && offsetof(WindowEvent, text) == 0x68);
+
+    // [Debug] Eat, EatAt, MemoryTrace: the game with less of its two gigabytes of addresses left, as on another computer.
+    void eat()
+    {
+        if (Config::debug.eat > 0)
+        {
+            uint8_t* best = nullptr;
+            size_t size = 0;
+            MEMORY_BASIC_INFORMATION mbi = {};
+            for (auto* p = static_cast<uint8_t*>(nullptr) + 0x10000; VirtualQuery(p, &mbi, sizeof(mbi)) && mbi.RegionSize; p += mbi.RegionSize)
+            {
+                if (mbi.State == MEM_FREE && mbi.RegionSize > size)
+                {
+                    size = mbi.RegionSize;
+                    best = static_cast<uint8_t*>(mbi.BaseAddress);
+                }
+            }
+            const size_t taken = size_t(Config::debug.eat) << 20, into = size_t(Config::debug.eatAt) << 20;
+            const uintptr_t from = (reinterpret_cast<uintptr_t>(best) + into + 0xFFFF) & ~uintptr_t(0xFFFF);
+            void* got = into + taken + 0x20000 < size ? VirtualAlloc(reinterpret_cast<void*>(from), taken, MEM_RESERVE, PAGE_NOACCESS) : nullptr;
+            LOG("Menu tour: {} MB of addresses taken away at {:08x}: {} (the largest free block had {} MB); now {}", Config::debug.eat, from,
+                got ? "done" : "failed", size >> 20, D3DStats::memorySummary());
+        }
+        if (Config::debug.memoryTrace > 0)
+        {
+            std::thread([] {
+                for (int i = 0; i < Config::debug.memoryTrace * 10; ++i)
+                {
+                    LOG("Memory trace: {}", D3DStats::memorySummary());
+                    Sleep(100);
+                }
+            }).detach();
+        }
+    }
 
     void show(cUI_Manager* manager, const cUI_Window2* window, bool visible, uint32_t page = 0)
     {
@@ -96,6 +134,20 @@ namespace
         }
         ++w.next;
         return true;
+    }
+
+    // [Debug] Lose: the graphics card gives the device up, as after a hang of its own.
+    void lose()
+    {
+        const nvrhi::ObjectType kind = nvrhi::ObjectTypes::D3D12_Device;
+        auto* device = Rhi::api() == Rhi::Api::D3D12 && Rhi::device() ? static_cast<ID3D12Device*>(Rhi::device()->getNativeObject(kind).pointer) : nullptr;
+        ID3D12Device5* five = nullptr;
+        if (device && SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&five))))
+        {
+            LOG("Menu tour: the graphics card is taken away");
+            five->RemoveDevice();
+            five->Release();
+        }
     }
 
     // [Debug] TourLoad, after the tour: the first savegame is loaded as its window's own button does it, and the world is shown, with
@@ -221,6 +273,10 @@ namespace
                     LOG("Menu tour: click {} at {},{}", s_click + 1, step.x, step.y);
                     Controller::clickAt(static_cast<int>(step.x * Resolution::width()), static_cast<int>(step.y * Resolution::height()), step.right);
                     next(++s_click < clicks().size() ? Load::Clicks : Load::Loading);
+                    if (g_load == Load::Loading)
+                    {
+                        eat();
+                    }
                 }
             }
             else if (g_load == Load::Home && g_time > 2.0)
@@ -251,6 +307,11 @@ namespace
             return;
         }
         g_time += seconds < 0.25 ? seconds : 0.25;
+        if (Config::debug.lose > 0 && g_load != Load::Loading && g_time > Config::debug.lose)
+        {
+            Config::debug.lose = 0;
+            lose();
+        }
         const double stay = Config::debug.menuTour;
         cUI_Window2* list = manager->window(W::savegame);
         cUI_Window2* options = manager->window(W::options);

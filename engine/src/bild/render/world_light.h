@@ -102,7 +102,8 @@ namespace WorldLight
     uint32_t bends(uint32_t number);
     float bent(uint32_t what, float row, int32_t x, int32_t y);
     constexpr float kBend = 6.0f;
-    void drawn(const DDrawRhi::AncariaPack::Drawing& what, float left, float top, float right, float bottom, float row, bool flat);
+    // `lit`: how much of its light the room behind its open door has (Panes).
+    void drawn(const DDrawRhi::AncariaPack::Drawing& what, float left, float top, float right, float bottom, float row, bool flat, float lit);
     // A light the game has at a static object, in the frame's pixels: an invisible one (`size` 0: the lantern it belongs
     // to is a drawing near it), or a small lamp of that size with its middle there.
     void lamp(uint32_t id, float x, float y, float radius, float row, float size);

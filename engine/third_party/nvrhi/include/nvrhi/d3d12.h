@@ -153,6 +153,10 @@ namespace nvrhi::d3d12
         // Use device->queryFeatureSupport(Feature::EnhancedBarriers) to query the actual support.
         bool enableEnhancedBarriers = true;
 
+        // Ancaria: textures are made not resident and the queues wait for their memory (Context::residencyFence). Without it each is resident
+        // when createTexture returns.
+        bool queuedResidency = true;
+
         // Cluster operations run through the DXR cluster API when it is enabled and supported, otherwise
         // through NVAPI. Query Feature::RayTracingClusters with RayTracingClustersFeatureInfo
         // for the API in use.

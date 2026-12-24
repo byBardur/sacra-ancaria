@@ -185,7 +185,13 @@ namespace nvrhi::d3d12
 
     void CommandList::beginMarker(const char* name)
     {
-        PIXBeginEvent(m_ActiveCommandList->commandList, 0, name);
+        // Written as WinPixEventRuntime does: of the older header's events DRED's breadcrumbs give back no name.
+        uint64_t event[16] = { 0x002ull << 10, 0, 8ull << 55 | 1ull << 54 };    // a beginning, no color, narrow text in pieces of 8 bytes
+        const size_t length = std::min(strlen(name), size_t(90));
+        memcpy(event + 3, name, length);
+        size_t words = 3 + length / 8 + 1;                                      // at least one zero ends the text
+        event[words++] = 0xFFF80;
+        m_ActiveCommandList->commandList->BeginEvent(2, event, UINT(words * sizeof(uint64_t)));
 #if NVRHI_WITH_AFTERMATH
         if (m_Device->isAftermathEnabled())
         {

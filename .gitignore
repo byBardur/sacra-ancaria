@@ -13,3 +13,5 @@ STEAM_Settings.cfg
 __pycache__/
 /engine/out/
 /engine/vcpkg_installed/
+# Names, sizes and checksums of the game's files, no content: the launcher is built with them
+!launcher/data/entries.bin

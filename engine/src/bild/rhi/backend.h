@@ -20,6 +20,15 @@ namespace Rhi::Detail
         virtual nvrhi::IDevice* device() = 0;
         virtual const std::string& adapterName() const = 0;
         virtual uint64_t videoMemory() const { return 0; }
+        // What this process takes of the adapter's memory and what Windows lets it have, now; false: not known.
+        virtual bool memoryNow(uint64_t& used, uint64_t& budget) const
+        {
+            (void)used;
+            (void)budget;
+            return false;
+        }
+        // Whether the adapter gave the device up; true once the log says why.
+        virtual bool lost() const { return false; }
         // Direct3D 12: the adapter, for another device on the same one.
         virtual bool adapter(LUID& luid) const
         {

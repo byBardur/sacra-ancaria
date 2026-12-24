@@ -30,7 +30,7 @@ cbuffer Ora : register(b0)
     float3 riflesso; float specchio;
     float3 tintaAcqua; float scintille;
     float lampade; float vetro; float esposizione; float nubi;
-    uint nLamp; float saturo; float zMax; float vetroMedio;
+    uint nLamp; float saturo; float zMax; float vetroMedio;        // quante sono: i cicli si fermano comunque al massimo, perché un numero sbagliato in memoria non blocchi la scheda
     float lucciole; float bagliore; float2 mondo;   // mondo: spostamento della vista, per ancorare nebbia e onde
     float alza; float fuoco; float aperto; float vuoto; // aperto: c'è il cielo (sotto terra no); alza: di notte l'occhio si abitua, i colori scuri salgono più dei chiari; fuoco: c'è luce in Fu
 #ifndef BANCO
@@ -117,6 +117,8 @@ float sparse(float2 p, float scala)
 #define MEZZO (S * 0.5)
 // il posto nel mondo di un pixel, in pixel delle texture 2x: nuvole, onde e nebbia non si muovono con la vista né con lo zoom
 float2 posto(float2 p) { return (p + mondo) / MEZZO; }
+// macchie che si incrociano: metà vanno, metà tornano, e insieme non vanno da nessuna parte
+float incrocio(float2 p, float2 passo, float scala) { return 0.5 * (nuvole(p + tempo * passo, scala) + nuvole(p - tempo * passo + 57, scala)); }
 uint caso(int2 v)                       // un numero a caso, sempre lo stesso per lo stesso posto
 {
     uint h = (uint)v.x * 1664525u + (uint)v.y * 1013904223u;
@@ -629,7 +631,7 @@ float artiglio(float2 q)
 float2 calpestata(float2 p, uint da, uint quante, float2 grossi, float mucchi)
 {
     float giu = 0, su = 0, dentro = 0;
-    for (uint i = 0; i < quante; i++)
+    for (uint i = 0; i < min(quante, 48u); i++)
     {
         const uint j = da + i, quale = asuint(Anello[orme.z + (j >> 2)][j & 3]);
         const float4 a = Anello[orme.x + 2 * quale], b = Anello[orme.x + 2 * quale + 1];
@@ -1111,7 +1113,7 @@ Texture2D<float4> Lam : register(t14);  // in Posa quella del fotogramma di prim
     // dove c'è già luce, quella che accompagna l'eroe si ritira
     float vicine = 0;
     if (modo == 3)
-        for (uint j = 0; j < nLamp; j++)
+        for (uint j = 0; j < min(nLamp, 64u); j++)
             if (MODO(j) != 3)
                 vicine += saturate(1.3 - 1.3 * length(float2(lamp[j].x - l.x, 2 * (lamp[j].y - l.y))) / lamp[j].w);
     float forza = clamp(1.2 / (1 + m * m), 0.32, 1) / (1 + 1.5 * vicine);
@@ -1306,7 +1308,7 @@ void faiIllumina(uint3 id)
     float3 spec = sole * pow(saturate(dot(N, normalize(dirc + float3(0, 0, 1)))), lerp(28, 90, w)) * om * luc * lerp(0.55, 1.6, w);
     float3 calda = 0, forte1 = 0, giunta = cielo;           // giunta: la luce che arriva qui, senza il rilievo
     if (lampade > 0)
-        for (uint i = 0; i < nLamp; i++)
+        for (uint i = 0; i < min(nLamp, 64u); i++)
         {
             float4 l = LAMPADA(i);
             float dx = l.x - p.x, ds = 2 * (l.y - T), dz = (l.z - Z) / SU_Y, r2 = dx * dx + ds * ds * 0.6 + dz * dz, R2 = l.w * l.w;
@@ -1378,7 +1380,7 @@ void faiIllumina(uint3 id)
     {
         float trama = pow(clamp(0.55 + 0.45 * dot(c.rgb, 1.0 / 3) / vetroMedio, 0.3, 1.5), 1.5);
         float3 acceso = ACCESO * min(vetro, 1);
-        fuori = lerp(fuori, acceso * (trama * vetro), v);
+        fuori = lerp(fuori, acceso * (trama * vetro), v);       // quanto è accesa ogni finestra lo dice il disegno (render/panes.h)
         float chiaro = A2.SampleLevel(fermo, uv, 0).y * 3 + morbida(A3, uv).y * 3.2;
         fuori += base * acceso * min(chiaro, 1);
     }
@@ -1403,16 +1405,18 @@ void faiIllumina(uint3 id)
 // ------------------------------------------------------------------------------------------------ acqua
 // La pendenza dell'acqua in un punto del suo piano (x a destra, y verso chi guarda, in pixel 2x). Somma di onde a cresta: cime strette
 // e conche larghe (esponenziale di un seno), da tre metri a una mano; ognuna sposta quelle più corte, così il disegno non si ripete.
-// Quelle più fitte dei pixel dello schermo si spengono.
+// Quelle più fitte dei pixel dello schermo si spengono. Una va e la seguente torna: l'acqua si muove sul posto, come quella dipinta del gioco,
+// che non ha un verso (tranne una). Tutte dalla stessa parte, metà dei fiumi sembrava risalire.
 float2 pendio(float2 p)
 {
     float2 s = 0;
     float lungo = 310, peso = 1;
-    float raffica = 0.45 + 1.1 * nuvole(p * float2(1, 1) + tempo * float2(14, 9), 170);      // chiazze di vento e chiazze ferme
+    float raffica = 1.0 + 1.54 * (incrocio(p, float2(14, 9), 170) - 0.5);      // chiazze di vento e chiazze ferme
     for (uint i = 0; i < 13; i++)
     {
         float2 d;
         sincos(0.45 + 1.3 * sin(i * 2.3 + 0.4), d.y, d.x);
+        d *= i & 1 ? -1 : 1;
         float k = 6.2832 / lungo, f = dot(p, d) * k + tempo * 17 * sqrt(k) + i * 1.9;
         float c = exp(1.4 * (sin(f) - 1)) * 1.4 * cos(f);
         s += d * (c * peso * saturate(lungo * MEZZO / 4 - 1));
@@ -1438,7 +1442,7 @@ float pesce(float2 d, float coda, float piega, float sfuma)
 float pesciQui(float2 p, float2 onda, float sfoca)
 {
     float q = 0;
-    [loop] for (uint i = 0; i < quanti.x; i++)
+    [loop] for (uint i = 0; i < min(quanti.x, 24u); i++)
     {
         const float4 a = pesci[2 * i], b = pesci[2 * i + 1];
         float2 d = float2(p.x - a.x, 2 * (p.y - a.y));
@@ -1452,7 +1456,7 @@ float pesciQui(float2 p, float2 onda, float sfoca)
 float2 anelliQui(float2 p)
 {
     float2 s = 0;
-    [loop] for (uint i = 0; i < quanti.y; i++)
+    [loop] for (uint i = 0; i < min(quanti.y, 6u); i++)
     {
         const float2 d = float2(p.x - anelli[i].x, 2 * (p.y - anelli[i].y)) / S;
         const float r = length(d), t = anelli[i].z, passa = saturate(1 - t / 2.4);
@@ -1545,7 +1549,7 @@ void faiAcqua(uint3 id)         // A0 = la scena illuminata
             rif = lerp(rif, cosa * (sotto ? 0.6 : 1), 0.78 * exp(-k / (190 * S)));
             break;
         }
-        float lampo = pow(saturate(dot(normalize(float3(-3.4 * onda, 1)), normalize(su + V))), 70) * (0.25 + 3.2 * saturate(nuvole(qui * float2(1, 2) - tempo * float2(21, 8), 15) - 0.5));
+        float lampo = pow(saturate(dot(normalize(float3(-3.4 * onda, 1)), normalize(su + V))), 70) * (0.25 + 4.5 * saturate(incrocio(qui * float2(1, 2), float2(21, 8), 15) - 0.5));
         float fres = clamp(specchioQui * (0.02 + 0.98 * pow(1 - saturate(dot(N, V)), 5)) / 0.066, 0.03, 0.85);
         // una pozzanghera è bassa: ai bordi se ne vede il fondo, bagnato e più scuro, e solo verso il mezzo ci sta il cielo
         if (ferma) { fres *= lerp(1, lerp(0.30, 1.0, smoothstep(0.35, 0.95, a)), pozza); fuori *= lerp(1, 0.60, pozza); }
@@ -1553,7 +1557,7 @@ void faiAcqua(uint3 id)         // A0 = la scena illuminata
         // il colore dell'acqua resta: il cielo ci si posa sopra come luce, non come latte
         float3 nuova = fuori * tintaQui * (1 - 0.5 * fres) + rif * fres + sole * (lampo * scintille);
         if (lampade > 0)                                    // le fiamme si allungano sull'acqua
-            for (uint i = 0; i < nLamp; i++)
+            for (uint i = 0; i < min(nLamp, 64u); i++)
             {
                 if (MODO(i) == 2 || MODO(i) == 3) continue;
                 float2 d = abs(float2(pf.x + w.x * 9 * MEZZO - lamp[i].x, pf.y - lamp[i].y - lamp[i].z));
@@ -1712,7 +1716,7 @@ void faiAria(uint3 id)
     }
     float3 nellaria = 0, propria = 0;                       // la luce delle lampade che le gocce e i fiocchi incontrano cadendo; quella che brilla
     if (lampade > 0)
-        for (uint i = 0; i < nLamp; i++)
+        for (uint i = 0; i < min(nLamp, 64u); i++)
         {
             float d = length(pf - float2(lamp[i].x, lamp[i].y - lamp[i].z));
             if (d > 430 * S || MODO(i) > 1) continue;       // più in là non è un duecentocinquantacinquesimo
@@ -1906,7 +1910,7 @@ float solePresso(float2 q)
     const bool cosa = pieno(C[p].a);
     const float3 aria = cielo * 1.02 + sole * 0.33 + morbida(A2, (s + 0.5) / schermo).rgb * 0.30;
     float vede = 1;
-    for (uint i = 0; i < rett.w; i++)
+    for (uint i = 0; i < min(rett.w, 120u); i++)
     {
         const float4 a = Anello[rett.z + 2 * i], b = Anello[rett.z + 2 * i + 1];
         float terra = a.z;

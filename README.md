@@ -43,7 +43,7 @@ The pictures are taken in the game, at 2560x1440.
 
 - **Sacred Gold**, the English version from Steam or GOG. The mod does not contain the game.
 - **Windows 10 or 11**, 64 bit.
-- **A graphics card with DirectX 12.** Without one the game still runs, with the world and the light of before. So far the mod has been tested on one PC only, with an RTX 4090: tell me how it goes on yours.
+- **A graphics card with DirectX 12.** Without one the game still runs, with the world and the light of before. I can test the mod on one PC only, with an RTX 4090: tell me how it goes on yours.
 - **About 17 GB** of free space.
 
 ## Install
@@ -54,7 +54,7 @@ The pictures are taken in the game, at 2560x1440.
 
 From then on there is an icon, *Sacra Ancaria*, on your desktop: open it to play, to change between Vanilla and Nuova Ancaria, to read the news. When there is a new version it tells you, and one press brings it. You can also start the game from Steam or GOG as always.
 
-If you prefer to download by hand, get all the `.bin` files of the release too and put them in the same folder as the launcher: it uses those.
+If you prefer to download by hand, get all the `.bin` files that the notes of the release list (those that did not change are in an earlier release, and the notes link to it) and put them in the same folder as the launcher: it uses those.
 
 ## Remove
 
@@ -112,6 +112,7 @@ Each of them is sold once in a game, so take care of it. The skill Trading lower
 
 - **Wood elf:** some of the game's armours do not fit the new model yet, and the body shows through in places. So she stays as in the game unless you choose the new one, in the launcher under **Help**.
 - **Characters and monsters** have the skins of the original game made sharper, but their shapes are still the original ones.
+- **A graphics card that stops:** on a player's laptop (RTX 4050) the picture froze a second after the world appeared. 0.9.1 takes away what most likely caused it. Should your card stop, the game says so and closes, and uses the card more carefully from the next start on: please send me the report (*Help*), it says what the card was doing.
 - **The German version** of the game is accepted but has not been tried. Other versions are refused.
 - **The settings panel** (a small program, next to the game) is only in Italian for now, and is installed only if you choose Italian. The options inside the game are in English, German, French, Spanish and Italian.
 - **Online play** has not been tested.

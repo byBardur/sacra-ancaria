@@ -394,7 +394,7 @@ namespace nvrhi::d3d12
         else
         {
             heapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
-            enqueueResidency = m_Context.device3 && !isShared;
+            enqueueResidency = m_Context.device3 && !isShared && !d.waitsForMemory;
             if (enqueueResidency)
                 heapFlags |= D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT;
 

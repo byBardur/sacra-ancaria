@@ -24,6 +24,15 @@ namespace SacraAncaria
 
         // The two heroes that come with the game, the same for everybody: not the player's.
         static readonly HashSet<string> Given = new HashSet<string> { "d66a82a06c1d935a5c83e0ff48b0e96cf6b7ddfae17adeb4b5b3cbbd408db392", "63a064c23a61c93579c946af7840a449e4126c9ef5d2469840e056258aaacd57" };
+        // Where the game has them, for whoever starts Underworld at once: these two prints or, in another edition, the level they have.
+        public static List<FileInfo> Ready(string game, Action<string> log)
+        {
+            var l = new List<FileInfo>();
+            foreach (var n in new[] { "hero06.pax", "hero07.pax" })
+                try { var f = new FileInfo(Path.Combine(game, "save", n)); if (!f.Exists || f.Length < 256 || f.Length > 64 << 20) continue; if (!Given.Contains(Print(f))) { var s = Save.Read(f.FullName); if (s == null || s.Level != 29) continue; } l.Add(f); }
+                catch (Exception e) { log("hero " + n + ": " + e.Message); }
+            return l;
+        }
         // «2026-12-23 21.38 Gwen 31 (GAME01 3fa9c2d1b0).PAK»: when, who and which level, the name it had, the first ten figures of its print.
         static readonly Regex Shape = new Regex(@"^(\d{4}-\d\d-\d\d) \d\d\.\d\d(?: (.+?))?(?: \d+)? \(((?:GAME|HERO)\d{2,5}) ([0-9a-f]{10})\)$", RegexOptions.IgnoreCase);
         static readonly string[] Both = { Modes.Old, Modes.New };

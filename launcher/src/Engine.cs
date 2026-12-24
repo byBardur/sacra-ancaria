@@ -213,7 +213,7 @@ namespace SacraAncaria
                 }
                 done = all; Elf(o, repair);
                 Stop.ThrowIfCancellationRequested(); Die("before-new");
-                done = all + elf; NewAncaria(o, repair);
+                done = all + elf; NewAncaria(o, repair); Heroes(repair);
                 Stop.ThrowIfCancellationRequested();
                 Die("before-switch");
                 if (Running()) throw new SetupError("running");
@@ -444,8 +444,20 @@ namespace SacraAncaria
             catch (NotThese e)
             {
                 Log("Nuova Ancaria left out: " + e.Message); Notes.Add("new_skipped");
-                foreach (var e2 in st.files.Where(x => x.kind == "new").ToArray()) { Restore(e2); st.files.Remove(e2); }
+                foreach (var e2 in st.files.Where(x => x.kind == "new" || x.kind == "hero").ToArray()) { Restore(e2); st.files.Remove(e2); }
                 Save();
+            }
+        }
+
+        // The dwarf and the daemon of level 29 that come with the game, for starting Underworld at once. The game looks for them among the saved games, and
+        // Nuova Ancaria has its own: without them all its eight places are empty. Given once: whoever deletes them finds them again only with Repair.
+        void Heroes(bool repair)
+        {
+            if (M.nuova == null || !HasNew) return;
+            foreach (var f in Copies.Ready(Game, Log))
+            {
+                string rel = Nuova.Folder + "\\save\\" + f.Name; var e = st.Find(rel); if (File.Exists(G(rel)) || e != null && e.sha != null && !repair) continue;
+                var b = Util.Read(f.FullName); Own(rel, "hero"); Util.WriteAll(G(rel), b); st.Find(rel).sha = Util.Sha(b); Save(); Log("for Underworld: " + f.Name);
             }
         }
 
@@ -511,7 +523,7 @@ namespace SacraAncaria
             foreach (var e in st.files.ToArray())
             {
                 if (e.kind == "written" || items.Any(i => string.Equals(i.path, e.path, StringComparison.OrdinalIgnoreCase))) continue;
-                if ((e.kind == "built" || e.kind == "cache") && o.Elf || e.kind == "new" && M.nuova != null) continue;
+                if ((e.kind == "built" || e.kind == "cache") && o.Elf || (e.kind == "new" || e.kind == "hero") && M.nuova != null) continue;
                 Log("no longer needed: " + e.path); Restore(e); st.files.Remove(e); if (e.kind == "built") st.modelsSource = null; Save();
             }
         }
@@ -525,7 +537,7 @@ namespace SacraAncaria
         {
             string f = G(e.path), k = Keep(e.path);
             if (File.Exists(k)) { Directory.CreateDirectory(Path.GetDirectoryName(f)); if (File.Exists(f)) Util.Normal(f); Util.Replace(k, f); }
-            else if (!e.had && File.Exists(f)) { Util.Normal(f); Util.Delete(f); }       // had and no copy: never touched
+            else if (!e.had && File.Exists(f) && (e.kind != "hero" || Util.ShaFile(f) == e.sha)) { Util.Normal(f); Util.Delete(f); }       // had and no copy: never touched; a hero who has played since is the player's
             if (File.Exists(f + ".sa-tmp")) Util.Delete(f + ".sa-tmp");
             if (e.kind == "switch" && File.Exists(f + OFF) && Util.ShaFile(f + OFF) == e.sha) Util.Delete(f + OFF);
         }

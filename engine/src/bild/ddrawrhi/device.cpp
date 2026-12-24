@@ -6,6 +6,7 @@
 #include "ddrawrhi/pagine.h"
 #include "ddrawrhi/titolo.h"
 #include "ddrawrhi/texture_binding.h"
+#include "settings/config/debug.h"
 #include "settings/config/render.h"
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/directdraw.h"
@@ -1278,7 +1279,15 @@ namespace DDrawRhi
         {
             raster.setFillWireframe();
         }
+        LARGE_INTEGER before, after, frequency;
+        QueryPerformanceCounter(&before);
         nvrhi::GraphicsPipelineHandle pipeline = Context::device()->createGraphicsPipeline(desc, info);
+        QueryPerformanceCounter(&after);
+        if (Config::debug.d3dStats && QueryPerformanceFrequency(&frequency))
+        {
+            LOG("NVRHI backend: pipeline {}: FVF {:x}, primitive type {}, blend {:x}, depth {:x}{}{}, {:.1f} ms", g_shared->pipelines.size() + 1, fvf, static_cast<int>(type), key.blend,
+                key.depth, m_light ? ", light" : "", m_worldView ? ", world" : "", static_cast<double>(after.QuadPart - before.QuadPart) * 1000.0 / static_cast<double>(frequency.QuadPart));
+        }
         if (!pipeline)
         {
             LOG("NVRHI backend: pipeline for FVF {:x}, primitive type {}, blend {:x}, depth {:x} could not be created", fvf, static_cast<int>(type), key.blend, key.depth);
@@ -1446,9 +1455,11 @@ namespace DDrawRhi
             state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(words.buffer).setSlot(3).setOffset(words.offset));
             state.indirectParams = args.buffer;
             Context::Cmd* cmd = Context::commandsKeepPending();
+            cmd->mark("figures");
             cmd->setGraphicsState(state);
             cmd->setPushConstants(b.words.data(), sizeof(DrawWords));     // unread by the batch shaders; the layout has them
             cmd->drawIndexedIndirect(args.offset, n);
+            cmd->mark(nullptr);
             state.indirectParams = nullptr;
         }
         b.args.clear();
@@ -1578,10 +1589,12 @@ namespace DDrawRhi
                 bindBuffers(state, head.vertices, head.indices);
                 state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(words.buffer).setSlot(3).setOffset(words.offset));
                 state.indirectParams = args.buffer;
+                cmd->mark("figures held back");
                 cmd->setGraphicsState(state);
                 cmd->setPushConstants(h.words.data() + h.args[first].startInstanceLocation, sizeof(DrawWords));
                 cmd->drawIndexedIndirect(args.offset + first * static_cast<uint32_t>(sizeof(nvrhi::DrawIndexedIndirectArguments)),
                     last - first);
+                cmd->mark(nullptr);
                 state.indirectParams = nullptr;
                 first = last;
             }

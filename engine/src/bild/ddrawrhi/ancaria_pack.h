@@ -41,7 +41,9 @@ namespace DDrawRhi::AncariaPack
         // the game's own flag says. Shell: a building's piece that shows from outside too (a castle's walls, drawn again while the
         // hero walks on them): it is no wall of a room. Shaped: it lies on the ground (Floor) but shows something that doesn't, a gate in a
         // hill, a cave's mouth, a piece of a mountain drawn again over who walks behind: its relief is that shape, as the ground's is.
-        enum : uint32_t { Trunk = 1, Lantern = 2, Building = 4, Shines = 8, Floor = 16, Shell = 32, Shaped = 64 };
+        // Doorway: a building through whose open door the ground of the room is seen: `light` hangs in that room, though nothing of the
+        // drawing shines.
+        enum : uint32_t { Trunk = 1, Lantern = 2, Building = 4, Shines = 8, Floor = 16, Shell = 32, Shaped = 64, Doorway = 128 };
         uint32_t number;
         uint32_t what;
         // Of a house, how deep it is behind the line it stands on, how high its walls are and how steep its roof (13 bits, ff.hlsl):
@@ -51,7 +53,7 @@ namespace DDrawRhi::AncariaPack
         union
         {
             float trunk[9];         // Trunk: Luce::root's
-            Light light[3];         // Shines without Trunk
+            Light light[3];         // Shines or Doorway without Trunk
         };
         // The game's pixels from its top to the row of tiles it usually stands on, or to its last row; 0: unknown. Where the
         // tile lies lower, its line on the ground does too.
