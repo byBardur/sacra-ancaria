@@ -19,6 +19,7 @@ namespace DDrawRhi::Luce
     constexpr uint32_t kPrints = 2048;
     constexpr uint32_t kPuffs = 120;
     constexpr uint32_t kFish = 24, kRings = 6;
+    constexpr uint32_t kDoorways = 16;
     constexpr uint32_t kTargets = 3;        // beside the color: relief, shape, own light
 
     struct Lamp
@@ -33,6 +34,17 @@ namespace DDrawRhi::Luce
         float fire = 0.0f;                  // Glow: how sure it is one, 0..1. Then it keeps its color, whatever its embers show just now
         float casts = 1.0f;                 // how dark its shadows are, 0..1
         static constexpr float Drawn = 10000.0f, Glow = 20000.0f, Still = 30000.0f, Own = 40000.0f;
+    };
+
+    // An open door of a house: the foot of its wall on both sides of it, how high it is, how high its sill stands over the ground, how far under
+    // that foot its wall stands for the light, all in target pixels; and the light of its room. How open it is the picture says (luce.hlsl's
+    // posaVano): a closed leaf hides the room.
+    struct Doorway
+    {
+        float x0, row0, x1, row1;
+        float height, sill, wall;
+        float lit;
+        static constexpr float kReach = 3.0f;       // its light ends that many heights away
     };
 
     // The game cuts a tree straight off above its roots, which are painted on the ground: there the ground follows the
@@ -118,6 +130,8 @@ namespace DDrawRhi::Luce
         uint32_t fishes = 0, rings = 0;
         const Fish* fish = nullptr;         // likewise
         const Ring* ring = nullptr;
+        uint32_t doorways = 0;
+        Doorway doorway[kDoorways] = {};
     };
 
     enum class Draw { Vertex, Pixel, SkinVertex, SkinPixel, ArrayPixel, GroundVertex, GroundPixel, GroundLayerVertex, GroundLayerPixel, Count };

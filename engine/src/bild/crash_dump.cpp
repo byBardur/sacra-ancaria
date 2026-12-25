@@ -23,7 +23,12 @@ namespace
     {
         EXCEPTION_POINTERS* info;
         DWORD threadId;
+        const uintptr_t* stackEnd;
     };
+
+    // A dump wants memory, and a game that ends for want of it has none: this is given back first.
+    constexpr size_t kReserve = 6 << 20;
+    void* g_reserve = nullptr;
 
     std::string narrow(const std::wstring& s)
     {
@@ -50,6 +55,72 @@ namespace
         return Fmt::format("{}", address);
     }
 
+    // What a C++ exception is, as the compiler writes it: ".?AVbad_alloc@std@@".
+    const char* thrown(const EXCEPTION_RECORD& record)
+    {
+        __try
+        {
+            if (record.ExceptionCode != 0xE06D7363 || record.NumberParameters < 3 || !record.ExceptionInformation[2])
+            {
+                return "";
+            }
+            // ThrowInfo: attributes, destructor, compatibility, the types it can be caught as; each of these: properties, type_info.
+            const auto* info = reinterpret_cast<const uint32_t*>(record.ExceptionInformation[2]);
+            const auto* types = reinterpret_cast<const uint32_t*>(info[3]);
+            const char* name = reinterpret_cast<const char*>(reinterpret_cast<const uint32_t*>(types[1])[1]) + 8;
+            return strnlen(name, 200) < 200 ? name : "";
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return "";
+        }
+    }
+
+    // The addresses on the crashed thread's stack that come after a call, nearest first: how it got there. Some may be left
+    // from calls that are over.
+    size_t callers(const uintptr_t* sp, const uintptr_t* end, const void** out, size_t room)
+    {
+        size_t n = 0;
+        __try
+        {
+            uintptr_t from = 0, to = 0;
+            for (; sp < end && n < room; ++sp)
+            {
+                const uintptr_t at = *sp;
+                if (at < 0x10000)
+                {
+                    continue;
+                }
+                if (at < from || at >= to)
+                {
+                    MEMORY_BASIC_INFORMATION m;
+                    if (!VirtualQuery(reinterpret_cast<const void*>(at), &m, sizeof(m)) || m.Type != MEM_IMAGE ||
+                        !(m.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)))
+                    {
+                        continue;
+                    }
+                    from = reinterpret_cast<uintptr_t>(m.BaseAddress);
+                    to = from + m.RegionSize;
+                }
+                const uint8_t* c = reinterpret_cast<const uint8_t*>(at);
+                const auto call = [c, at, from](size_t length, uint8_t modrmMask, uint8_t modrm) {
+                    return at - from >= length && c[-static_cast<ptrdiff_t>(length)] == 0xFF &&
+                        (c[1 - static_cast<ptrdiff_t>(length)] & modrmMask) == modrm;
+                };
+                // call rel32; call [address]; call reg or [reg]; call [reg+8 bits]; call [reg+32 bits]
+                if ((at - from >= 5 && c[-5] == 0xE8) || call(6, 0xFF, 0x15) || call(2, 0x38, 0x10) || call(3, 0xF8, 0x50) ||
+                    call(6, 0xF8, 0x90))
+                {
+                    out[n++] = c;
+                }
+            }
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+        }
+        return n;
+    }
+
     // Runs on its own thread: MiniDumpWriteDump wants the crashed thread stopped, and a stack overflow leaves
     // that thread no stack to call it from.
     DWORD WINAPI writeDump(void* param)
@@ -70,6 +141,12 @@ namespace
             MINIDUMP_EXCEPTION_INFORMATION exception = {crash.threadId, crash.info, FALSE};
             written = g_writeDump(GetCurrentProcess(), GetCurrentProcessId(), file,
                 static_cast<MINIDUMP_TYPE>(Config::debug.crashDump >= 2 ? full : small), &exception, nullptr, nullptr);
+            if (!written)     // only the stacks and the modules: that takes little memory
+            {
+                SetFilePointer(file, 0, nullptr, FILE_BEGIN);
+                SetEndOfFile(file);
+                written = g_writeDump(GetCurrentProcess(), GetCurrentProcessId(), file, MiniDumpNormal, &exception, nullptr, nullptr);
+            }
             CloseHandle(file);
             if (!written)
             {
@@ -78,8 +155,18 @@ namespace
         }
         // After the dump: the crashed thread may hold the log's lock.
         const EXCEPTION_RECORD& record = *crash.info->ExceptionRecord;
-        LOG("CRASH: exception {:08x} at {} (thread {}); {} {}", record.ExceptionCode, where(record.ExceptionAddress),
-            crash.threadId, written ? "dump written to" : "no dump written to", narrow(path));
+        LOG("CRASH: exception {:08x}{}{} at {} (thread {}); {} {}", record.ExceptionCode, *thrown(record) ? " " : "", thrown(record),
+            where(record.ExceptionAddress), crash.threadId, written ? "dump written to" : "no dump written to", narrow(path));
+#ifdef _M_IX86
+        const void* calls[40];
+        const size_t n = callers(reinterpret_cast<const uintptr_t*>(crash.info->ContextRecord->Esp), crash.stackEnd, calls, std::size(calls));
+        std::string list;
+        for (size_t i = 0; i < n; ++i)
+        {
+            list += (i ? " < " : "") + where(calls[i]);
+        }
+        LOG("CRASH: from {}", list);
+#endif
         return 0;
     }
 
@@ -87,11 +174,21 @@ namespace
     {
         if (InterlockedExchange(&g_crashed, 1) == 0)
         {
-            Crash crash = {info, GetCurrentThreadId()};
-            if (HANDLE thread = CreateThread(nullptr, 0, &writeDump, &crash, 0, nullptr))
+            const NT_TIB* tib = reinterpret_cast<const NT_TIB*>(NtCurrentTeb());
+            Crash crash = {info, GetCurrentThreadId(), static_cast<const uintptr_t*>(tib->StackBase)};
+            if (g_reserve)
+            {
+                VirtualFree(g_reserve, 0, MEM_RELEASE);
+                g_reserve = nullptr;
+            }
+            if (HANDLE thread = CreateThread(nullptr, 256 << 10, &writeDump, &crash, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr))
             {
                 WaitForSingleObject(thread, 60000);
                 CloseHandle(thread);
+            }
+            else
+            {
+                writeDump(&crash);
             }
         }
         return g_next ? g_next(info) : EXCEPTION_CONTINUE_SEARCH;
@@ -122,6 +219,7 @@ void CrashDump::install(const std::wstring& dir, const wchar_t* prefix)
     }
     g_dir = dir;
     g_prefix = prefix;
+    g_reserve = VirtualAlloc(nullptr, kReserve, MEM_RESERVE, PAGE_NOACCESS);
     g_next = SetUnhandledExceptionFilter(&onCrash);
     g_origSetFilter = &SetUnhandledExceptionFilter;
     Patch::begin();

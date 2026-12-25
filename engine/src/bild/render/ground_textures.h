@@ -28,7 +28,7 @@ namespace GroundTextures
     {
         Ok,
         Full,           // start over: the mesh forgets everything and asks again
-        Unsupported,    // the mesh can't stand in for the game here: off for the session
+        Unsupported,    // not to be had now: asked for again
     };
 
     enum class Ahead

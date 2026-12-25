@@ -23,7 +23,7 @@ using System.Windows.Threading;
 
 namespace SacraAncaria
 {
-    public enum Scene { Search, NoGame, BadExe, Ready, NoSpace, Half, Work, Self, Remove, Removed, Done, Play, Update, Broken, Off, Running, Starting, NotStarted, Problem }
+    public enum Scene { Search, NoGame, BadExe, Ready, NoSpace, Half, Work, Self, Remove, Removed, Done, Play, Update, Broken, Off, Running, Starting, NotStarted, Problem, Tongue }
 
     public class MainWindow
     {
@@ -31,6 +31,7 @@ namespace SacraAncaria
         readonly Manifest m; readonly List<string> parts; readonly Action<string> log; readonly string logFile; readonly Memory mem;
         Engine engine; string game, reason, mode = Modes.Old, page = ""; List<string> notes = new List<string>(); Release newer; Action again;
         CancellationTokenSource stop; bool dx12 = true, later, fresh, removed, leaving; int percent; double left; int slide; string flash; Parcel parcel;
+        string speaks, wanted; Pack.Hunt hunt = new Pack.Hunt(); bool elsewhere;                       // the language of the game, the one that is being put in, the pack it comes from; elsewhere: it is not where I look for it
         readonly DispatcherTimer slides = new DispatcherTimer { Interval = TimeSpan.FromSeconds(7) }, watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         const string PANEL = "Sacra Ancaria - Impostazioni.exe";
         T E<T>(string n) where T : class { return W.FindName(n) as T; }
@@ -42,17 +43,16 @@ namespace SacraAncaria
             using (var s = typeof(MainWindow).Assembly.GetManifestResourceStream("Launcher.xaml")) W = (Window)XamlReader.Load(s);
             Pictures(); Letters(null); W.TaskbarItemInfo = new TaskbarItemInfo();
             var area = SystemParameters.WorkArea; double k = Math.Min(1.35, Math.Min(area.Width / 1280, area.Height / 760) * (area.Height < 900 ? 0.95 : 0.85)); W.Width = 1280 * k; W.Height = 760 * k;
-            var l = E<ComboBox>("Lang"); foreach (var n in Texts.Names) l.Items.Add(n); l.SelectedIndex = Texts.Lang;
-            l.SelectionChanged += (o, e) => { Texts.Lang = l.SelectedIndex; mem.lang = Texts.Code; Home.Save(mem); Show(); };
+            E<Button>("Lang").Click += (o, e) => Turn(page == "tongues" ? "" : "tongues");
             E<Border>("Head").MouseLeftButtonDown += (o, e) => { try { W.DragMove(); } catch (InvalidOperationException) { } };
             E<Button>("Min").Click += (o, e) => W.WindowState = WindowState.Minimized; E<Button>("Quit").Click += (o, e) => W.Close();
-            E<Button>("Go").Click += (o, e) => Main(); E<Button>("Back").Click += (o, e) => Turn(page == "copies" ? "saves" : page == "ways" ? "mods" : ""); E<Button>("Back2").Click += (o, e) => Turn(""); E<Button>("Pick").Click += (o, e) => Choose();
+            E<Button>("Go").Click += (o, e) => Main(); E<Button>("Back").Click += (o, e) => Turn(page == "copies" ? "saves" : page == "ways" ? "mods" : page == "steps" ? "tongues" : ""); E<Button>("Back2").Click += (o, e) => Turn(""); E<Button>("Pick").Click += (o, e) => Choose(); E<Button>("All1").Click += (o, e) => Turn("changes"); E<Button>("All2").Click += (o, e) => Turn("changes");
             W.AllowDrop = true; W.DragOver += (o, e) => { e.Effects = Playable && !busy && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; }; W.Drop += (o, e) => { var l = e.Data.GetData(DataFormats.FileDrop) as string[]; if (l != null) Later(() => Give(l)); };
             for (int i = 1; i < 5; i++) { var b = E<Button>("B" + i); b.Click += (o, e) => { var a = b.Tag as Action; if (a != null) a(); }; }
             E<RadioButton>("Old").Click += (o, e) => Choose(Modes.Old); E<RadioButton>("New").Click += (o, e) => Choose(Modes.New);
             W.Closing += (o, e) => { if (busy && scene != Scene.Remove && stop != null) { leaving = true; stop.Cancel(); } if (busy) e.Cancel = true; };
             W.Closed += (o, e) => { if (removed) Home.Leave(); };
-            slides.Tick += (o, e) => Next(); slides.Start(); watch.Tick += (o, e) => { if (!busy && (scene == Scene.Running || (scene == Scene.Play || scene == Scene.Done) && engine != null && engine.Running())) Refresh(); else if (!busy && scene != Scene.Running && page == "mods" && Stamp() != told) { listed = null; Others(); } }; watch.Start();
+            slides.Tick += (o, e) => Next(); slides.Start(); watch.Tick += (o, e) => { if (!busy && (scene == Scene.Running || (scene == Scene.Play || scene == Scene.Done) && engine != null && engine.Running())) Refresh(); else if (!busy && scene != Scene.Running && page == "mods" && Stamp() != told) { listed = null; Others(); } else if (!busy && scene != Scene.Running && page == "steps") Watch(); }; watch.Start();
             game = start; Next();
         }
 
@@ -93,7 +93,7 @@ namespace SacraAncaria
                 {
                     engine = new Engine(m, game) { Log = log };
                     if (engine.Finish()) { engine = new Engine(m, game) { Log = log }; notes.Add("finished"); }
-                    if (Playable && !engine.Running()) { try { Mods.Settle(game, log); } catch (Exception e) { log(e.ToString()); } string g = game; Task.Run(() => { try { Mods.Mark(g, log); } catch (Exception e) { log(e.ToString()); } }); }
+                    if (Playable && !engine.Running()) { try { Mods.Settle(game, log); Languages.Settle(engine); notes.AddRange(engine.Notes); } catch (Exception e) { log(e.ToString()); } string g = game; Task.Run(() => { try { Mods.Mark(g, log); } catch (Exception e) { log(e.ToString()); } }); }
                     if (mem.game != game) { mem.game = game; if (Home.AtHome || Directory.Exists(Home.Dir)) Home.Save(mem); }
                     mode = Modes.Get(game); Letters(game); log("game: " + game + ", " + engine.Phase + (engine.ByHand ? ", by hand" : "") + ", " + mode);
                 }
@@ -103,7 +103,8 @@ namespace SacraAncaria
 
         // ------------------------------------------------------------------ what is there, and what comes next
 
-        public void Refresh() { bool played = scene == Scene.Running; scene = Look(); Show(); if (played && scene != Scene.Running) Keep(); }
+        public void Refresh() { bool played = scene == Scene.Running; scene = Look(); Hear(); Show(); if (played && scene != Scene.Running) Keep(); }
+        void Hear() { if (speaks != null && scene == Scene.Running) return; try { speaks = Playable ? Languages.Now(engine, Languages.Own(engine)) : null; } catch (Exception e) { log(e.ToString()); speaks = null; } }
         // The copies of the saved games, while the window stays free; only of a game this program was allowed to touch.
         void Keep()
         {
@@ -134,13 +135,13 @@ namespace SacraAncaria
 
         void Main()
         {
-            if (busy && scene != Scene.Work && scene != Scene.Self) return; flash = null;
+            if (busy && scene != Scene.Work && scene != Scene.Self && scene != Scene.Tongue) return; flash = null;
             switch (scene)
             {
                 case Scene.NoGame: case Scene.BadExe: Browse(); break;
                 case Scene.Ready: case Scene.Half: case Scene.Update: case Scene.Removed: Work(false); break;
                 case Scene.Broken: Work(true); break;
-                case Scene.Work: case Scene.Self: if (stop != null) { E<Button>("Go").IsEnabled = false; stop.Cancel(); } break;
+                case Scene.Work: case Scene.Self: case Scene.Tongue: if (stop != null) { E<Button>("Go").IsEnabled = false; stop.Cancel(); } break;
                 case Scene.Off: Try(() => { foreach (var n in new[] { "version.dll", "ddraw.dll" }) { string f = Path.Combine(game, n); if (File.Exists(f + Engine.OFF) && !File.Exists(f)) Util.Move(f + Engine.OFF, f); } }); Open(game); break;
                 case Scene.NoSpace: Refresh(); break;
                 case Scene.Problem: var a = again; again = null; reason = null; if (a != null) a(); else Open(game); break;
@@ -154,7 +155,7 @@ namespace SacraAncaria
         async void Work(bool repair, bool? elf = null)
         {
             page = ""; if (newer != null && !later) { Renew(); return; }
-            if (!await Allowed()) { again = () => Work(repair, elf); return; } Home.Settle(game);
+            if (!await Allowed()) { again = () => Work(repair, elf); return; } Home.Settle(game); removed = false;      // from here on the program stays, also when the window is closed half way
             var o = Chosen(); if (elf != null) o.Elf = elf.Value; bool first = engine.Phase == "none", same = engine.Phase == "installed" && engine.Installed == m.version;
             if (await Run(Scene.Work, e => { Copies.Make(e.Game, log); e.Install(o, repair); })) { fresh = first || !same; if (same && elf == null) notes.Insert(0, "done_repair"); removed = false; Home.SizeIs(m.files.Sum(i => i.size)); Refresh(); }
             else again = () => Work(repair, elf);
@@ -211,7 +212,7 @@ namespace SacraAncaria
                     using (new Awake()) Online.Fetch(m, r, to, (d, all) => Later(() => { if (scene != Scene.Self) return; percent = (int)(100 * d / all); E<ProgressBar>("Bar").Value = 1000.0 * d / all; W.TaskbarItemInfo.ProgressValue = (double)d / all; }), t);
                     Home.Settle(game); Home.Swap(Util.Read(to)); Util.Delete(to);
                 });
-                Again(Home.Exe, "--go");
+                removed = false; Again(Home.Exe, "--go");
             }
             catch (Exception e) { wrong = e; log(e.ToString()); }
             busy = false; if (leaving || wrong == null) { W.Close(); return; }
@@ -251,26 +252,26 @@ namespace SacraAncaria
 
         void Put(string box, string t) { E<TextBlock>(box).Text = t; }
         // The letters of the titles, in the game's font, are wrong or missing for é, è, ê, ó, í, ú and the like: such a title takes the letters of the texts.
-        static string TitleFont(string t) { return t.All(c => c < 128 || "àáäöüßñç".IndexOf(c) >= 0) ? "FontTitle" : "FontText"; }
+        static string TitleFont(string t) { return !Lacks(Texts.Code) && t.All(c => c < 128 || "àáäöüßñç".IndexOf(c) >= 0) ? "FontTitle" : "FontText"; }
         void Head(string box, string t) { var b = E<TextBlock>(box); b.Text = t; b.SetResourceReference(TextBlock.FontFamilyProperty, TitleFont(t)); }
         static Visibility If(bool b) { return b ? Visibility.Visible : Visibility.Collapsed; }
 
         public void Show()
         {
             drawn++;
-            bool home = Playable && scene != Scene.Work && scene != Scene.Self && scene != Scene.Remove && scene != Scene.Problem || scene == Scene.Starting || scene == Scene.NotStarted, list = scene == Scene.Ready || scene == Scene.NoSpace;
+            bool home = Playable && scene != Scene.Work && scene != Scene.Self && scene != Scene.Tongue && scene != Scene.Remove && scene != Scene.Problem || scene == Scene.Starting || scene == Scene.NotStarted, list = scene == Scene.Ready || scene == Scene.NoSpace;
             E<Grid>("PageStart").Visibility = If(page == "" && !home); E<Grid>("PageHome").Visibility = If(page == "" && home); E<ContentControl>("PageRows").Visibility = If(page != "" && page != "mods"); E<Grid>("PageMods").Visibility = If(page == "mods");
-            E<System.Windows.Documents.Run>("Sub").Text = T("subtitle"); Head("StartTitle", T("news")); Head("NewsTitle", T("news")); Head("ChecksTitle", T("c_title")); E<Button>("Back").Content = T("back"); Caption();
-            var said = Online.Read(mem.news, Texts.Code); if (said.Count == 0) said = Online.Read(Manifest.Text("NEWS.md"), Texts.Code); E<ItemsControl>("News1").ItemsSource = said; E<ItemsControl>("News2").ItemsSource = said;
+            E<System.Windows.Documents.Run>("Sub").Text = T("subtitle"); Head("StartTitle", T("pn")); Head("NewsTitle", T("pn")); Head("ChecksTitle", T("c_title")); E<Button>("Back").Content = T("back"); E<Button>("All1").Content = T("pn_all"); E<Button>("All2").Content = T("pn_all"); Caption(); Tell();
             E<ContentControl>("Checks").Visibility = If(list); E<ContentControl>("StartNews").Visibility = If(!list); if (list) Checks();
-            E<ComboBox>("Lang").IsEnabled = !busy; E<ProgressBar>("Bar").Visibility = If(scene == Scene.Work || scene == Scene.Self || scene == Scene.Remove);
-            E<StackPanel>("Smalls").Visibility = If(!busy); W.TaskbarItemInfo.ProgressState = busy && scene != Scene.Starting && scene != Scene.Search ? TaskbarItemProgressState.Normal : scene == Scene.Problem ? TaskbarItemProgressState.Error : TaskbarItemProgressState.None;
+            E<Button>("Lang").IsEnabled = !busy; Put("LangSay", speaks == null || speaks == Languages.Folders[Texts.Lang] ? T("la_btn", Texts.Names[Texts.Lang]) : T("la_game", Languages.Name(speaks)));
+            E<ProgressBar>("Bar").Visibility = If(scene == Scene.Work || scene == Scene.Self || scene == Scene.Remove || scene == Scene.Tongue);
+            E<Viewbox>("Smalls").Visibility = If(!busy); W.TaskbarItemInfo.ProgressState = busy && scene != Scene.Starting && scene != Scene.Search ? TaskbarItemProgressState.Normal : scene == Scene.Problem ? TaskbarItemProgressState.Error : TaskbarItemProgressState.None;
             if (home && game != null)
             {
                 bool has = Modes.HasNew(game); if (!has) mode = Modes.Old; var a = E<RadioButton>("Old"); var b = E<RadioButton>("New"); a.IsChecked = mode == Modes.Old; b.IsChecked = mode == Modes.New; a.IsEnabled = !busy; b.IsEnabled = has && !busy; b.Opacity = has ? 1 : 0.55;
                 Put("OldSub", T("v_sub")); Put("Old1", T("v_1")); Put("Old2", T("v_2")); Put("NewSub", T("a_sub")); Put("New1", has ? T("a_1") : T("a_no")); Put("New2", has ? T("a_2") : "");
             }
-            if (page == "saves") Saves(); else if (page == "copies") Backups(); else if (page == "help") Help(); else if (page == "mods") Others(); else if (page == "ways") Versions();
+            if (page == "saves") Saves(); else if (page == "copies") Backups(); else if (page == "help") Help(); else if (page == "mods") Others(); else if (page == "ways") Versions(); else if (page == "tongues") Tongues(); else if (page == "steps") Steps(); else if (page == "changes") Changes();
             Words(); Buttons();
             string v = engine == null ? null : engine.ByHand ? null : engine.Phase == "installed" ? engine.Installed : m.version;
             Put("Version", v == null ? "" : engine.Phase == "installed" && newer == null && v == m.version ? T(m.latest == null || m.latest == "" ? "version" : "latest", Home.Named(v)) : T("version", Home.Named(v)));
@@ -289,11 +290,13 @@ namespace SacraAncaria
                 case Scene.NoSpace: big = T("h_space"); note = T("n_space", Engine.Size(Need()), Engine.Size(engine.Free()), (Path.GetPathRoot(game) ?? "").TrimEnd('\\')); break;
                 case Scene.Half: big = T("h_half"); note = T("n_half"); break;
                 case Scene.Work: big = T("h_work", percent); note = left < 0 ? T("n_work0") : T("n_work", Texts.Time(left)); break;
+                case Scene.Tongue: big = T("la_work", Languages.Name(wanted), percent); note = left < 0 ? T("n_work0") : T("n_work", Texts.Time(left)); break;
                 case Scene.Self: big = T("h_self"); note = T("n_work0"); break;
                 case Scene.Remove: big = T("h_remove"); break;
                 case Scene.Removed: big = T("done_remove"); note = Notes(""); break;
                 case Scene.Done: big = T("h_done"); note = Notes(T("n_done")); break;
-                case Scene.Play: big = T("h_play"); note = Notes(mode == Modes.New && Empty ? T("n_empty") : engine != null && Play.Steam(game) ? T("n_play", way) : T("n_play2", way)); break;
+                // «the other one above» is said only where the two cards are above; on the pages of the language, the one the game would speak now
+                case Scene.Play: big = T("h_play"); note = Notes(page == "tongues" || page == "steps" ? speaks == null || notes.Count > 0 ? "" : T("la_game", Languages.Name(speaks)) : mode == Modes.New && Empty ? T("n_empty") : engine != null && Play.Steam(game) ? T("n_play", way) : page == "" ? T("n_play2", way) : ""); break;
                 case Scene.Update: big = T("h_update", Home.Named(newer != null ? newer.version : m.version)); note = T("n_update"); break;
                 case Scene.Broken: big = T("h_broken"); note = T("n_broken"); break;
                 case Scene.Off: big = T("h_off"); note = T("n_off"); break;
@@ -317,7 +320,7 @@ namespace SacraAncaria
                 case Scene.NoGame: case Scene.BadExe: t = "choose"; break;
                 case Scene.Ready: case Scene.Removed: t = "install"; break;
                 case Scene.Half: t = "resume"; break;
-                case Scene.Work: case Scene.Self: t = "stop"; break;
+                case Scene.Work: case Scene.Self: case Scene.Tongue: t = "stop"; break;
                 case Scene.Update: t = "update"; break;
                 case Scene.Broken: t = "r_b"; break;
                 case Scene.Off: t = "turn_on"; break;
@@ -369,6 +372,32 @@ namespace SacraAncaria
             var i = new Image { Source = s.Picture ?? W.Icon, Stretch = s.Picture != null ? Stretch.UniformToFill : Stretch.Uniform, Margin = new Thickness(s.Picture != null ? 0 : 14), Opacity = s.Picture != null ? 1 : 0.55 }; RenderOptions.SetBitmapScalingMode(i, BitmapScalingMode.HighQuality);
             var pic = new Border { Width = 112, Height = 84, Margin = new Thickness(0, 0, 18, 0), Background = Brushes.Black, BorderBrush = (Brush)W.FindResource("Soft"), BorderThickness = new Thickness(1), Child = i };
             Row(pic, (s.Hero == "" ? s.Own : s.Hero) + (s.Level > 0 ? ", " + T("s_level", s.Level) : ""), Modes.Name(s.Mode) + " · " + T(s.IsHero ? "k_hero" : "s_when", s.When), button == null ? null : T(button), a);
+        }
+
+        // The patch notes (PATCHNOTES.md): what the newest version brought stands on the first page, all the versions on a page of their own. The list on the page of the project may
+        // be older than the one in this program, or not be here yet: the one that knows the newer version counts.
+        List<Edition> editions = new List<Edition>(); string editionsOf, editionsIn;
+        void Tell()
+        {
+            if (editionsIn == Texts.Code && ReferenceEquals(editionsOf, mem.news)) return; editionsIn = Texts.Code; editionsOf = mem.news;
+            var there = Online.Read(mem.news, Texts.Code); editions = Online.Read(Manifest.Text("PATCHNOTES.md"), Texts.Code); if (there.Count > 0 && Online.Top(there) >= Online.Top(editions)) editions = there;
+            var first = editions.TakeWhile(x => x.Version == "").Concat(editions.Where(x => x.Version != "").Take(1)).ToList();
+            foreach (var n in new[] { "News1", "News2" }) { var p = E<StackPanel>(n); p.Children.Clear(); foreach (var x in first) Put(p, x, false); }
+        }
+        void Changes() { Page(T("pn"), null); foreach (var x in editions) Put(E<StackPanel>("Rows"), x, true); }
+        // One version: its number and its day, what changed in both ways to play, what only Nuova Ancaria has. On the page of its own (`wide`) the text stands beside its title, not under it, and says more.
+        void Put(StackPanel p, Edition e, bool wide)
+        {
+            Func<string, double, Brush, System.Windows.Documents.Run> run = (t, size, b) => new System.Windows.Documents.Run(t) { FontSize = size, Foreground = b }; Brush white = (Brush)W.FindResource("White"), soft = (Brush)W.FindResource("Soft");
+            var h = new TextBlock { Margin = new Thickness(0, p.Children.Count == 0 ? 0 : 22, 8, 0) }; if (e.Version != "") h.Inlines.Add(run(Home.Named(e.Version) + "   ", wide ? 26 : 23, white)); h.Inlines.Add(run(T("day", e.When), 17.5, soft)); p.Children.Add(h); bool? only = null;
+            foreach (var x in e.Things)
+            {
+                if (only != x.OnlyNew && e.Version != "") { var g = Line(T(x.OnlyNew ? "pn_new" : "pn_both"), 17.5, "Yellow"); g.Margin = new Thickness(0, only == null ? 2 : 6, 8, 7); p.Children.Add(g); } only = x.OnlyNew;
+                var d = new DockPanel { Margin = new Thickness(1, 0, 8, wide ? 9 : 10) }; var dot = new System.Windows.Shapes.Rectangle { Width = 7, Height = 7, Margin = new Thickness(2, 9, 12, 0), VerticalAlignment = VerticalAlignment.Top, Fill = new SolidColorBrush(Color.FromRgb(0xE9, 0xC0, 0x6A)), RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new RotateTransform(45) }; DockPanel.SetDock(dot, Dock.Left); d.Children.Add(dot);
+                TextBlock a = Line(x.Title, 19, "White"), b = Line(wide && x.More != "" ? x.Text + (Texts.Code == "ja" ? "" : " ") + x.More : x.Text, wide ? 18 : 17.5, "Soft"); if (wide) { a.Width = 350; a.Margin = new Thickness(0, 0, 18, 0); b.Margin = new Thickness(0, 1, 0, 0); DockPanel.SetDock(a, Dock.Left); d.Children.Add(a); d.Children.Add(b); }
+                else { var s = new StackPanel(); s.Children.Add(a); if (x.Text != "") s.Children.Add(b); d.Children.Add(s); }
+                p.Children.Add(d);
+            }
         }
 
         async void Saves()
@@ -437,7 +466,7 @@ namespace SacraAncaria
         {
             if (busy || !await Allowed()) return; busy = true; stop = new CancellationTokenSource(); flash = T("m_wait"); Show(); var t = stop.Token; string said;
             try { said = await Task.Run(() => { using (new Awake()) return job(t); }); } catch (Exception e) { log(e.ToString()); said = Texts.Of(e); }
-            busy = false; if (leaving) { W.Close(); return; } flash = said; Show();
+            busy = false; if (leaving) { W.Close(); return; } flash = said; Hear(); Show();
         }
 
         void Choose()
@@ -447,7 +476,9 @@ namespace SacraAncaria
         // Files or a folder of a mod: dragged in, chosen, or found among the downloads.
         public async void Give(IList<string> paths)
         {
-            if (!Playable || busy || scene == Scene.Problem || paths.Count == 0) return; Turn("mods"); if (engine.Running()) { flash = T("m_running"); Words(); return; }
+            if (!Playable || busy || scene == Scene.Problem || paths.Count == 0) return; string one = paths[0]; var eng = engine;
+            if (page == "steps" || paths.Count == 1 && await Task.Run(() => Pack.Of(one, Languages.Own(eng)))) { Given(one); return; }
+            Turn("mods"); if (engine.Running()) { flash = T("m_running"); Words(); return; }
             if (!await Allowed()) return; string g = game; Parcel p = null; busy = true; stop = null; flash = T("m_wait"); Show();
             try { p = await Task.Run(() => new Parcel(paths, g)); flash = null; } catch (Exception e) { log(e.ToString()); flash = Texts.Of(e); }
             busy = false; if (p == null) { Show(); return; } parcel = p; if (p.Ways.Count > 1) { page = "ways"; Show(); } else Take(p.Ways[0]);
@@ -457,6 +488,64 @@ namespace SacraAncaria
         {
             var p = parcel; parcel = null; page = "mods"; string g = game; bool rules = Mods.KindOf(w.Pieces.Select(x => x.To)) == "rules";
             Do(t => { using (p) { if (rules) Copies.Make(g, log); return Said("m_is_in", p.Name, p.Into(g, w, t, log), rules); } });
+        }
+
+        // ------------------------------------------------------------------ the language (Languages.cs)
+
+        async void Tongues()
+        {
+            bool can = Playable, old = can && !Languages.Serves(game), free = scene != Scene.Running; int mine = drawn; var e = engine; var l = new List<Tongue>(); Page(T("la"), T(!can ? "la_before" : !free ? "la_running" : old ? "la_old" : "la_text"));
+            if (can) try { l = await Task.Run(() => { if (free) hunt = Pack.Look(mem.pack); return Languages.All(e); }); } catch (Exception x) { log(x.ToString()); flash = Texts.Of(x); Words(); } else foreach (var f in Languages.Folders) l.Add(new Tongue { Folder = f, Name = Languages.Name(f), On = f == Languages.Folders[Texts.Lang] }); if (mine != drawn) return;
+            var g = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = new Thickness(0, 4, 4, 0) };
+            foreach (var x in l)
+            {
+                var t = x; bool there = hunt.In.Contains(t.Folder), says = t.Ready ? t.Speaks : there ? hunt.Voices.Contains(t.Folder) : Languages.Spoken.Contains(t.Folder);
+                string note = !can ? t.On ? T("la_now") : "" : T(t.On ? "la_now" : t.Ready ? "la_ready" : there ? "la_pack" : "la_need") + (says ? "" : " · " + T("la_only"));
+                var s = new StackPanel(); var n = Line(t.Name, 25, "White"); n.FontFamily = Letter(t.Name.All(k => k < 128) ? "en" : Languages.Code(t.Folder)); s.Children.Add(n); s.Children.Add(Line(note, 17.5, "Soft")); s.Children[1].Visibility = If(can || t.On);
+                var b = new Button { Content = s, Style = (Style)W.FindResource("Tile"), Tag = t.On ? "on" : null, IsEnabled = free, MinHeight = 88 }; b.Click += (o, a) => Speak(t); var c = new Grid { Margin = new Thickness(0, 0, 12, 12) }; c.Children.Add(b);
+                if (t.Added && !t.On && free) { var w = new Button { Content = T("m_out"), Style = (Style)W.FindResource("Word"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 9, 13, 0) }; w.Click += (o, a) => Do(k => { Languages.Drop(e, t.Folder); return T("m_is_out", t.Name); }); c.Children.Add(w); }
+                g.Children.Add(c);
+            }
+            E<StackPanel>("Rows").Children.Add(g);
+        }
+        // One of them was pressed. This window changes at once: what comes next is read in the language that was asked for.
+        void Speak(Tongue t)
+        {
+            string c = Languages.Code(t.Folder); flash = null; if (c != null) { Texts.Choose(c); mem.lang = c; Home.Save(mem); Letters(game); }
+            if (!Playable || t.On || !Languages.Serves(game)) { page = ""; if (Playable && !t.On) flash = T("la_old"); Show(); return; }
+            var e = engine; if (t.Ready) { page = ""; Do(k => { Languages.Choose(e, t.Folder); return T("la_done", t.Name) + (t.Speaks ? "" : " " + T("la_texts")); }); return; }
+            wanted = t.Folder; elsewhere = false; if (hunt.Has(wanted)) PutIn(hunt.File); else { page = "steps"; Show(); }
+        }
+        // It is not in the game: two steps, the page to download the pack from and the word that it is here.
+        void Steps()
+        {
+            bool says = hunt.Has(wanted) ? hunt.Voices.Contains(wanted) : Languages.Spoken.Contains(wanted); Page(Languages.Name(wanted), T("la_two") + (says ? "" : "\n" + T("la_texts")));
+            Row(null, T("la_1"), T("la_1n"), T("la_1b"), () => { flash = T("m_opens"); Try(() => Play.Web(Pack.Page)); Words(); });
+            Row(null, T("la_2"), hunt.Has(wanted) ? T("la_found", Path.GetFileName(hunt.File)) : hunt.Coming ? T("la_coming") : hunt.Broken != null ? T("la_damaged", hunt.Broken) : T("la_2n"), T("la_2b"), Arrived);
+            if (elsewhere) Row(null, T("la_3"), T("la_3n"), T("la_3b"), () => { var d = new Microsoft.Win32.OpenFileDialog { Title = T("la_3b"), InitialDirectory = Parcel.Downloads ?? "", Filter = "zip|*.zip|*.*|*.*" }; if (d.ShowDialog(W) == true) Given(d.FileName); });
+        }
+        async void Watch()
+        {
+            var was = hunt; string l = wanted; var h = await Task.Run(() => Pack.Look(mem.pack, l)); if (busy || page != "steps" || hunt != was) return; hunt = h; if (h.File == was.File && h.Coming == was.Coming && h.Broken == was.Broken) return;
+            if (h.File != null) flash = null; Show();
+        }
+        async void Arrived()
+        {
+            string l = wanted; hunt = await Task.Run(() => Pack.Look(mem.pack, l)); if (busy || page != "steps") return; if (hunt.Has(l)) { PutIn(hunt.File); return; }
+            elsewhere = !hunt.Coming; flash = hunt.Coming ? T("la_coming") : hunt.File != null ? T("la_none", Path.GetFileName(hunt.File), Languages.Name(wanted)) : hunt.Broken != null ? T("la_damaged", hunt.Broken) : T("la_where"); Show();
+        }
+        // The pack, dragged in or shown.
+        async void Given(string file)
+        {
+            string wrong = null; Pack.Hunt h = null; try { h = await Task.Run(() => Pack.See(file)); } catch (Exception x) { log(x.ToString()); wrong = Texts.Of(x); }
+            if (busy) return; bool here = page == "steps", yes = h != null && (!here || h.Has(wanted)); if (h != null && !yes) wrong = h.In.Count == 0 ? T("la_notpack", Path.GetFileName(file)) : T("la_none", Path.GetFileName(file), Languages.Name(wanted));
+            if (!yes) { flash = wrong; Show(); return; } hunt = h; mem.pack = file; Home.Save(mem); if (here) PutIn(file); else { Turn("tongues"); flash = T("la_which"); Words(); }
+        }
+        async void PutIn(string file)
+        {
+            if (engine.Running()) { flash = T("la_running"); Show(); return; } string l = wanted, silent = null; page = ""; flash = null; if (!await Allowed()) { again = () => { reason = null; Refresh(); PutIn(file); }; return; }
+            if (await Run(Scene.Tongue, e => { using (var p = new Pack(file)) silent = Languages.Take(e, p, l); })) { mem.pack = file; Home.Save(mem); flash = T("la_done", Languages.Name(l)) + (silent == null ? "" : " " + T(silent)); Refresh(); return; }
+            if (leaving) return; if (scene == Scene.Problem) { flash = reason; reason = null; } page = "steps"; hunt = await Task.Run(() => Pack.Look(mem.pack, l)); Refresh();
         }
 
         void Help()
@@ -472,7 +561,7 @@ namespace SacraAncaria
         string Theirs() { try { return string.Join("; ", Mods.In(game, engine, log).Select(m => m.name + (m.by == "" ? "" : " (" + m.by + ")") + ", " + m.kind + (m.on ? "" : ", off") + (m.added ? ", added" : "") + (m.kind == "changed" ? ": " + m.Note : ""))); } catch (Exception e) { return e.Message; } }
         void Ask()
         {
-            string facts = "launcher " + Home.Mine + "\r\n" + Environment.OSVersion + (Environment.Is64BitOperatingSystem ? ", 64 bit" : ", 32 bit") + ", power: " + SystemParameters.PowerLineStatus + "\r\nDirectX 12: " + dx12 + "\r\ngame: " + (game ?? "not found") + "\r\n" + (engine == null ? "" : "state: " + engine.Phase + " " + engine.Installed + (engine.ByHand ? ", by hand" : "") + ", " + mode + "\r\nmods: " + Theirs() + "\r\nfree: " + Engine.Size(engine.Free()) + "\r\nmissing: " + string.Join(", ", engine.Broken()));
+            string facts = "launcher " + Home.Mine + "\r\n" + Environment.OSVersion + (Environment.Is64BitOperatingSystem ? ", 64 bit" : ", 32 bit") + ", power: " + SystemParameters.PowerLineStatus + "\r\nDirectX 12: " + dx12 + "\r\ngame: " + (game ?? "not found") + "\r\n" + (engine == null ? "" : "state: " + engine.Phase + " " + engine.Installed + (engine.ByHand ? ", by hand" : "") + ", " + mode + "\r\nlanguage: " + Texts.Code + ", of the game: " + speaks + "\r\nmods: " + Theirs() + "\r\nfree: " + Engine.Size(engine.Free()) + "\r\nmissing: " + string.Join(", ", engine.Broken()));
             try { flash = T("l_done", Report.Make(game, logFile, Home.Desktop, facts)); } catch (Exception e) { log(e.ToString()); flash = Texts.Of(e); Show(); return; }
             if (!string.IsNullOrEmpty(m.page)) try { Play.Web(m.page.Replace("/releases", "/issues/new?template=problem.md")); flash += " " + T("l_send"); } catch (Exception e) { log("the page for the help: " + e.Message); }
             Show();
@@ -504,16 +593,16 @@ namespace SacraAncaria
                 RenderOptions.SetBitmapScalingMode(b, BitmapScalingMode.HighQuality); b.Freeze(); W.Resources["br_" + n] = b;
             }
         }
-        void Letters(string dir)
+        string letters; const string Plain = "Palatino Linotype, Georgia, Segoe UI";
+        void Letters(string dir) { letters = dir; W.Resources["FontText"] = Letter(Texts.Code); W.Resources["FontTitle"] = Game("CAROLING.TTF", "Carolingia"); }
+        FontFamily Game(string file, string name)
         {
-            Func<string, string, FontFamily> f = (file, name) =>
-            {
-                const string rest = "Palatino Linotype, Georgia, Segoe UI";
-                try { if (dir != null && File.Exists(Path.Combine(dir, "font", file))) return new FontFamily(new Uri(Path.Combine(dir, "font") + "\\"), "./#" + name + ", " + rest); } catch (Exception) { }
-                return new FontFamily(rest);
-            };
-            W.Resources["FontText"] = f("ANTQS__.TTF", "AntiquaSSK"); W.Resources["FontTitle"] = f("CAROLING.TTF", "Carolingia");
+            try { if (letters != null && File.Exists(Path.Combine(letters, "font", file))) return new FontFamily(new Uri(Path.Combine(letters, "font") + "\\"), "./#" + name + ", " + Plain); } catch (Exception) { }
+            return new FontFamily(Plain);
         }
+        // Those of the game have none for Polish, Czech and Japanese: there the whole text takes others, or a word would be written with two kinds of letters.
+        static bool Lacks(string code) { return code == null || code == "pl" || code == "cs" || code == "ja"; }
+        FontFamily Letter(string code) { return code == "ja" ? new FontFamily("Yu Gothic UI, Meiryo UI, MS UI Gothic, Segoe UI") : Lacks(code) ? new FontFamily(Plain) : Game("ANTQS__.TTF", "AntiquaSSK"); }
     }
 
     // The window of Windows to choose a folder.

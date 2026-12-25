@@ -14,7 +14,7 @@ using System.Threading;
 
 namespace SacraAncaria
 {
-    public class Piece { public string From, To; public long Size; public Func<Stream> Open; }
+    public class Piece { public string From, To; public long Size; public uint? Crc; public Func<Stream> Open; }
     public class Way { public string Name = ""; public List<Piece> Pieces = new List<Piece>(); }
 
     public sealed class Parcel : IDisposable
@@ -51,8 +51,8 @@ namespace SacraAncaria
         {
             string n = Directory.Exists(path) ? new DirectoryInfo(path).Name : Path.GetFileNameWithoutExtension(path); n = Regex.Replace(Regex.Replace(n, @"-\d+(-[\da-z]+)*-\d{9,11}( ?\(\d+\))?$", ""), @"[ _]+", " ").Trim(); return n == "" ? "Mod" : n.Length > 60 ? n.Substring(0, 60).Trim() : n;
         }
-        static Piece One(string f, string name) { return new Piece { From = name, Size = new FileInfo(f).Length, Open = () => Util.Open(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete) }; }
-        static void Folder(string dir, string at, List<Piece> all)
+        internal static Piece One(string f, string name) { return new Piece { From = name, Size = new FileInfo(f).Length, Open = () => Util.Open(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete) }; }
+        internal static void Folder(string dir, string at, List<Piece> all)
         {
             foreach (var f in Directory.GetFiles(dir)) if ((File.GetAttributes(f) & FileAttributes.ReparsePoint) == 0) all.Add(One(f, at + Path.GetFileName(f)));
             if (all.Count > 50000) throw new SetupError("m_nothing", Path.GetFileName(dir)); foreach (var d in Directory.GetDirectories(dir)) if (!Util.IsLink(d)) Folder(d, at + Path.GetFileName(d) + "\\", all);
@@ -147,7 +147,7 @@ namespace SacraAncaria
         public static List<string> Arrived(string game)
         {
             var l = new List<string>(); if (Downloads == null || !Directory.Exists(Downloads)) return l; var had = new HashSet<string>(Mods.Load(game).Where(m => m.added).Select(m => m.name.Split(new[] { " · " }, StringSplitOptions.None)[0]));
-            foreach (var f in new DirectoryInfo(Downloads).GetFiles().Where(f => Archive.IsMatch(f.Name) && f.Length < 2L << 30 && f.LastWriteTimeUtc > DateTime.UtcNow.AddDays(-45)).OrderByDescending(f => f.LastWriteTimeUtc).Take(30))
+            foreach (var f in new DirectoryInfo(Downloads).GetFiles().Where(f => Archive.IsMatch(f.Name) && !Pack.Looks(f) && f.Length < 2L << 30 && f.LastWriteTimeUtc > DateTime.UtcNow.AddDays(-45)).OrderByDescending(f => f.LastWriteTimeUtc).Take(30))
                 try
                 {
                     if (had.Contains(Title(f.FullName))) continue; bool some; string key = f.FullName + "|" + f.Length + "|" + f.LastWriteTimeUtc.Ticks; lock (looked) if (looked.TryGetValue(key, out some)) { if (some) l.Add(f.FullName); continue; }

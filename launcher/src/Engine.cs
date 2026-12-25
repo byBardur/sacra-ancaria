@@ -29,11 +29,11 @@ namespace SacraAncaria
 #if TEST
         public static long FailAfter = -1; public static int FailCode; public static string DieAt; public static long FreeSpace = -1;
         static long written;
-        static void Fault(int n) { if (FailAfter >= 0 && (written += n) > FailAfter) throw new IOException("test fault", FailCode); }
-        static void Die(string at) { if (DieAt == at) Process.GetCurrentProcess().Kill(); }
+        internal static void Fault(int n) { if (FailAfter >= 0 && (written += n) > FailAfter) throw new IOException("test fault", FailCode); }
+        internal static void Die(string at) { if (DieAt == at) Process.GetCurrentProcess().Kill(); }
 #else
-        static void Fault(int n) { }
-        static void Die(string at) { }
+        internal static void Fault(int n) { }
+        internal static void Die(string at) { }
 #endif
         State st; long done, total;
         void Step(string key, long n, params object[] a) { done += n; Progress(key, a, Math.Min(done, total), total); }
@@ -64,14 +64,29 @@ namespace SacraAncaria
             long s = Util.PeStamp(G("Sacred.exe")); return M.exes.Find(e => e.stamp == s);
         }
 
+        // The folder as Windows names it for the programs that run in it: the player's path may go through a link or a drive made with «subst».
+        static string Real(string dir)
+        {
+            var h = CreateFile(dir, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero); if (h == new IntPtr(-1)) return dir;      // 7 = shared with everybody, 3 = open what is there, 0x02000000 = a folder too
+            try
+            {
+                var s = new StringBuilder(1024); int n = GetFinalPathNameByHandle(h, s, s.Capacity, 0); string f = n > 0 && n < s.Capacity ? s.ToString() : dir;
+                return f.StartsWith(@"\\?\UNC\", StringComparison.Ordinal) ? @"\\" + f.Substring(8) : f.StartsWith(@"\\?\", StringComparison.Ordinal) ? f.Substring(4) : f;
+            }
+            finally { CloseHandle(h); }
+        }
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateFile(string f, int access, int share, IntPtr security, int how, int flags, IntPtr like);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern int GetFinalPathNameByHandle(IntPtr h, StringBuilder s, int n, int flags);
+
         public bool Running()
         {
+            string real = null;
             foreach (var name in new[] { "Sacred", "GameServer", "Testapp" })
                 foreach (var p in Process.GetProcessesByName(name))
                     using (p)
                     {
                         string f = ImageOf(p.Id);
-                        if (f == null || f.StartsWith(Game + "\\", StringComparison.OrdinalIgnoreCase)) return true;      // unknown: better safe
+                        if (f == null || f.StartsWith(Game + "\\", StringComparison.OrdinalIgnoreCase) || f.StartsWith((real ?? (real = Real(Game))) + "\\", StringComparison.OrdinalIgnoreCase)) return true;      // unknown: better safe
                     }
             return false;
         }
@@ -219,7 +234,7 @@ namespace SacraAncaria
                 if (Running()) throw new SetupError("running");
                 st.phase = "switching"; Save();
                 Switch();
-                Mods.Settle(Game, Log); Mods.Mark(Game, Log); Log("installed");
+                Mods.Settle(Game, Log); Languages.Settle(this, repair); Mods.Mark(Game, Log); Log("installed");
             }
         }
 
@@ -404,8 +419,8 @@ namespace SacraAncaria
         List<string[]> Made(bool elf)                                            // file to make in its folder, the player's file it is made from
         {
             var l = new List<string[]> { new[] { "Pak\\Items.pak", "PAK\\Items.pak" }, new[] { "Pak\\Creature.pak", "PAK\\Creature.pak" }, new[] { "bin\\Balance.bin", "bin\\Balance.bin" }, new[] { "Pak\\sndProfiles.pak", "PAK\\sndProfiles.pak" } };
-            if (Directory.Exists(G("scripts"))) foreach (var d in Directory.GetDirectories(G("scripts")))
-                { string f = "scripts\\" + Path.GetFileName(d) + "\\global.res"; if (File.Exists(G(f))) l.Add(new[] { f, f }); }
+            var added = Languages.Dressed(Game); if (Directory.Exists(G("scripts"))) foreach (var d in Directory.GetDirectories(G("scripts")))
+                { string f = "scripts\\" + Path.GetFileName(d) + "\\global.res"; if (File.Exists(G(f)) && !added.Contains(Path.GetFileName(d))) l.Add(new[] { f, f }); }
             foreach (var f in Nuova.Scripts(Game)) l.Add(new[] { f, f });
             l.Add(new[] { "Pak\\models.pak", elf && File.Exists(G("remaster\\Pak\\models.pak")) ? "remaster\\Pak\\models.pak" : "PAK\\models.pak" });
             return l;
@@ -551,11 +566,11 @@ namespace SacraAncaria
                 if (!CanWrite()) throw new SetupError("no_rights", Game);
                 foreach (var d in new[] { "ancaria", "remaster", KEEP }) if (Util.IsLink(G(d))) throw new SetupError("link", G(d));
                 foreach (var e in st.files) if (File.Exists(Keep(e.path)) && Util.ShaFile(Keep(e.path)) != e.oldSha) throw new SetupError("copy_changed", Keep(e.path));
-                Mods.Undo(Game, Log);                                             // first the mods of other people: theirs is the last word on their own files
+                Mods.Undo(Game, Log); Languages.Undo(this);                       // first the mods of other people: theirs is the last word on their own files
                 if (st.phase != "removing") { if (st.phase == "installed") Remember(); st.phase = "removing"; Save(); }
                 Log("remove from " + Game);
                 var order = st.files.OrderBy(e => e.path == "ddraw.dll" ? 0 : e.kind == "switch" ? 1 : e.kind == "ini" ? 2 : 3).ToList();
-                var check = order.Where(e => e.had).ToList(); int k = 0;
+                var check = order.Where(e => e.had && File.Exists(Keep(e.path))).ToList(); int k = 0;      // what a run before this one, stopped half way, gave back is the player's again: it may have changed since
                 foreach (var e in order) { Progress("remove", new object[] { e.path }, ++k, order.Count); Restore(e); Die("removed:" + k); }
                 bool noted = st.Find("PAK\\Texture.TMP") != null;                  // stopped before Snapshot: what is there is the player's
                 if (noted) foreach (var rel in M.generated.SelectMany(Matches).ToArray()) if (st.Find(rel) == null || !st.Find(rel).had) Util.Delete(G(rel));
@@ -580,7 +595,7 @@ namespace SacraAncaria
 
         string ChoicesFile(string rel) { return Path.Combine(ChoicesDir, Util.Sha(Encoding.UTF8.GetBytes(Game.ToLowerInvariant())).Substring(0, 12) + "-" + Path.GetFileName(rel)); }
 
-        static bool Tests(string[] x) { return x[0].Equals("Debug", StringComparison.OrdinalIgnoreCase) || x[0] == "motore" && (x[1] == "mod" || x[1] == "pacchetti"); }      // for looking into the engine, or the list of the other mods: not a choice
+        static bool Tests(string[] x) { return x[0].Equals("Debug", StringComparison.OrdinalIgnoreCase) || x[0] == "motore" && (x[1] == "mod" || x[1] == "pacchetti") || x[0] == "Game" && x[1] == "Language"; }      // for looking into the engine, or of files that go with the mod: not a choice
         void Remember()
         {
             foreach (var e in st.files.Where(e => e.kind == "ini" && File.Exists(G(e.path))))
@@ -609,7 +624,7 @@ namespace SacraAncaria
         }
 
         class Lock : IDisposable { public Mutex M; public void Dispose() { M.ReleaseMutex(); M.Dispose(); } }
-        IDisposable Alone()
+        internal IDisposable Alone()
         {
             var m = new Mutex(false, "Local\\SacraAncaria-" + Util.Sha(Encoding.UTF8.GetBytes(Game.ToLowerInvariant())).Substring(0, 16));
             bool got; try { got = m.WaitOne(0); } catch (AbandonedMutexException) { got = true; }

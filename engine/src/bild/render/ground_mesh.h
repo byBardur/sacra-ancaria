@@ -27,7 +27,9 @@ namespace GroundMesh
     // Before the Resolution hooks: the row hook must see the rows as clipped to the loaded sectors.
     void install();
     bool active();
-    bool enabled();     // installed, and not given up in this session
+    bool enabled();     // installed, and not left to the game for the moment
+    // From cWorldView0::render, before anything of the frame: whether the ground is drawn here, by what the last frame met.
+    void settle();
     // From cWorldView0::render, before the original (the batching scope is open).
     void beginFrame(Sacred::cWorldView* view, IDirect3DDevice7* device);
 }

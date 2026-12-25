@@ -18,6 +18,7 @@
 
 static const float SU_Y = 0.866, SU_Z = 0.5;
 static const float3 FUOCO = float3(1.0, 0.50, 0.17), ACCESO = float3(1.0, 0.56, 0.20);
+static const float SOGLIE = 4.6;        // quanto la stanza illumina davanti alla sua porta: poco
 
 cbuffer Ora : register(b0)
 {
@@ -55,7 +56,8 @@ cbuffer Ora : register(b0)
     float4 ali;                         // il verso in cui va, nel piano del terreno; mezza apertura d'ali adesso
     float4 pesci[24 * 2];               // dov'è, il verso in cui guarda nel piano dell'acqua; lungo quanto, colpo di coda, quanto si piega, quanto è scuro
     float4 anelli[6];                   // i cerchi che lasciano a pelo d'acqua: dove, da quanti secondi, quanto forti
-    uint4 quanti;                       // quanti pesci, quanti cerchi
+    uint4 quanti;                       // quanti pesci, quanti cerchi, quante porte aperte
+    float4 vani[16 * 2];                // le porte delle case: il piede ai due lati (x, y), poi quanto è alto il vano, quanto la soglia sta sopra la terra, quanto sotto quel piede sta la riga del muro, quanto è accesa la stanza
 #endif
 };
 #ifdef SPIRV
@@ -1071,10 +1073,56 @@ void faiOmbraSole(uint3 id)
 #define SCOPERTA(i) Lam[uint2(i, 1)].y  // quanto la fiamma si vede: dietro a un muro niente alone
 #define DENTRO(i) Lam[uint2(i, 1)].z    // quanto sta dentro una casa (un portico, un androne, una tenda): lì la casa è vuota
 Texture2D<float4> Lam : register(t14);  // in Posa quella del fotogramma di prima
+#define APERTA(i) Lam[uint2(i, 3)].x    // quanto è aperta la porta di una casa
+// di quanto il muro di una porta può scostarsi dalla sua riga: di più se sta in alto, perché scale e terrazze ne hanno una sola per tutto
+float scarto(float muro) { return 16 * S + max(muro - 40 * S, 0); }
+// Quanto è aperta ogni porta: la metà bassa di Lam. Lo dice l'immagine: l'anta è un oggetto del gioco disegnato davanti alla stanza, e chiusa la copre
+// tutta. La stanza si riconosce perché è accesa, o, dove la si vede attraverso il muro, perché il suo pavimento sta più indietro. Chi passa davanti alla
+// porta non la chiude: quei punti non contano, e se il vano è quasi tutto coperto vale quello di prima. L'anta è un modello come i personaggi: la dice
+// solo la riga, che è quella del muro
+void posaVano(uint i)
+{
+    float ora = 0;
+    float2 dove = 0;
+    const bool viva = i < min(quanti.z, 16u);
+    if (viva)
+    {
+        const float4 v = vani[2 * i], d = vani[2 * i + 1];
+        float visti = 0, aperti = 0;
+        for (uint n = 0; n < 48; n++)
+        {
+            const float2 piede = lerp(v.xy, v.zw, (n % 6 + 0.5) / 6);
+            const float alto = d.x * (n / 6 + 0.5) / 8;
+            const int2 q = int2(round(piede - float2(0, alto)));
+            if (fuori(q)) continue;
+            const float riga = q.y + G[q].x - piede.y;
+            if (pieno(C[q].a) && riga > d.z + scarto(d.z)) continue;
+            visti++;
+            if (Nt[q].w > 0.02 || riga < -0.5 * alto) aperti++;
+        }
+        ora = smoothstep(0.12, 0.60, aperti / max(visti, 1));
+        dove = posto(0.5 * (v.xy + v.zw));
+        const bool vale = visti >= 12;
+        bool nota = false;
+        for (uint a = 0; a < 16 && !nota; a++)
+        {
+            const float4 era = Lam[uint2(a, 4)];
+            const float da = tempo - era.w;
+            if (era.w <= 0 || da <= 0 || da > 0.5 || any(abs(era.xy - dove) > 8)) continue;
+            ora = vale ? lerp(APERTA(a), ora, 1 - exp(-da / 0.22)) : APERTA(a);
+            nota = true;
+        }
+        if (!nota && !vale) ora = 0;
+    }
+    U0[uint2(i, 3)] = float4(ora, 0, 0, 0);
+    U0[uint2(i, 4)] = float4(dove, 0, viva ? tempo : 0);
+}
+
 // Una torcia appesa a un muro, o una luce invisibile accanto a un muro, sta davanti al muro, non dentro: se no il muro si fa ombra da
 // solo. Il muro si legge intorno alla fiamma; sullo schermo la fiamma resta dov'è
 [numthreads(64, 1, 1)] void Posa(uint3 id : SV_DispatchThreadID)
 {
+    if (id.x < 16) posaVano(id.x);
     float4 l = lamp[id.x];
     uint modo = MODO(id.x);
     float spinta = 0;
@@ -1260,6 +1308,54 @@ float fiamma(uint i)
     return 0.90 + 0.10 * (0.6 * sin(t * 2.1 + sin(t * 1.3) * 1.7) + 0.4 * sin(t * 5.3 + f / 7.31));
 }
 
+#ifndef BANCO
+// La luce della stanza che da una porta aperta cade davanti alla casa. Una lampada in mezzo alla stanza passa dal vano e disegna in terra la sua
+// forma, sempre più larga e sfumata; e il vano intero, che brilla, rischiara appena lì intorno (il conto è quello esatto di un rettangolo). Negli assi
+// del mondo: x, verso chi guarda, su. 1: per terra sulla soglia. Contro il muro stesso niente, di là dal muro nemmeno
+float3 spigolo(float3 a, float3 b)
+{
+    const float3 c = cross(a, b);
+    const float s = length(c);
+    return c * (atan2(s, dot(a, b)) / max(s, 1e-4));
+}
+float daVano(uint i, float2 p, float Z, float3 N, bool casa, bool cosa)
+{
+    const float4 v = vani[2 * i], d = vani[2 * i + 1];
+    const float quanta = APERTA(i) * d.w, alta = d.x / SU_Y, arriva = 3 * alta;
+    if (quanta < 0.004 || abs(p.x - 0.5 * (v.x + v.z)) > arriva) return 0;
+    const float riga = p.y + Z - v.y - (p.x - v.x) * (v.w - v.y) / (v.z - v.x);       // dal piede della porta, su questa colonna, alla terra di questo punto
+    float su = d.y - Z, bordo = 1, altro = 0;               // di quanto la soglia sta sopra questo punto; altro: quanto è il muro di un'altra casa
+    if (casa)
+    {
+        // Del muro della porta e di quello che gli sporge davanti il disegno sa una riga sola: sotto al piede sono i gradini, che stanno alti come la
+        // soglia. Più in là è un altro muro; dall'uno all'altro si passa piano, se no la luce finisce su una riga dritta
+        altro = smoothstep(0.6, 1, abs(riga - d.z) / scarto(d.z));
+        su *= altro;
+        if (riga <= Z) bordo = altro;
+    }
+    else if (cosa && riga > 0 && riga < d.y) su = d.y > 60 * S ? -Z : riga - Z - S;      // chi sta sulla scala, o sulla soglia
+    else bordo = 1 - smoothstep(60 * S, 180 * S, d.y);      // la terra sotto a una terrazza resta all'ombra del suo orlo
+    const float3 a = float3(v.x - p.x, 2 * (v.y - p.y + su), su / SU_Y), b = float3(v.z - p.x, 2 * (v.w - p.y + su), a.z), h = float3(0, 0, alta);
+    const float3 mezzo = 0.5 * (a + b), lungo = b - a;
+    const float lontano = dot(mezzo, mezzo) / (arriva * arriva), largo = length(lungo.xy);
+    const float3 esce = float3(-lungo.y, lungo.x, 0) / largo;
+    const float davanti = -dot(a, esce);
+    bordo *= lerp(1, smoothstep(6 * S, 24 * S, davanti), altro);
+    if (lontano >= 1 || davanti <= 0 || bordo <= 0) return 0;
+    const float3 F = (spigolo(a, b) + spigolo(b, b + h) + spigolo(b + h, a + h) + spigolo(a + h, a)) / 6.2832;
+    const float l = length(F);
+    // chi sta di sbieco ne vede solo una parte: come per una sfera larga uguale (Heitz e Hill, 2017)
+    const float brilla = max((l * l + dot(F, N)) / (l + 1), 0);
+    const float2 sta = float2(1.6, 1.0) * alta;             // la lampada: quanto è dentro, quanto è alta
+    const float3 L = mezzo - esce * sta.x + float3(0, 0, sta.y);
+    const float t = davanti / (davanti + sta.x), d2 = dot(L, L), d0 = dot(sta, sta), sfuma = (0.05 + 0.45 * t) * alta;
+    const float passa = lerp(-a.z, sta.y, t), sotto = -min(d.y, 40 * S) / SU_Y;       // dove il raggio passa il vano, dalla soglia in su
+    const float lampada = (1 - smoothstep(0.5 * largo - sfuma, 0.5 * largo + sfuma, abs(dot(mezzo, lungo)) / largo * (1 - t)))
+        * (1 - smoothstep(alta - sfuma, alta + sfuma, passa)) * saturate((dot(N, L) / sqrt(d2) + 0.12) / 1.12) * d0 * sqrt(d0) / (d2 * sta.y);
+    return quanta * (lampada + 0.5 * brilla) * smoothstep(sotto - 2 * sfuma, sotto, passa) * (1 - lontano) * bordo;
+}
+#endif
+
 void faiIllumina(uint3 id)
 {
     if (any(int2(id.xy) >= schermo)) return;
@@ -1346,6 +1442,15 @@ void faiIllumina(uint3 id)
 #ifndef BANCO
     calda = forte1 + 0.55 * (calda - forte1);               // tante candele insieme non fanno giorno: l'occhio si abitua
     if (persona) calda /= 1 + 0.55 * max(calda.r, max(calda.g, calda.b));       // accanto a un lampione non bruciano
+    if (vetro > 0 && quanti.z > 0)
+    {
+        const float3 M = float3(N.x, SU_Y * N.z - SU_Z * N.y, dot(N, SU));
+        float esce = 0;
+        [loop] for (uint i = 0; i < min(quanti.z, 16u); i++) esce += daVano(i, p + 0.5, Z, M, g.w >= 1, pieno(c.a));
+        const float3 porte = ACCESO * (min(vetro, 1) * SOGLIE * esce);
+        calda += porte;
+        giunta += porte;
+    }
 #endif
     om += (1 - om) * 0.75 * saturate(max(calda.r, max(calda.g, calda.b)) / 1.6);
     luce += sole * (ndl * om * nube);
@@ -2164,7 +2269,8 @@ void faiFinale(uint3 id, bool oltre = false)
 #ifndef BANCO
 // per le prove, al posto dell'immagine finita: cosa legge la luce. par.x: 1 colore, 2 normali, 3 altezza da terra, 4 riga di terra,
 // 5 spessore, 6 tipo (rosso casa, verde oggetto, blu acqua) e vetro; con 10 in più tutto il mondo disegnato, rimpicciolito nell'immagine;
-// 7: in alto a sinistra una riga per lampada, gli otto numeri di Posa a 16 bit per volta (motore/luce/lampade.py li legge)
+// 7: in alto a sinistra una riga per lampada, gli otto numeri di Posa a 16 bit per volta (motore/luce/lampade.py li legge); accanto le porte aperte;
+// 8: la luce che esce dalle porte da sola, a 16 bit (rosso e verde), come se tutto guardasse in su
 [numthreads(8, 8, 1)] void Vista(uint3 id : SV_DispatchThreadID)
 {
     if (any(int2(id.xy) >= schermo)) return;
@@ -2172,7 +2278,7 @@ void faiFinale(uint3 id, bool oltre = false)
     uint cosa = uint(par.x);
     if (cosa == 7)
     {
-        uint n = id.x / 2, b = id.x < 16 && id.y < 64 ? asuint(Lam[uint2(id.y, n / 4)][n % 4]) >> (id.x % 2 ? 0 : 16) : 0;
+        uint n = id.x / 2, b = id.x < 32 && id.y < 64 ? asuint(Lam[uint2(id.y, n < 8 ? n / 4 : n / 4 + 1)][n % 4]) >> (id.x % 2 ? 0 : 16) : 0;
         UF[id.xy] = float4(((b >> 8) & 255) / 255.0, (b & 255) / 255.0, 0, 1);
         return;
     }
@@ -2192,6 +2298,13 @@ void faiFinale(uint3 id, bool oltre = false)
     else if (cosa == 4) x = frac((p.y + g.x) / float3(4000, 400, 40));
     else if (cosa == 5) x = g.y / 600;
     else if (cosa == 6) x = float3(g.w, pieno(C[p].a) ? 1 : 0, g.z) * 0.6 + n.w * 0.4;
+    else if (cosa == 8)
+    {
+        float esce = 0;
+        for (uint i = 0; i < min(quanti.z, 16u); i++) esce += daVano(i, p + 0.5, g.x, float3(0, 0, 1), g.w >= 1, pieno(C[p].a));
+        esce = saturate(esce * SOGLIE / 8) * 255;
+        x = float3(floor(esce) / 255, frac(esce), 0);
+    }
     if (intero && (any(int2(p) < finestra.xy) || any(int2(p) >= finestra.zw))) x *= 0.6;
     UF[id.xy] = float4(saturate(x), 1);
 }

@@ -643,6 +643,7 @@ namespace nvrhi::d3d12
 
     uint8_t DeviceResources::getFormatPlaneCount(DXGI_FORMAT format)
     {
+        std::lock_guard lockGuard(m_FormatMutex);
         uint8_t& planeCount = m_DxgiFormatPlaneCounts[format];
         if (planeCount == 0)
         {

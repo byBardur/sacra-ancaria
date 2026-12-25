@@ -1,5 +1,28 @@
 # Changes
 
+## 0.9.3, beta
+
+The same in both ways to play, Vanilla and Nuova Ancaria:
+
+- **The whole game in your language.** The launcher has a button for it, *Language*, with English, Italian, German, French, Spanish, Polish, Czech, Japanese and Portuguese: choose one, and the game, our options and the launcher itself change together. English, Italian, German and Spanish have voices of their own too. The texts belong to the game, so we do not hand them out: for a language that your game lacks the launcher opens the page of the language pack for Sacred on ModDB, and takes out of it only the language you chose. *Remove* takes away what it added. I wrote the new Polish, Czech, Japanese and Portuguese words with an AI and no native speaker has read them yet: if something sounds wrong, please tell me.
+- At night an open door softly lights the ground in front of the house, as long as somebody is still up in there: a bright room gives more, one with a candle less, a dark one nothing. The light runs down the steps and falls on whoever stands before the door. Shut the door and it stays inside.
+- The new light no longer goes out in the middle of the game. A single odd frame, most of all with the view close up, could switch the light and the shadows off until the next start. Now it carries on, and if something does go wrong it comes back by itself after a few seconds.
+- The game no longer closes for want of memory while the world comes in. It is an old program and has two gigabytes for everything, however much your PC has; on a PC with less of them left than on mine it could close without a word. Now the pictures come in by the room there is: tried with 700 MB less than here. The same when the graphics card has no room left for a picture: the thing no longer stays invisible.
+- What the graphics card has made ready once stays ready after an update too. Before, every new version began with small stops while it was all made again.
+- A graphics card with less than 2.6 GB free for the game gets the ground at the game's own size, instead of being asked for more than it has.
+- A graphics card for which the whole of the new light is too much, like the one inside many processors, no longer starts every game with ten seconds of one picture at a time: the game remembers it and begins with the lighter light.
+- If the game does close by itself, the report in *Help* now says where it happened.
+- A graphics card that has stopped once starts gently: when the world comes back after a film, the map or another window, it draws 30 frames a second, then 60, and all of them after two seconds. The other cards notice nothing.
+- The report in *Help* also says whether the PC was plugged in or on battery, in which power mode, and what Windows noted about power.
+- The launcher shows the patch notes as soon as it opens: what the newest version brought, in short and in your language, and in two parts: what is the same in both ways to play, and what only Nuova Ancaria has. *All versions* opens the whole list.
+- The launcher: closing it while it installs again right after *Remove* no longer takes it away; a settings file marked as read-only no longer stops the installation; it sees that the game is open also when its folder is reached through a link; the parts you downloaded by hand are used the second time too; and a *Remove* that was stopped half way can always be finished.
+
+Only in Nuova Ancaria:
+
+- The new beasts have their names: point at one, or open its page at the stable, and it says "Savage Mount: Corvombra" where it used to say "Horse Class: Light Riding Horse". The texts that Nuova Ancaria adds were never read; now they are, in the language you chose. The same goes for the texts of a mod.
+
+Thanks to the players who wrote.
+
 ## 0.9.2, beta
 
 The same in both ways to play, Vanilla and Nuova Ancaria:

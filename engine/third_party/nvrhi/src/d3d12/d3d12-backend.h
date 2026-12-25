@@ -266,6 +266,8 @@ namespace nvrhi::d3d12
 
         // The cache does not own the RS objects, so store weak references
         std::unordered_map<size_t, RootSignature*> rootsigCache;
+        // sacred-bild: pipelines are made on more than one thread, and a signature leaves the cache on whichever lets go of it last
+        std::recursive_mutex rootsigMutex;      // recursive: a signature that could not be made is let go of while the cache is held
 
         explicit DeviceResources(const Context& context, const DeviceDesc& desc);
 
@@ -274,6 +276,7 @@ namespace nvrhi::d3d12
     private:
         const Context& m_Context;
         std::unordered_map<DXGI_FORMAT, uint8_t> m_DxgiFormatPlaneCounts;
+        std::mutex m_FormatMutex;       // sacred-bild: textures are made on more than one thread
     };
 
 

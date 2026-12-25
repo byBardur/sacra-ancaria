@@ -92,6 +92,9 @@ set(DDRAWRHI_SOURCES
   src/bild/display/monitor.cpp
   src/bild/ddrawrhi/bindless.cpp
   src/bild/ddrawrhi/texture_stream.cpp
+  src/bild/room.cpp
+  src/bild/game/files.cpp
+  src/bild/game/beasts.cpp
   src/bild/ddrawrhi/ancaria_pack.cpp
   src/bild/ddrawrhi/cmd.cpp
   src/bild/ddrawrhi/context.cpp
@@ -150,6 +153,7 @@ set(DDRAW_SOURCES
   src/bild/settings/config.cpp
   src/bild/crash_dump.cpp
   src/bild/diag/card_lost.cpp
+  src/bild/diag/power.cpp
   src/bild/diag/profiler.cpp
   src/bild/settings/settings_window.cpp
   src/bild/system_ddraw.cpp

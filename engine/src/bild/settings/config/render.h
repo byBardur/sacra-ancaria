@@ -41,6 +41,8 @@ namespace Config
         // [Render] LuceAuto: the light by what the graphics card can take (render/light_pace.h). 0 always all of it; 1 the lighter passes, or
         // none on a card without memory of its own, where the game cannot hold its pace; 2 the lighter passes at most.
         int luceAuto = 1;
+        // [Render] LuceLighter: the light begins with its lighter passes. The game itself writes it, when LuceAuto chose them or went back.
+        bool luceLighter = false;
         // [Render] LuceKey: this key (a virtual key's number) turns it off and on in the game, to compare. 0: none.
         int luceKey = 122;      // F11
         // [Render] Snow, with the light: snowfalls outside the far north too, where the game has them (render/snowfall.h). 0 never,

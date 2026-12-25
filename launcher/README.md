@@ -14,7 +14,8 @@ tells when there is something new, and puts it all back when asked.
 - `src/Stables.cs`: where the beasts are on sale. In new games it adds a record for each of them to the player's own scripts; in a copy of
   a game already begun it adds the creatures to the saved game, after checking every part of it, and touches nothing else.
 - `src/Home.cs`: where the program lives, its icon, its line in the list of the apps. `src/Online.cs`: the news and the newer version.
-- `src/Texts.cs`: English, Italian, German, French, Spanish.
+- `src/Languages.cs`: the language of the game: which ones are there, switching, and taking one out of the language pack. None of the game's files is given away.
+- `src/Texts.cs`: English, Italian, German, French, Spanish. `src/TextsMore.cs`: Polish, Czech, Japanese, Portuguese.
 
 The list of the files, with their SHA-256, is inside the program: every piece is checked before it is written. A newer launcher is
 taken only if the note about it carries our signature and the file is exactly the one the note describes. Nothing about the player is

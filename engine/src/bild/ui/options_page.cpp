@@ -22,7 +22,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <format>
+#include <initializer_list>
 #include <iterator>
 #include <memory>
 #include <string>
@@ -141,8 +143,175 @@ namespace
             "El héroe se agacha para recoger."},
         {"by", "di", "von", "par", "de"},
     };
-    int g_language = 0;
-    const char* text(Text t) { return kTexts[t][g_language]; }
+    // Polish, Hungarian, Russian, Czech, Portuguese, in the same order.
+    constexpr const char* kTextsMore[textCount][5] = {
+        {"Nowe światło", "Új fények", "Новый свет", "Nové světlo", "Nova luz"},
+        {"Słońce, księżyc, lampy i czary oświetlają świat i rzucają prawdziwe cienie. W grze F11 wyłącza je i włącza z powrotem.",
+            "A nap, a hold, a lámpák és a varázslatok megvilágítják a világot, és valódi árnyékot vetnek. Játék közben az F11 ki- és bekapcsolja.",
+            "Солнце, луна, лампы и заклинания освещают мир и отбрасывают настоящие тени. В игре F11 выключает новый свет и включает снова.",
+            "Slunce, měsíc, lampy a kouzla osvětlují svět a vrhají skutečné stíny. Ve hře ho F11 vypne a zase zapne.",
+            "Sol, lua, lâmpadas e magias iluminam o mundo e projetam sombras reais. Durante o jogo, F11 desliga e liga de novo."},
+        {"Śnieg", "Hó", "Снег", "Sníh", "Neve"},
+        {"Czasami: mniej więcej co czwartą noc, także tam, gdzie zaczyna się przygoda. Nigdy na pustyniach, w dżungli, na wulkanach ani we wnętrzach.",
+            "Néha: nagyjából minden negyedik éjjel, ott is, ahol a kaland kezdődik. Soha sivatagban, dzsungelben, vulkánon vagy zárt térben.",
+            "Иногда: примерно раз в четыре ночи, даже в начале приключения. Никогда в пустынях, джунглях, на вулканах и в помещениях.",
+            "Občas: asi každou čtvrtou noc, i tam, kde dobrodružství začíná. Nikdy v pouštích, v džungli, na sopkách ani uvnitř.",
+            "Às vezes: cerca de uma noite em cada quatro, mesmo onde a aventura começa. Nunca em desertos, selvas, vulcões ou interiores."},
+        {"Jak w grze", "Mint a játékban", "Как в игре", "Jako ve hře", "Como no jogo"},
+        {"Czasami", "Néha", "Иногда", "Občas", "Às vezes"},
+        {"Zawsze", "Mindig", "Всегда", "Vždy", "Sempre"},
+        {"Żywy świat", "Élő világ", "Живой мир", "Živý svět", "Mundo vivo"},
+        {"Wiatr, spadające liście, dymiące kominy, ślady na śniegu, kurz, motyle, burze i żadnych dwóch takich samych bestii.",
+            "Szél, hulló levelek, füstölő kémények, lábnyomok a hóban, por, lepkék, zivatarok, és nincs két egyforma fenevad.",
+            "Ветер, падающие листья, дымящие трубы, следы на снегу, пыль, бабочки, грозы, и нет двух одинаковых зверей.",
+            "Vítr, padající listí, kouřící komíny, stopy ve sněhu, prach, motýli, bouřky a žádné dvě stejné bestie.",
+            "Vento, folhas que caem, chaminés fumegantes, pegadas na neve, poeira, borboletas, tempestades, e não há duas feras iguais."},
+        {"Ostrość", "Élesség", "Чёткость", "Ostrost", "Nitidez"},
+        {"Jak wyraźnie wygląda świat: w lewo łagodniej, w prawo ostrzej.",
+            "Milyen éles a világ képe: balra lágyabb, jobbra élesebb.",
+            "Насколько чётким выглядит мир: влево мягче, вправо резче.",
+            "Jak ostře svět vypadá: doleva jemněji, doprava ostřeji.",
+            "Quão nítido é o mundo: mais suave para a esquerda, mais nítido para a direita."},
+        {"Gładkie krawędzie", "Sima élek", "Сглаживание", "Hladké okraje", "Bordas suaves"},
+        {"Usuwa schodki z konturów postaci i przedmiotów.",
+            "Eltünteti a lépcsőket az alakok és a tárgyak körvonaláról.",
+            "Убирает «лесенку» с контуров персонажей и предметов.",
+            "Odstraní schodky z obrysů postav a předmětů.",
+            "Tira os degraus dos contornos de personagens e objetos."},
+        {"Wył.", "Ki", "Выкл.", "Vyp.", "Não"},
+        {"Interfejs", "Kezelőfelület", "Интерфейс", "Rozhraní", "Interface"},
+        {"Pasek, ekwipunek i okna w grze: im są mniejsze, tym więcej widać świata.",
+            "A sáv, a táska és az ablakok játék közben: minél kisebbek, annál több látszik a világból.",
+            "Панель, инвентарь и окна в игре: чем они меньше, тем больше видно мира.",
+            "Lišta, inventář a okna ve hře: čím jsou menší, tím víc je vidět ze světa.",
+            "A barra, o inventário e as janelas durante o jogo: quanto menores, mais se vê do mundo."},
+        {"Duży", "Nagy", "Крупный", "Velké", "Grande"},
+        {"Średni", "Közepes", "Средний", "Střední", "Média"},
+        {"Mały", "Kicsi", "Мелкий", "Malé", "Pequena"},
+        {"Ekran", "Képernyő", "Экран", "Obrazovka", "Tela"},
+        {"Monitor", "Monitor", "Монитор", "Monitor", "Monitor"},
+        {"Automatycznie: najszybszy z włączonych.",
+            "Automatikus: a bekapcsoltak közül a leggyorsabb.",
+            "Автоматически: самый быстрый из включённых.",
+            "Automaticky: nejrychlejší ze zapnutých.",
+            "Automático: o mais rápido dos que estão ligados."},
+        {"Automatycznie", "Automatikus", "Автоматически", "Automaticky", "Automático"},
+        {"Główny", "Az elsődleges", "Основной", "Hlavní", "O principal"},
+        {"Tryb ekranu", "Megjelenítés", "Режим экрана", "Režim zobrazení", "Modo de exibição"},
+        {"Pełny ekran", "Teljes képernyő", "Полный экран", "Celá obrazovka", "Tela cheia"},
+        {"Pełny ekran bez ramki", "Teljes, keret nélkül", "Полный без рамки", "Celá bez okrajů", "Tela cheia sem bordas"},
+        {"Okno", "Ablak", "Окно", "Okno", "Janela"},
+        {"Okno skalowalne", "Méretezhető ablak", "Растягиваемое окно", "Okno volné velikosti", "Janela redimensionável"},
+        {"Monitor przechodzi na rozdzielczość gry. Po Alt+Tab gra ustępuje miejsca, a pulpit jest taki jak przedtem.",
+            "A monitor átvált a játék felbontására. Alt+Tab esetén a játék félreáll, és az asztal olyan, mint előtte.",
+            "Монитор переходит на разрешение игры. По Alt+Tab игра уступает место, а рабочий стол остаётся прежним.",
+            "Monitor přejde na rozlišení hry. Po Alt+Tab hra ustoupí a plocha je jako předtím.",
+            "O monitor passa para a resolução do jogo. Com Alt+Tab o jogo sai da frente e a área de trabalho volta a ser como antes."},
+        {"Wypełnia ekran i nie zmienia ustawień monitora: po Alt+Tab inne okna otwierają się od razu nad grą.",
+            "Kitölti a képernyőt, és nem állítja át a monitort: Alt+Tab esetén a többi ablak azonnal a játék fölött nyílik meg.",
+            "Заполняет экран и не меняет настройки монитора: по Alt+Tab другие окна сразу открываются поверх игры.",
+            "Vyplní obrazovku a monitor nechá, jak je: po Alt+Tab se ostatní okna otevřou hned nad hrou.",
+            "Preenche a tela e deixa o monitor como está: com Alt+Tab as outras janelas abrem na hora por cima do jogo."},
+        {"Tak duże jak rozdzielczość. Alt+Enter: pełny ekran i z powrotem.",
+            "Akkora, mint a felbontás. Alt+Enter: teljes képernyő és vissza.",
+            "Размером с выбранное разрешение. Alt+Enter: полный экран и обратно.",
+            "Velké jako rozlišení. Alt+Enter: celá obrazovka a zpět.",
+            "Do tamanho da resolução. Alt+Enter: tela cheia e de volta."},
+        {"Pociągnij za krawędzie, a obraz się dopasuje. Alt+Enter: pełny ekran i z powrotem.",
+            "Húzd a széleit, és a kép követi. Alt+Enter: teljes képernyő és vissza.",
+            "Потяните за края, и изображение подстроится. Alt+Enter: полный экран и обратно.",
+            "Táhněte za okraje a obraz se přizpůsobí. Alt+Enter: celá obrazovka a zpět.",
+            "Puxe as bordas e a imagem acompanha. Alt+Enter: tela cheia e de volta."},
+        {"Rozdzielczość", "Felbontás", "Разрешение", "Rozlišení", "Resolução"},
+        {"Automatycznie jest najostrzej: rozdzielczość samego monitora. Im wyższa, tym więcej widać świata.",
+            "Az automatikus a legélesebb: a monitor sajátja. Minél nagyobb, annál több látszik a világból.",
+            "Автоматическое самое чёткое: родное для монитора. Чем оно выше, тем больше видно мира.",
+            "Automatické je nejostřejší: vlastní rozlišení monitoru. Čím je vyšší, tím víc je vidět ze světa.",
+            "A automática é a mais nítida: a do próprio monitor. Quanto mais alta, mais se vê do mundo."},
+        {"Klatki na sekundę", "Képkocka / mp", "Кадры в секунду", "Snímky za sekundu", "Quadros / segundo"},
+        {"Im więcej, tym płynniej; szybkość gry nigdy się nie zmienia. Oryginał ma 60.",
+            "Minél több, annál simább; a játék sebessége sosem változik. Az eredetiben 60 van.",
+            "Чем больше, тем плавнее; скорость самой игры не меняется никогда. В оригинале 60.",
+            "Čím víc, tím plynulejší; rychlost hry se nikdy nemění. Originál má 60.",
+            "Quanto mais, mais fluido; a velocidade do jogo nunca muda. O original tem 60."},
+        {"Jak monitor", "Mint a monitor", "Как у монитора", "Jako monitor", "Como o monitor"},
+        {"Bez limitu", "Korlátlan", "Без ограничений", "Bez omezení", "Sem limite"},
+        {"Synchronizacja pionowa", "Függőleges szinkron", "Верт. синхронизация", "Vertikální synchronizace", "Sincronização vertical"},
+        {"Obraz nie rozrywa się, gdy widok się przesuwa.",
+            "Nem törik szét a kép, amikor a nézet mozog.",
+            "Изображение не рвётся, когда камера движется.",
+            "Obraz se netrhá, když se pohled posouvá.",
+            "Nada de imagens cortadas quando a vista se move."},
+        {"Odnowione filmy", "Felújított filmek", "Обновлённые ролики", "Předělané filmy", "Filmes refeitos"},
+        {"Logotypy, intro i filmy między aktami w 4K, 60 klatek na sekundę. Wyłączone: oryginały.",
+            "A logók, a bevezető és a felvonások közti filmek 4K-ban, 60 képkockával. Kikapcsolva: az eredetiek.",
+            "Логотипы, вступление и ролики между актами в 4K, 60 кадров в секунду. Выключено: оригиналы.",
+            "Loga, intro a filmy mezi akty ve 4K, 60 snímků za sekundu. Vypnuto: originály.",
+            "Os logotipos, a introdução e os filmes entre os atos em 4K, 60 quadros por segundo. Desligado: os originais."},
+        {"Od następnego uruchomienia gry.",
+            "A játék következő indításától.",
+            "Со следующего запуска игры.",
+            "Od příštího spuštění hry.",
+            "A partir do próximo início do jogo."},
+        {"Bohater schyla się, by podnieść przedmiot.",
+            "A hős lehajol, amikor felvesz valamit.",
+            "Герой наклоняется, когда что-то поднимает.",
+            "Hrdina se sehne, když něco zvedá.",
+            "O herói se abaixa para pegar as coisas."},
+        {"autor:", "készítette:", "автор:", "autor:", "por"},
+    };
+    // Japanese, in the same order.
+    constexpr const char* kTextsJapanese[textCount] = {
+        "新しい光",
+        "太陽、月、ランプ、魔法が世界を照らし、本物の影を落とします。プレイ中はF11で消したり、またつけたりできます。",
+        "雪",
+        "ときどき：およそ四晩に一度、冒険の始まりの地でも降ります。砂漠、ジャングル、火山、屋内では降りません。",
+        "ゲームのまま",
+        "ときどき",
+        "いつも",
+        "生きた世界",
+        "風、舞い落ちる葉、煙突の煙、雪の足跡、土ぼこり、蝶、雷雨。まったく同じ姿の獣は二頭といません。",
+        "シャープネス",
+        "世界がどれだけくっきり見えるか：左へ行くほど柔らかく、右へ行くほど鮮明になります。",
+        "アンチエイリアス",
+        "人物や物の輪郭のギザギザをなくします。",
+        "オフ",
+        "UIサイズ",
+        "プレイ中のバー、持ち物、ウィンドウの大きさです。小さいほど世界が広く見えます。",
+        "大",
+        "中",
+        "小",
+        "画面",
+        "モニター",
+        "自動：電源の入っているモニターのうち、いちばん速いもの。",
+        "自動",
+        "メインモニター",
+        "表示モード",
+        "フルスクリーン",
+        "ボーダーレス",
+        "ウィンドウ",
+        "可変ウィンドウ",
+        "モニターがゲームの解像度に切り替わります。Alt+Tabでゲームは退き、デスクトップは元どおりになります。",
+        "画面いっぱいに表示し、モニターの設定は変えません。Alt+Tabを押すと、ほかのウィンドウがすぐにゲームの上に開きます。",
+        "解像度と同じ大きさです。Alt+Enterでフルスクリーンと切り替わります。",
+        "端を引っぱると、映像もそれに合わせて変わります。Alt+Enterでフルスクリーンと切り替わります。",
+        "解像度",
+        "「自動」がいちばん鮮明で、モニター本来の解像度になります。高いほど世界が広く見えます。",
+        "フレームレート",
+        "1秒間に表示する枚数です。多いほど滑らかになり、ゲームの速さは変わりません。オリジナルは60です。",
+        "モニターに合わせる",
+        "無制限",
+        "垂直同期",
+        "視点が動くときに映像が途切れるのを防ぎます。",
+        "新しいムービー",
+        "ロゴ、イントロ、幕間のムービーを4K、毎秒60フレームで再生します。オフにするとオリジナルになります。",
+        "次にゲームを起動したときから有効になります。",
+        "拾うときに主人公がかがみます。",
+        "制作：",
+    };
+    int g_language = 0;     // Language::ofOurs
+    constexpr int kJapanese = 10;
+    const char* text(Text t) { return g_language < 5 ? kTexts[t][g_language] : g_language < kJapanese ? kTextsMore[t][g_language - 5] : kTextsJapanese[t]; }
 
     std::string utf8(const std::wstring& w)
     {
@@ -377,6 +546,38 @@ namespace
         g_list->AddText(g_font, px, to, color(0.955f + 0.045f * warm, 0.945f - 0.065f * warm, 0.915f - 0.315f * warm, alpha), s.c_str());
     }
 
+    // What a line can end after: the words, and in Japanese every letter, but nothing that belongs to the one before it starts a line.
+    std::vector<std::pair<bool, std::string>> words(const std::string& s)       // first: with a space before it
+    {
+        static constexpr std::string_view kStays = "、。，．・：；？！」』）ーっゃゅょぁぃぅぇぉッャュョァィゥェォ々", kOpens = "「『（";
+        std::vector<std::pair<bool, std::string>> out;
+        bool space = false, ended = false, opened = false;
+        for (size_t i = 0; i < s.size();)
+        {
+            const uint8_t c = static_cast<uint8_t>(s[i]);
+            const std::string_view letter = std::string_view(s).substr(i, c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4);
+            i += letter.size();
+            if (c == ' ')
+            {
+                space = true;
+                continue;
+            }
+            const bool wide = letter.size() == 3 && c >= 0xE3;      // U+3000 and after
+            if (out.empty() || space || (!opened && (ended || wide) && !(wide && kStays.find(letter) != std::string_view::npos)))
+            {
+                out.emplace_back(space && !out.empty(), letter);
+            }
+            else
+            {
+                out.back().second += letter;
+            }
+            opened = wide && kOpens.find(letter) != std::string_view::npos;
+            ended = wide && !opened;
+            space = false;
+        }
+        return out;
+    }
+
     bool over(float x, float y, float w, float h) { return g_mouse.x >= x && g_mouse.x < x + w && g_mouse.y >= y && g_mouse.y < y + h; }
 
     float warmth(int id, bool hot)
@@ -569,16 +770,23 @@ namespace
         }
         char windows[MAX_PATH] = {};
         GetWindowsDirectoryA(windows, MAX_PATH);
-        for (const char* name : {"\\Fonts\\georgia.ttf", "\\Fonts\\segoeui.ttf", "\\Fonts\\tahoma.ttf"})
-        {
-            const std::string path = std::string(windows) + name;
-            if (GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES)
+        const auto also = [&](std::initializer_list<const char*> names) {
+            for (const char* name : names)
             {
-                ImFontConfig config;
-                config.MergeMode = true;
-                io.Fonts->AddFontFromFileTTF(path.c_str(), 22.0f, &config);
-                break;
+                const std::string path = std::string(windows) + name;
+                if (GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES)
+                {
+                    ImFontConfig config;
+                    config.MergeMode = true;
+                    io.Fonts->AddFontFromFileTTF(path.c_str(), 22.0f, &config);
+                    break;
+                }
             }
+        };
+        also({"\\Fonts\\pala.ttf", "\\Fonts\\georgia.ttf", "\\Fonts\\segoeui.ttf"});
+        if (g_language == kJapanese)    // 14 MB of the game's memory from the page's first opening on
+        {
+            also({"\\Fonts\\YuGothM.ttc", "\\Fonts\\meiryo.ttc", "\\Fonts\\msgothic.ttc"});
         }
     }
 
@@ -604,7 +812,7 @@ bool OptionsPage::available()
 
 void OptionsPage::open(const std::string& language)
 {
-    g_language = Language::ofFive(language);
+    g_language = Language::ofOurs(language);
     readOurs();
     g_warm.fill(0.0f);
     g_drag = -1;
@@ -743,22 +951,19 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     const float below = leftEnd + 25.0f, room = kBox - 2 * kIn + 10;
     if (g_tipNow.empty())
     {
-        write(std::string("Sacra Ancaria, ") + text(By) + " Bardur", kLeft + kIn, below, kTip, 0.55f, 0.0f, room, 0.85f * g_tipShown);
+        write(std::string("Sacra Ancaria, ") + text(By) + (g_language == kJapanese ? "Bardur" : " Bardur"), kLeft + kIn, below, kTip, 0.55f, 0.0f, room, 0.85f * g_tipShown);
     }
     else
     {
         // Word by word into the box's width.
         std::vector<std::string> lines(1);
-        for (size_t i = 0; i < g_tipNow.size();)
+        for (const auto& [space, word] : words(g_tipNow))
         {
-            const size_t end = std::min(g_tipNow.find(' ', i), g_tipNow.size());
-            const std::string word = g_tipNow.substr(i, end - i);
-            if (!lines.back().empty() && textWide(lines.back() + " " + word, kTip) > room)
+            if (!lines.back().empty() && textWide(lines.back() + (space ? " " : "") + word, kTip) > room)
             {
                 lines.emplace_back();
             }
-            lines.back() += (lines.back().empty() ? "" : " ") + word;
-            i = end + 1;
+            lines.back() += (space && !lines.back().empty() ? " " : "") + word;
         }
         float at = below;
         for (const std::string& line : lines)

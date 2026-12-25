@@ -11,29 +11,21 @@
 namespace
 {
     constexpr uint32_t kMagic = 0x43504253;     // "SBPC"
-    constexpr uint32_t kVersion = 1;
+    // Another number where pipelines get their names in another way. A name says all that is in the pipeline, so that those of the version
+    // before serve in the next one too: only what changed is compiled.
+    constexpr uint32_t kVersion = 2;
+    // Those that no version uses any more stay in there. Past this much the file is begun anew.
+    constexpr LONGLONG kLargest = 12ll << 20;
 
     struct Header
     {
         uint32_t magic, version;
-        uint32_t buildTime, buildSize;          // this ddraw.dll's link time stamp and image size
+        uint32_t unused[2];
         uint32_t api, vendor, device, pad;
         uint64_t driver, extra;
         uint64_t size, hash;                    // the data after the header
     };
     static_assert(sizeof(Header) == 64);
-
-    // This module's PE header: its link time stamp and size change with every build.
-    void build(uint32_t& time, uint32_t& size)
-    {
-        HMODULE module = nullptr;
-        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            reinterpret_cast<LPCWSTR>(&build), &module);
-        const auto* base = reinterpret_cast<const uint8_t*>(module);
-        const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
-        time = nt->FileHeader.TimeDateStamp;
-        size = nt->OptionalHeader.SizeOfImage;
-    }
 
     std::wstring path(uint32_t api)
     {
@@ -50,7 +42,6 @@ namespace
         Header h = {};
         h.magic = kMagic;
         h.version = kVersion;
-        build(h.buildTime, h.buildSize);
         h.api = id.api;
         h.vendor = id.vendor;
         h.device = id.device;
@@ -92,10 +83,10 @@ std::vector<uint8_t> Rhi::PipelineCache::load(const Identity& id)
     DWORD read = 0;
     LARGE_INTEGER size = {};
     const char* why = nullptr;
-    if (!GetFileSizeEx(f, &size) || size.QuadPart < static_cast<LONGLONG>(sizeof(Header)) || size.QuadPart > (256ll << 20) ||
+    if (!GetFileSizeEx(f, &size) || size.QuadPart < static_cast<LONGLONG>(sizeof(Header)) || size.QuadPart > kLargest ||
         !ReadFile(f, &h, sizeof(h), &read, nullptr) || read != sizeof(h))
     {
-        why = "unreadable";
+        why = size.QuadPart > kLargest ? "too large" : "unreadable";
     }
     else
     {
@@ -103,10 +94,6 @@ std::vector<uint8_t> Rhi::PipelineCache::load(const Identity& id)
         if (h.magic != kMagic || h.version != kVersion)
         {
             why = "not a cache of this version";
-        }
-        else if (h.buildTime != want.buildTime || h.buildSize != want.buildSize)
-        {
-            why = "made by another SacredBild build";
         }
         else if (h.api != want.api || h.vendor != want.vendor || h.device != want.device || h.driver != want.driver ||
             h.extra != want.extra)

@@ -50,6 +50,9 @@ namespace WorldLight
     void turn(bool on);
     // It is off because it was too much for the graphics card ([Render] LuceAuto).
     bool tooMuch();
+    // The frames a second there may be for now, asked once a frame by the one who waits for the next (FrameHooks); 0: no such limit. More
+    // than 0 only after a lit frame of a gentle start (light_pace.h's LightStart).
+    int gently();
 
     // FrameHooks, around cWorldView0::render. How many target pixels one pixel of the game's art takes, for World::begin;
     // 0: this frame is not for the light (off, or a part of the world isn't SacredBild's to draw).
@@ -104,6 +107,9 @@ namespace WorldLight
     constexpr float kBend = 6.0f;
     // `lit`: how much of its light the room behind its open door has (Panes).
     void drawn(const DDrawRhi::AncariaPack::Drawing& what, float left, float top, float right, float bottom, float row, bool flat, float lit);
+    // An open door of a house (Panes::door), in the frame's pixels: the foot of its wall on both sides, how high it is, its sill and its wall; and
+    // how much light its room has. At night that falls out of it. One that is cut across two drawings comes twice.
+    void doorway(float x0, float y0, float x1, float y1, float height, float sill, float wall, float lit);
     // A light the game has at a static object, in the frame's pixels: an invisible one (`size` 0: the lantern it belongs
     // to is a drawing near it), or a small lamp of that size with its middle there.
     void lamp(uint32_t id, float x, float y, float radius, float row, float size);

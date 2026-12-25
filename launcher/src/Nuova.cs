@@ -78,22 +78,26 @@ namespace SacraAncaria
             m.Write(a, p, a.Length - p); return m.ToArray();
         }
 
-        // global.res, one for each language: number of the text (a print of its name), place, flags, length; then the texts.
+        // global.res, one for each language: how many texts, and for each its number (a print of its name, in order), place, flags, length; then the texts.
         public static uint Print(string name)
         {
             int h = 0;
             foreach (byte c in Latin.GetBytes(name.ToUpperInvariant())) { int v = unchecked(h * 113 + c); long m = Math.Abs((long)v) % 999999991; h = (int)(v >= 0 ? m : -m); }
             return (uint)h & 0x7FFFFFFF;
         }
-        public static byte[] Texts(byte[] a, Recipe r, string language)
+        // What the beasts are as a kind, in the languages the recipe has no word for; in any other they are what they are in English.
+        static readonly Dictionary<string, string> kind = new Dictionary<string, string> { {"pl", "Bestia wierzchowa"}, {"cz", "Jízdní bestie"}, {"jp", "騎乗魔獣"}, {"pt", "Fera de montaria"} };
+        static string Kind(Recipe r, string language) { string l = language.ToLowerInvariant(), t; return r.mount.TryGetValue(l, out t) || kind.TryGetValue(l, out t) ? t : r.mount["us"]; }
+        public static string Words(Recipe r, string language) { return Kind(r, language) + "|" + string.Join("|", r.beasts.Select(x => x.type + x.name)); }      // all that Texts adds
+        // Without a recipe the same texts, put in order: the Portuguese of the language pack has one number twice and lacks another, which comes from `own`.
+        public static byte[] Texts(byte[] a, Recipe r, string language, byte[] own = null)
         {
-            Need(a.Length > 20 && a[0] == 'S' && a[1] == 'Z', "global.res"); int n = (int)(U32(a, 8) / 16);
-            Need(n > 0 && 4 + 16L * n <= a.Length, "global.res: list");
+            uint n = U32(a, 0); Need(n > 0 && 4 + 16L * n <= a.Length, "global.res: list");
             var flags = new Dictionary<uint, uint>(); var text = new Dictionary<uint, byte[]>(); var order = new List<KeyValuePair<uint, uint>>();
             for (int k = 0; k < n; k++)
             {
                 uint id = U32(a, 4 + 16 * k), o = U32(a, 8 + 16 * k), f = U32(a, 12 + 16 * k), l = U32(a, 16 + 16 * k);
-                Need(4L + o + l <= a.Length && !text.ContainsKey(id), "global.res: text " + id);
+                Need(4L + o + l <= a.Length, "global.res: text " + id); if (text.ContainsKey(id)) continue;
                 flags[id] = f; var t = new byte[l]; Buffer.BlockCopy(a, 4 + (int)o, t, 0, (int)l); text[id] = t; order.Add(new KeyValuePair<uint, uint>(o, id));
             }
             var row = order.OrderBy(x => x.Key).ThenBy(x => x.Value).Select(x => x.Value).ToList();
@@ -102,11 +106,14 @@ namespace SacraAncaria
                 uint id = Print(name.ToString()); if (!text.ContainsKey(id)) { row.Add(id); flags[id] = 0; }
                 text[id] = Encoding.Unicode.GetBytes(t);
             };
-            foreach (var x in r.beasts) put(x.type, x.name);
-            string mount; if (!r.mount.TryGetValue(language.ToLowerInvariant(), out mount)) mount = r.mount["us"];
-            put(r.mountText, mount);
+            if (r != null) { foreach (var x in r.beasts) put(x.type, x.name); put(r.mountText, Kind(r, language)); }
+            for (uint k = 0, m0 = own == null ? 0 : U32(own, 0); k < m0; k++)
+            {
+                uint id = U32(own, 4 + 16 * k), o = U32(own, 8 + 16 * k), l = U32(own, 16 + 16 * k); if (text.ContainsKey(id) || 4L + o + l > own.Length) continue;
+                var t = new byte[l]; Buffer.BlockCopy(own, 4 + (int)o, t, 0, (int)l); text[id] = t; flags[id] = U32(own, 12 + 16 * k); row.Add(id);
+            }
             var at = new Dictionary<uint, uint>(); uint p = 16 * (uint)text.Count; foreach (var id in row) { at[id] = p; p += (uint)text[id].Length; }
-            var m = new MemoryStream(); var w = new BinaryWriter(m); w.Write(a, 0, 4);
+            var m = new MemoryStream(); var w = new BinaryWriter(m); w.Write((uint)text.Count);
             foreach (var id in text.Keys.OrderBy(x => x)) { w.Write(id); w.Write(at[id]); w.Write(flags[id]); w.Write((uint)text[id].Length); }
             foreach (var id in row) w.Write(text[id]);
             return m.ToArray();

@@ -5,6 +5,7 @@
 #include "log.h"
 #include "patch.h"
 #include "diag/card_lost.h"
+#include "diag/power.h"
 #include "diag/profiler.h"
 #include "proxy.h"
 #include "settings/settings_window.h"
@@ -77,6 +78,8 @@ namespace
     bool startGame(const std::wstring& gameDir)
     {
         CardLost::startAfter(gameDir);
+        Power::note("at the start");
+        Power::watch();
         if (!Proxy::init(gameDir))
         {
             return false;

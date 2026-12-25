@@ -7,10 +7,10 @@ using System.IO;
 
 namespace SacraAncaria
 {
-    public static class Texts
+    public static partial class Texts
     {
-        public static readonly string[] Codes = { "en", "it", "de", "fr", "es" };
-        public static readonly string[] Names = { "English", "Italiano", "Deutsch", "Français", "Español" };
+        public static readonly string[] Codes = { "en", "it", "de", "fr", "es", "pl", "cs", "ja", "pt" };
+        public static readonly string[] Names = { "English", "Italiano", "Deutsch", "Français", "Español", "Polski", "Čeština", "日本語", "Português" };
         public static int Lang;
         public static string Code { get { return Codes[Lang]; } }
         public static void Choose(string code) { int i = Array.IndexOf(Codes, (code ?? "").ToLowerInvariant()); Lang = i < 0 ? 0 : i; }
@@ -19,8 +19,8 @@ namespace SacraAncaria
 
         public static string T(string key, params object[] a)
         {
-            string[] t; if (!All.TryGetValue(key, out t)) return key;
-            return a.Length == 0 ? t[Lang] : string.Format(Culture, t[Lang], a);
+            string[] t, u; if (!All.TryGetValue(key, out t)) return key;
+            string s = Lang < t.Length ? t[Lang] : More.TryGetValue(key, out u) ? u[Lang - t.Length] : t[0]; return a.Length == 0 ? s : string.Format(Culture, s, a);
         }
 
         public static string Of(Exception e)
@@ -135,7 +135,11 @@ namespace SacraAncaria
             {"a_no", new[]{"Not available with this version of the game.","Non c'è per questa versione del gioco.","Für diese Version des Spiels nicht verfügbar.","Pas disponible avec cette version du jeu.","No disponible con esta versión del juego."}},
 
             // news and versions
-            {"news", new[]{"News","Novità","Neuigkeiten","Nouveautés","Novedades"}},
+            {"pn", new[]{"Patch notes","Patch notes","Patchnotes","Notes de patch","Notas del parche"}},
+            {"pn_all", new[]{"All versions","Tutte le versioni","Alle Versionen","Toutes les versions","Todas las versiones"}},
+            {"pn_both", new[]{"Vanilla and Nuova Ancaria","Vanilla e Nuova Ancaria","Vanilla und Nuova Ancaria","Vanilla et Nuova Ancaria","Vanilla y Nuova Ancaria"}},
+            {"pn_new", new[]{"Only in Nuova Ancaria","Solo in Nuova Ancaria","Nur in Nuova Ancaria","Seulement dans Nuova Ancaria","Solo en Nuova Ancaria"}},
+            {"day", new[]{"{0:d MMMM}","{0:d MMMM}","{0:d. MMMM}","{0:d MMMM}","{0:d 'de' MMMM}"}},
             {"version", new[]{"Version {0}","Versione {0}","Version {0}","Version {0}","Versión {0}"}},
             {"latest", new[]{"Version {0}: it is the latest","Versione {0}: è l'ultima","Version {0}: die neueste","Version {0} : la plus récente","Versión {0}: es la última"}},
 
@@ -223,6 +227,42 @@ namespace SacraAncaria
             {"t_hours", new[]{"{0} hours","circa {0} ore","etwa {0} Stunden","environ {0} heures","unas {0} horas"}},
             {"t_hourmin", new[]{"an hour and {1} minutes","circa un'ora e {1} minuti","etwa eine Stunde und {1} Minuten","environ une heure et {1} minutes","una hora y {1} minutos"}},
             {"t_hoursmin", new[]{"{0} hours and {1} minutes","circa {0} ore e {1} minuti","etwa {0} Stunden und {1} Minuten","environ {0} heures et {1} minutes","unas {0} horas y {1} minutos"}},
+            // the language of the game
+            {"la", new[]{"Language","Lingua","Sprache","Langue","Idioma"}},
+            {"la_btn", new[]{"Language: {0}","Lingua: {0}","Sprache: {0}","Langue : {0}","Idioma: {0}"}},
+            {"la_game", new[]{"Language of the game: {0}","Lingua del gioco: {0}","Sprache des Spiels: {0}","Langue du jeu : {0}","Idioma del juego: {0}"}},
+            {"la_text", new[]{"Choose yours: the game and this window change together.","Scegli la tua: il gioco e questa finestra cambiano insieme.","Wählen Sie Ihre: Das Spiel und dieses Fenster wechseln zusammen.","Choisissez la vôtre : le jeu et cette fenêtre changent ensemble.","Elige el tuyo: el juego y esta ventana cambian juntos."}},
+            {"la_now", new[]{"The one in use","Quella di adesso","Zurzeit eingestellt","Celle du moment","El de ahora"}},
+            {"la_ready", new[]{"Ready","Pronta","Bereit","Prête","Listo"}},
+            {"la_pack", new[]{"In the pack you downloaded","Nel pacchetto che hai scaricato","Schon heruntergeladen","Dans le pack téléchargé","En el paquete descargado"}},
+            {"la_need", new[]{"Needs the language pack","Serve il pacchetto delle lingue","Braucht das Sprachpaket","Il faut le pack de langues","Necesita el paquete de idiomas"}},
+            {"la_only", new[]{"texts only","solo testi","nur Texte","textes seuls","solo textos"}},
+            {"la_two", new[]{"Your game does not have this language yet. It is in the language pack for Sacred: two steps, only once.","Il tuo gioco non ha ancora questa lingua. Sta nel pacchetto delle lingue di Sacred: due passi, una volta sola.","Diese Sprache fehlt noch in Ihrem Spiel. Sie steckt im Sprachpaket für Sacred: zwei Schritte, nur einmal.","Votre jeu n'a pas encore cette langue. Elle est dans le pack de langues de Sacred : deux étapes, une seule fois.","Tu juego aún no tiene este idioma. Está en el paquete de idiomas de Sacred: dos pasos, una sola vez."}},
+            {"la_1", new[]{"1. Download the pack","1. Scarica il pacchetto","1. Paket herunterladen","1. Téléchargez le pack","1. Descarga el paquete"}},
+            {"la_1n", new[]{"On the page press «Download Now». It is free and large, 1.4 GB: it takes a while.","Nella pagina premi «Download Now». È gratuito e grande, 1,4 GB: ci vuole un po'.","Klicken Sie auf der Seite auf „Download Now“. Das Paket ist kostenlos und 1,4 GB groß: Das dauert etwas.","Sur la page, cliquez sur « Download Now ». Il est gratuit et lourd, 1,4 Go : cela prend un moment.","En la página pulsa «Download Now». Es gratis y grande, 1,4 GB: tarda un rato."}},
+            {"la_1b", new[]{"Open the page","Apri la pagina","Seite öffnen","Ouvrir la page","Abrir la página"}},
+            {"la_2", new[]{"2. When the file has arrived","2. Quando il file è arrivato","2. Wenn die Datei da ist","2. Quand le fichier est arrivé","2. Cuando haya llegado el archivo"}},
+            {"la_2n", new[]{"I find it by myself and take only this language out of it.","Lo trovo da solo e ne prendo solo questa lingua.","Ich finde sie selbst und nehme nur diese Sprache heraus.","Je le trouve tout seul et n'en prends que cette langue.","Lo encuentro yo solo y saco solo este idioma."}},
+            {"la_2b", new[]{"I have the file","Ho scaricato il file","Ich habe die Datei","J'ai le fichier","Ya tengo el archivo"}},
+            {"la_found", new[]{"Here it is: {0}.","Eccolo: {0}.","Da ist sie: {0}.","Le voici : {0}.","Aquí está: {0}."}},
+            {"la_coming", new[]{"It is still arriving: the browser has not finished yet.","Sta ancora arrivando: il browser non ha finito.","Sie kommt noch: Der Browser ist noch nicht fertig.","Il arrive encore : le navigateur n'a pas fini.","Todavía está llegando: el navegador no ha terminado."}},
+            {"la_where", new[]{"I cannot find it among your downloads. If it is somewhere else, show me where.","Fra i file scaricati non lo trovo. Se sta altrove, indicamelo.","Unter Ihren Downloads finde ich sie nicht. Liegt sie woanders, zeigen Sie sie mir.","Je ne le trouve pas parmi vos téléchargements. S'il est ailleurs, montrez-le-moi.","No lo encuentro entre tus descargas. Si está en otro sitio, enséñamelo."}},
+            {"la_3", new[]{"Is it somewhere else?","È da un'altra parte?","Liegt sie woanders?","Il est ailleurs ?","¿Está en otro sitio?"}},
+            {"la_3n", new[]{"Show me the zip file, or drag it in here.","Indicami il file zip, o trascinalo qui.","Zeigen Sie mir die Zip-Datei oder ziehen Sie sie hier hinein.","Montrez-moi le fichier zip, ou glissez-le ici.","Enséñame el archivo zip, o arrástralo aquí."}},
+            {"la_3b", new[]{"Choose the file","Scegli il file","Datei wählen","Choisir le fichier","Elegir el archivo"}},
+            {"la_work", new[]{"Adding {0}: {1}%","Aggiungo {0}: {1}%","{0} kommt dazu: {1}%","J'ajoute {0} : {1}%","Añadiendo {0}: {1}%"}},
+            {"la_done", new[]{"Done. Language of the game: {0}.","Fatto. Lingua del gioco: {0}.","Fertig. Sprache des Spiels: {0}.","C'est fait. Langue du jeu : {0}.","Listo. Idioma del juego: {0}."}},
+            {"la_texts", new[]{"Only the texts change: the voices stay those of your game.","Cambiano solo i testi: le voci restano quelle del tuo gioco.","Nur die Texte wechseln: Die Stimmen bleiben die Ihres Spiels.","Seuls les textes changent : les voix restent celles de votre jeu.","Solo cambian los textos: las voces siguen siendo las de tu juego."}},
+            {"la_other", new[]{"The voices in the pack are of another edition of the game: only the texts change.","Le voci del pacchetto sono di un'altra edizione del gioco: cambiano solo i testi.","Die Stimmen im Paket gehören zu einer anderen Ausgabe des Spiels: Nur die Texte wechseln.","Les voix du pack viennent d'une autre édition du jeu : seuls les textes changent.","Las voces del paquete son de otra edición del juego: solo cambian los textos."}},
+            {"la_running", new[]{"Close Sacred first: the language changes only while it is closed.","Prima chiudi Sacred: la lingua si cambia solo a gioco chiuso.","Schließen Sie zuerst Sacred: Die Sprache wechselt nur bei geschlossenem Spiel.","Fermez d'abord Sacred : la langue ne change que jeu fermé.","Cierra antes Sacred: el idioma solo se cambia con el juego cerrado."}},
+            {"la_before", new[]{"For now only this window changes. After the installation you change the game too.","Per ora cambia solo questa finestra. Dopo l'installazione cambi anche il gioco.","Vorerst wechselt nur dieses Fenster. Nach der Installation ändern Sie auch das Spiel.","Pour l'instant, seule cette fenêtre change. Après l'installation, vous changerez aussi le jeu.","Por ahora solo cambia esta ventana. Después de instalar, cambias también el juego."}},
+            {"la_old", new[]{"The language of the game changes from the new version of Sacra Ancaria on: update first.","La lingua del gioco si cambia dalla versione nuova di Sacra Ancaria: prima aggiorna.","Die Sprache des Spiels wechselt erst ab der neuen Version von Sacra Ancaria: Aktualisieren Sie zuerst.","La langue du jeu change à partir de la nouvelle version de Sacra Ancaria : mettez d'abord à jour.","El idioma del juego se cambia desde la versión nueva de Sacra Ancaria: actualiza primero."}},
+            {"la_lost", new[]{"{0}: its files are missing or damaged. Choose this language again.","{0}: i suoi file mancano o sono rovinati. Scegli di nuovo questa lingua.","{0}: Die Dateien fehlen oder sind beschädigt. Wählen Sie diese Sprache noch einmal.","{0} : ses fichiers manquent ou sont abîmés. Choisissez de nouveau cette langue.","{0}: sus archivos faltan o están dañados. Elige otra vez este idioma."}},
+            {"la_damaged", new[]{"«{0}» is damaged or incomplete: download it again. Nothing was changed.","«{0}» è rovinato o incompleto: scaricalo di nuovo. Non ho cambiato niente.","„{0}“ ist beschädigt oder unvollständig: Laden Sie die Datei noch einmal herunter. Es wurde nichts geändert.","« {0} » est abîmé ou incomplet : téléchargez-le de nouveau. Rien n'a été changé.","«{0}» está dañado o incompleto: descárgalo otra vez. No he cambiado nada."}},
+            {"la_none", new[]{"In «{0}» this language is missing: {1}.","In «{0}» questa lingua non c'è: {1}.","In „{0}“ fehlt diese Sprache: {1}.","Dans « {0} », cette langue manque : {1}.","En «{0}» falta este idioma: {1}."}},
+            {"la_notpack", new[]{"In «{0}» there are no languages for Sacred. The right file is the one of step 1.","In «{0}» non ci sono lingue di Sacred. Il file giusto è quello del passo 1.","In „{0}“ sind keine Sprachen für Sacred. Die richtige Datei ist die aus Schritt 1.","Dans « {0} », il n'y a pas de langues pour Sacred. Le bon fichier est celui de l'étape 1.","En «{0}» no hay idiomas de Sacred. El archivo correcto es el del paso 1."}},
+            {"la_which", new[]{"This is the language pack: now choose a language.","Questo è il pacchetto delle lingue: adesso scegli la lingua.","Das ist das Sprachpaket: Wählen Sie jetzt eine Sprache.","C'est le pack de langues : choisissez maintenant une langue.","Este es el paquete de idiomas: ahora elige el idioma."}},
+
             // the mods of other people
             {"mods", new[]{"Other mods","Altre mod","Andere Mods","Autres mods","Otros mods"}},
             {"m_here", new[]{"In your game","Nel tuo gioco","In Ihrem Spiel","Dans votre jeu","En tu juego"}},

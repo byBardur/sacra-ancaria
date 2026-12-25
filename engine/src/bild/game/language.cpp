@@ -1,7 +1,9 @@
 #include "game/language.h"
+#include "game/files.h"
 #include "log.h"
 #include "patch.h"
 #include "sacred/text.h"
+#include "settings/config/game.h"
 
 #include <windows.h>
 #include <algorithm>
@@ -78,7 +80,7 @@ namespace
         return v;
     }
 
-    // global.res as the game reads it (Sacred::cTextTable): every string inside the file, ids ascending.
+    // global.res as the game reads it (Sacred::cTextTable): every string inside the file, ids ascending. The Portuguese one has some twice.
     bool isTextTable(const std::vector<uint8_t>& data, uint32_t& count)
     {
         if (data.size() < 4)
@@ -96,7 +98,7 @@ namespace
             const size_t entry = 4 + static_cast<size_t>(i) * 16;
             const uint32_t id = u32(data, entry);
             const uint64_t end = 4ull + u32(data, entry + 4) + u32(data, entry + 12);
-            if ((i > 0 && id <= previous) || end > data.size())
+            if (id < previous || end > data.size())
             {
                 return false;
             }
@@ -109,7 +111,7 @@ namespace
     bool soundCount(const char* path, uint32_t& count)
     {
         std::vector<uint8_t> header;
-        if (readFile(path, header, 8, true) != ERROR_SUCCESS || header.size() < 8 || std::memcmp(header.data(), "SND", 3) != 0)
+        if (readFile(GameFiles::opened(path).c_str(), header, 8, true) != ERROR_SUCCESS || header.size() < 8 || std::memcmp(header.data(), "SND", 3) != 0)
         {
             return false;
         }
@@ -128,6 +130,29 @@ namespace
     {
         const int index = *Addr::g_language;
         return index >= 0 && index < Addr::languageCount ? code(index) : std::string_view{};
+    }
+
+    // [Game] Language, in the case the game writes its codes in, once its text is there (hookLoadText); empty: the game's own.
+    std::string g_chosen;
+
+    std::string chosen()
+    {
+        std::string c = Config::game.language;
+        std::transform(c.begin(), c.end(), c.begin(), [](char x) { return x >= 'a' && x <= 'z' ? static_cast<char>(x - 32) : x; });
+        return c;
+    }
+
+    // Its place among the game's codes. Portuguese has none: the game runs as in English then, only its files are others. -1: no such language.
+    int indexOf(std::string_view c)
+    {
+        for (int i = 0; i < Addr::languageCount; ++i)
+        {
+            if (code(i) == (c == "PT" ? "US" : c))
+            {
+                return i;
+            }
+        }
+        return -1;
     }
 
     std::string_view trim(std::string_view s)
@@ -190,8 +215,33 @@ namespace
         g_textTable = table;
         logLanguage();
         std::vector<uint8_t> file;
-        const DWORD error = path ? readFile(path, file, kMaxTextBytes) : ERROR_INVALID_PARAMETER;
         uint32_t count = 0;
+        // The language of [Game] Language takes the place of settings.cfg's, when its text is there to be read.
+        std::string own;
+        if (const std::string c = chosen(); !c.empty())
+        {
+            own = ".\\SCRIPTS\\" + c + "\\global.res";
+            const int index = indexOf(c);
+            const DWORD error = index < 0 ? ERROR_NOT_SUPPORTED : readFile(GameFiles::opened(own.c_str()).c_str(), file, kMaxTextBytes);
+            if (error == ERROR_SUCCESS && isTextTable(file, count))
+            {
+                LOG("Language: {} ([Game] Language)", c);
+                g_chosen = c;
+                *Addr::g_language = index;
+                path = own.c_str();
+            }
+            else
+            {
+                LOG("Language: [Game] Language={} is left out, {} can't be used (error {})", c, own, error);
+            }
+        }
+        if (!g_operatorNew)
+        {
+            return g_origLoadText(table, edx, path);        // a build that reads the file itself
+        }
+        // Nuova Ancaria has texts of its own, with the names of its beasts, and a mod may bring some.
+        const std::string opened = path ? GameFiles::opened(path) : std::string();
+        const DWORD error = path ? readFile(opened.c_str(), file, kMaxTextBytes) : ERROR_INVALID_PARAMETER;
         if (error == ERROR_SUCCESS && isTextTable(file, count))
         {
             if (void* data = g_operatorNew(file.size()))
@@ -199,7 +249,7 @@ namespace
                 std::memcpy(data, file.data(), file.size());
                 table->data = static_cast<uint8_t*>(data);
                 table->size = static_cast<uint32_t>(file.size());
-                LOG("Language: text from {} ({} strings)", path, count);
+                LOG("Language: text from {} ({} strings)", opened, count);
                 return 1;
             }
         }
@@ -226,10 +276,10 @@ namespace
         char* path = *Addr::g_soundPakPath;
         const std::string original(path, strnlen(path, kPakPathSize - 1));
         const size_t dot = original.find_last_of('.');
-        const std::string_view language = currentCode();
+        const std::string language = Language::code();
         if (!language.empty() && dot != std::string::npos && original.find_first_of("\\/", dot) == std::string::npos)
         {
-            const std::string localized = original.substr(0, dot) + "." + std::string(language) + original.substr(dot);
+            const std::string localized = original.substr(0, dot) + "." + language + original.substr(dot);
             uint32_t count = 0;
             uint32_t ownCount = 0;
             if (localized.size() >= kPakPathSize)
@@ -275,6 +325,10 @@ void Language::install()
     if (!Addr::textTableAllocCall || !Addr::cTextTable_load.address)
     {
         LOG("Language: this build loads its text from files itself; the text stays the game's");
+        if (Addr::cTextTable_load.address && Addr::g_language.address && !chosen().empty())
+        {
+            Patch::hook(g_origLoadText, Addr::cTextTable_load, &hookLoadText, "cTextTable_load");
+        }
     }
     else if ((g_operatorNew = reinterpret_cast<OperatorNewFn>(callTarget(Addr::textTableAllocCall))) != nullptr)
     {
@@ -289,13 +343,19 @@ void Language::install()
 
 std::string Language::code()
 {
-    return Addr::g_language.address ? std::string(currentCode()) : std::string();
+    return !g_chosen.empty() ? g_chosen : Addr::g_language.address ? std::string(currentCode()) : std::string();
 }
 
-int Language::ofFive(std::string_view code)
+bool Language::wasChosen()
+{
+    return !g_chosen.empty();
+}
+
+int Language::ofOurs(std::string_view code)
 {
     const auto is = [&](std::string_view a) { return code.size() >= 2 && (code[0] | 0x20) == a[0] && (code[1] | 0x20) == a[1]; };
-    return is("it") ? 1 : is("de") || is("ge") ? 2 : is("fr") ? 3 : is("es") || is("sp") ? 4 : 0;
+    return is("it") ? 1 : is("de") || is("ge") ? 2 : is("fr") ? 3 : is("es") || is("sp") ? 4 : is("pl") ? 5 : is("hu") ? 6 : is("ru") ? 7
+        : is("cz") || is("cs") ? 8 : is("pt") ? 9 : is("jp") || is("ja") ? 10 : 0;
 }
 
 std::wstring Language::text(const char* key)

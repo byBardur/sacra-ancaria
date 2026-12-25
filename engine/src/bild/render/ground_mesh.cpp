@@ -22,6 +22,7 @@
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace
@@ -105,6 +106,15 @@ namespace
     struct State
     {
         bool enabled = false;       // installed and not given up
+        // What stood in the way of the ground (trouble), and the while it is left to the game after too much of it (rest).
+        const char* trouble = nullptr;      // this frame's
+        ULONGLONG patience = 0;             // ms of it in a row, and three frames at least
+        ULONGLONG since = 0;
+        int troubled = 0;                   // frames in a row
+        int told = 0;
+        bool resting = false;
+        ULONGLONG restUntil = 0, rest = 0;  // ms
+        std::vector<uint32_t> refused;      // this frame's textures that could not be had
         IDirect3DDevice7* real = nullptr;
         bool onePass = false;       // [Render] GroundOnePass on this device
         std::vector<std::unique_ptr<SectorCache>> caches;
@@ -231,6 +241,40 @@ namespace
         g.textures.reset();
     }
 
+    // [Debug] GroundTrouble: trouble on purpose, for half a second every so many.
+    bool onPurpose(int kind, int seconds)
+    {
+        return (Config::debug.groundTrouble & kind) && GetTickCount64() / 500 % (2 * static_cast<ULONGLONG>(seconds)) == 1;
+    }
+
+    // Something of this frame's ground could not be had. What is there is drawn, the next frame asks again.
+    void trouble(const char* why, ULONGLONG patience)
+    {
+        if (!g.trouble && !g.troubled && g.told < 12)
+        {
+            ++g.told;
+            D3DStats::logMemory(Fmt::format("Ground mesh: {}, tried again with the next frame{}; ", why, g.told == 12 ? " (not told again)" : ""));
+        }
+        g.patience = g.trouble ? std::min(g.patience, patience) : patience;
+        g.trouble = why;
+    }
+
+    // Too much of it: the game draws its ground itself for a while, and nothing is lit meanwhile (WorldLight needs this ground); then all is
+    // made anew. Once this lasted until the game was started again: a player lost the light to a single bad frame.
+    void rest(const char* why)
+    {
+        constexpr ULONGLONG kFirst = 10'000, kLongest = 600'000, kGood = 60'000;
+        const ULONGLONG now = GetTickCount64();
+        g.rest = g.rest && now - g.restUntil < kGood ? std::min(g.rest * 3, kLongest) : kFirst;
+        g.restUntil = now + g.rest;
+        g.resting = true;
+        LOG("Ground mesh: left to the game for {} s, {}", g.rest / 1000, why);
+        g.active = false;
+        resetAll();
+        g.textures.reset();
+        g.real = nullptr;
+    }
+
     TileKey readKey(const Tile& tile)
     {
         TileKey key{tile.def, tile.layers};
@@ -269,9 +313,17 @@ namespace
         const GroundTextures::Texture* slot = nullptr;
         const uint32_t handle = g.defs[defIndex].texture;
         const size_t held = g.textures->held();
-        const Build b = g.textures->resolve(handle, slot);
+        if (std::find(g.refused.begin(), g.refused.end(), handle) != g.refused.end())
+        {
+            return Build::Unsupported;
+        }
+        const Build b = handle % 5 == 2 && onPurpose(4, 7) ? Build::Unsupported : g.textures->resolve(handle, slot);
         if (b != Build::Ok)
         {
+            if (b == Build::Unsupported)
+            {
+                g.refused.push_back(handle);
+            }
             return b;
         }
         g.onTheSpot += static_cast<uint32_t>(g.textures->held() - held);
@@ -635,8 +687,10 @@ namespace
             g.startOver = true;
             return false;
         case Build::Unsupported:
-            disable("a ground texture can't be made available to the quads");
-            return false;
+            // Not the whole ground for one sheet: the tile stays out, and the sector is built again with the next frame.
+            c->stale = true;
+            trouble("a texture could not be had", 1500);
+            return true;
         }
         return false;
     }
@@ -843,6 +897,59 @@ namespace
         return Ground::draw(real, *static_cast<const Ground::Draw*>(context));
     }
 
+    // [Debug] GroundTrouble=1: a state at the ground's draw the game never has there, another one every eight frames, half of them.
+    class OddState
+    {
+    public:
+        explicit OddState(DeviceProxy* proxy) : m_proxy(proxy)
+        {
+            struct State
+            {
+                int stage;      // -1: a render state
+                DWORD type, value;
+            };
+            static constexpr State kOdd[] = {{-1, D3DRENDERSTATE_FOGENABLE, TRUE}, {-1, D3DRENDERSTATE_ZENABLE, D3DZB_TRUE},
+                {-1, D3DRENDERSTATE_ALPHATESTENABLE, TRUE}, {-1, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE}, {-1, D3DRENDERSTATE_DESTBLEND, D3DBLEND_ONE},
+                {-1, D3DRENDERSTATE_CULLMODE, D3DCULL_CW}, {0, D3DTSS_TEXCOORDINDEX, 2}, {1, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT2},
+                {0, D3DTSS_MAGFILTER, D3DTFG_POINT}, {0, D3DTSS_COLOROP, D3DTOP_SELECTARG2}, {1, D3DTSS_COLOROP, D3DTOP_ADD}};
+            if (!(Config::debug.groundTrouble & 1) || g.frame % 8 < 4)
+            {
+                return;
+            }
+            const State& odd = kOdd[g.frame / 8 % std::size(kOdd)];
+            m_stage = odd.stage;
+            m_type = odd.type;
+            m_set = true;
+            if (m_stage < 0)
+            {
+                m_proxy->GetRenderState(static_cast<D3DRENDERSTATETYPE>(m_type), &m_was);
+                m_proxy->SetRenderState(static_cast<D3DRENDERSTATETYPE>(m_type), odd.value);
+                return;
+            }
+            m_proxy->GetTextureStageState(m_stage, static_cast<D3DTEXTURESTAGESTATETYPE>(m_type), &m_was);
+            m_proxy->SetTextureStageState(m_stage, static_cast<D3DTEXTURESTAGESTATETYPE>(m_type), odd.value);
+        }
+        ~OddState()
+        {
+            if (m_set && m_stage < 0)
+            {
+                m_proxy->SetRenderState(static_cast<D3DRENDERSTATETYPE>(m_type), m_was);
+            }
+            else if (m_set)
+            {
+                m_proxy->SetTextureStageState(m_stage, static_cast<D3DTEXTURESTAGESTATETYPE>(m_type), m_was);
+            }
+        }
+        OddState(const OddState&) = delete;
+        OddState& operator=(const OddState&) = delete;
+
+    private:
+        DeviceProxy* m_proxy;
+        int m_stage = -1;
+        DWORD m_type = 0, m_was = 0;
+        bool m_set = false;
+    };
+
     bool upload(Group& gr)
     {
         const uint32_t quads = static_cast<uint32_t>(gr.vertices.size() / 4);
@@ -852,15 +959,21 @@ namespace
         }
         if (!gr.mesh || Ground::capacity(gr.mesh) < quads)
         {
-            // A new buffer with room to grow; Direct3D keeps the old one alive for frames still in flight.
+            // A new buffer with room to grow; Direct3D keeps the old one alive for frames still in flight. Where none is to be had the old
+            // one stays, with the quads it has.
             const uint32_t capacity = std::max({quads + quads / 2, Ground::capacity(gr.mesh) * 2, 1024u});
-            Ground::releaseMesh(gr.mesh);
-            gr.uploaded = 0;
-            gr.mesh = Ground::createMesh(g.real, capacity);
-            if (!gr.mesh)
+            Ground::Mesh* mesh = onPurpose(2, 5) ? nullptr : Ground::createMesh(g.real, capacity);
+            if (!mesh && !onPurpose(2, 5))
+            {
+                mesh = Ground::createMesh(g.real, quads);
+            }
+            if (!mesh)
             {
                 return false;
             }
+            Ground::releaseMesh(gr.mesh);
+            gr.mesh = mesh;
+            gr.uploaded = 0;
         }
         if (!Ground::write(g.real, gr.mesh, gr.uploaded, gr.vertices.data() + size_t(gr.uploaded) * 4,
                 quads - gr.uploaded))
@@ -930,22 +1043,20 @@ namespace
             {
                 if (!upload(gr))
                 {
-                    disable("a vertex buffer could not be created or filled");
-                    return;
+                    trouble("a vertex buffer could not be made or filled", 1500);
                 }
                 maxPass = std::max(maxPass, static_cast<int>(gr.pass));
             }
         }
         RenderFlags* flags = RenderFlags::instance();
-        bool failed = false;
-        for (int pass = 0; pass <= maxPass && !failed; ++pass)
+        for (int pass = 0; pass <= maxPass; ++pass)
         {
             const bool twoTextures = pass >= 1 && (pass - 1) % 2 == 0;
             if (pass >= 1)
             {
                 flags->set(RenderFlags::oneTextureLayers, !twoTextures);
             }
-            for (int s = 0; s < 9 && !failed; ++s)
+            for (int s = 0; s < 9; ++s)
             {
                 if (!visible[s])
                 {
@@ -971,10 +1082,10 @@ namespace
                         d.arrays[0] = gr.group0;
                         d.arrays[1] = twoTextures || gr.onePass ? gr.group1 : -1;
                     }
-                    if (!proxy->drawDirect(&drawCallback, &d))
+                    const OddState odd(proxy);
+                    if (onPurpose(8, 25) || !proxy->drawDirect(&drawCallback, &d))
                     {
-                        failed = true;
-                        break;
+                        trouble("a draw of it was refused", 0);
                     }
                     ++g.draws;
                 }
@@ -983,10 +1094,6 @@ namespace
         if (maxPass >= 1)
         {
             flags->set(RenderFlags::oneTextureLayers, true);
-        }
-        if (failed)
-        {
-            disable("the render state at the ground needs something its shader doesn't do");
         }
     }
 
@@ -1147,13 +1254,38 @@ bool GroundMesh::active()
 
 bool GroundMesh::enabled()
 {
-    return g.enabled;
+    return g.enabled && !g.resting;
+}
+
+void GroundMesh::settle()
+{
+    g.refused.clear();
+    const ULONGLONG now = GetTickCount64();
+    const char* why = std::exchange(g.trouble, nullptr);
+    if (!why)
+    {
+        g.troubled = 0;
+    }
+    else if (++g.troubled == 1)
+    {
+        g.since = now;
+    }
+    else if (g.troubled > 2 && now - g.since >= g.patience)
+    {
+        g.troubled = 0;
+        rest(why);
+    }
+    if (g.resting && now >= g.restUntil)
+    {
+        g.resting = false;
+        LOG("Ground mesh: drawn here again");
+    }
 }
 
 void GroundMesh::beginFrame(cWorldView* view, IDirect3DDevice7* device)
 {
     g.active = false;
-    if (!g.enabled || !view)
+    if (!g.enabled || g.resting || !view)
     {
         return;
     }

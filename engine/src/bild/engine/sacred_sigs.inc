@@ -233,4 +233,7 @@ static const Sig::Entry kAddressSigs[] = {
 static const Sig::Entry kOptionalAddressSigs[] = {
     {"cTextTable_load", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 51 53 56 57 8B 3D ?? ?? ?? ??", 0, Sig::Take::Match, &Sacred::Addr::cTextTable_load}, // 0080E680, 0080DBF0
     {"textTableAllocCall", "E8 ?? ?? ?? ?? 89 73 04 83 C4 04 D1 EE 85 FF 89 03", 0, Sig::Take::Match, &Sacred::Addr::textTableAllocCall}, // 0080E6F0, 0080DC60
+    {"cCreature_horseTip", "81 EC B0 00 00 00 53 55 8B E9 56 8B 0D ?? ?? ?? ?? 57 8B 45 10 50 E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? E8 ?? ?? ?? ?? 8B 55 00 6A 00 6A 0D 8B CD", 0, Sig::Take::Match, &Sacred::Addr::cCreature_horseTip}, // 0055C9F0
+    {"cUI_Horse_show", "83 EC 0C 8B 44 24 10 53 55 56 57 8B F9 8B 0D ?? ?? ?? ?? 89 87 54 01 00 00 E8", 0, Sig::Take::Match, &Sacred::Addr::cUI_Horse_show}, // 006BEB90
+    {"horseClassText", "8B 44 24 04 85 C0 74 17 83 F8 09 7E 05 B8 09 00 00 00 25 FF FF 00 00 05 6D 23 00 00 C2 04 00", 0, Sig::Take::Match, &Sacred::Addr::horseClassText}, // 004267A0
 };

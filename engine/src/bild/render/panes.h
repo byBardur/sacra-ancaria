@@ -14,8 +14,19 @@ namespace Panes
     };
     constexpr size_t kMost = 16;
 
+    // An open door: the foot of its wall on both sides of it, as a pane's corners, and how high it is; how high its sill stands over the ground
+    // (some have stairs), and how far under that foot the drawing says its wall stands. Its light is that of one of the panes.
+    struct Door
+    {
+        float x0, y0, x1, y1;
+        float height, sill, wall;
+        size_t pane;
+    };
+
     // Once a frame: the day of the game and the hour the world is lit for. In a dungeon they are all lit.
     void at(int day, float hour, bool dungeon);
     // Those of a drawing (an entry of mixed.pak) of the static object at `x`, `y`; how many.
     size_t of(uint32_t number, int32_t x, int32_t y, Pane (&panes)[kMost]);
+    // That of a drawing, if it has one. Whether it is open now is not said: its leaf is a thing of the game.
+    bool door(uint32_t number, Door& door);
 }

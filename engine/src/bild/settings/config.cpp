@@ -282,7 +282,7 @@ void ConfigFile::load(const std::wstring& gameDir)
         std::ranges::sort(steps);
         camera.steps = std::move(steps);
     }
-    Config::render.textureBudgetMB = readInt(ini, L"Render", L"TextureBudgetMB", Config::render.textureBudgetMB);
+    Config::render.textureBudgetMB = std::clamp(readInt(ini, L"Render", L"TextureBudgetMB", Config::render.textureBudgetMB), 0, 2048);     // the game counts it in bytes, 32 bits: 4096 would be 0
     Config::render.batch = readInt(ini, L"Render", L"Batch", Config::render.batch) != 0;
     Config::render.batchNoClip = readInt(ini, L"Render", L"BatchNoClip", Config::render.batchNoClip) != 0;
     Config::render.batchVertexBuffer = readInt(ini, L"Render", L"BatchVertexBuffer", Config::render.batchVertexBuffer) != 0;
@@ -297,6 +297,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.batchSkinned = readInt(ini, L"Render", L"BatchSkinned", Config::render.batchSkinned) != 0;
     Config::render.luce = readInt(ini, L"Render", L"Luce", Config::render.luce) != 0;
     Config::render.luceAuto = std::clamp(readInt(ini, L"Render", L"LuceAuto", Config::render.luceAuto), 0, 2);
+    Config::render.luceLighter = readBool(ini, L"Render", L"LuceLighter", Config::render.luceLighter);
     Config::render.luceKey = std::clamp(readInt(ini, L"Render", L"LuceKey", Config::render.luceKey), 0, 255);
     Config::render.snow = std::clamp(readInt(ini, L"Render", L"Snow", Config::render.snow), 0, 2);
     Config::render.wind = readInt(ini, L"Render", L"Wind", Config::render.wind) != 0;
@@ -368,6 +369,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.atlasMaxTextureSize = readInt(ini, L"Render", L"AtlasMaxTextureSize", Config::render.atlasMaxTextureSize);
     Config::screenshot.jpeg = _wcsicmp(readString(ini, L"Screenshot", L"Format", L"png").c_str(), L"jpg") == 0;
     Config::game.areaSectors = readInt(ini, L"Game", L"AreaSectors", Config::game.areaSectors) != 0;
+    Config::game.language = ascii(readString(ini, L"Game", L"Language", L""));
     Config::net.relay = readInt(ini, L"Net", L"Relay", Config::net.relay) != 0;
     Config::net.port = readInt(ini, L"Net", L"Port", Config::net.port);
     Config::net.hosts = ascii(readString(ini, L"Net", L"Hosts", L""));
@@ -401,6 +403,9 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::debug.tourLoad = readInt(ini, L"Debug", L"TourLoad", Config::debug.tourLoad);
     Config::debug.eat = readInt(ini, L"Debug", L"Eat", Config::debug.eat);
     Config::debug.eatAt = readInt(ini, L"Debug", L"EatAt", Config::debug.eatAt);
+    Config::debug.lightBlink = std::max(readInt(ini, L"Debug", L"LightBlink", Config::debug.lightBlink), 0);
+    Config::debug.gentleStart = readInt(ini, L"Debug", L"GentleStart", Config::debug.gentleStart) != 0;
+    Config::debug.groundTrouble = readInt(ini, L"Debug", L"GroundTrouble", Config::debug.groundTrouble);
     Config::debug.slow = std::clamp(readInt(ini, L"Debug", L"Slow", Config::debug.slow), 1, 1000);      // at 8000 the driver itself gave up
     Config::debug.lose = readInt(ini, L"Debug", L"Lose", Config::debug.lose);
     Config::debug.ringMb = std::clamp(readInt(ini, L"Debug", L"RingMb", Config::debug.ringMb), 1, 32);
@@ -423,6 +428,8 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::debug.rain = std::clamp(readInt(ini, L"Debug", L"Rain", Config::debug.rain), -1, 100);
     Config::debug.storm = std::max(readInt(ini, L"Debug", L"Storm", Config::debug.storm), 0);
     Config::debug.day = readInt(ini, L"Debug", L"Day", Config::debug.day);
+    Config::debug.awake = readInt(ini, L"Debug", L"Awake", Config::debug.awake);
+    Config::debug.look = readInt(ini, L"Debug", L"Look", Config::debug.look);
     Config::debug.hour = std::clamp(static_cast<float>(_wtof(readString(ini, L"Debug", L"Hour", L"-1").c_str())), -1.0f, 23.99f);
     Config::debug.original = readInt(ini, L"Debug", L"Original", Config::debug.original) != 0;
     Config::debug.aura = std::clamp(readInt(ini, L"Debug", L"Aura", Config::debug.aura), 0, 15);

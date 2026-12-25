@@ -1,4 +1,5 @@
 #include "diag/card_lost.h"
+#include "diag/power.h"
 #include "ddrawrhi/context.h"
 #include "game/language.h"
 #include "instance.h"
@@ -19,7 +20,7 @@
 
 namespace
 {
-    // In the order of Language::ofFive. What happened; the first time what the game does about it, after that what the player can do.
+    // In the order of Language::ofOurs. What happened; the first time what the game does about it, after that what the player can do.
     constexpr const wchar_t* kStopped[] = {
         L"The graphics card stopped responding and the picture froze. The game has to close: next time you continue from your "
         L"last save.",
@@ -31,6 +32,27 @@ namespace
         L"vous reprendrez \u00E0 votre derni\u00E8re sauvegarde.",
         L"La tarjeta gr\u00E1fica ha dejado de responder y la imagen se ha quedado parada. El juego tiene que cerrarse; la "
         L"pr\u00F3xima vez se contin\u00FAa desde la \u00FAltima partida guardada.",
+        L"Karta graficzna przesta\u0142a odpowiada\u0107 i obraz si\u0119 zatrzyma\u0142. Gra musi si\u0119 "
+        L"zamkn\u0105\u0107: nast\u0119pnym razem zaczniesz od ostatniego zapisu.",
+        L"A videok\u00E1rtya nem v\u00E1laszol, \u00E9s a k\u00E9p meg\u00E1llt. A j\u00E1t\u00E9knak be kell "
+        L"z\u00E1rulnia: legk\u00F6zelebb az utols\u00F3 ment\u00E9st\u0151l folytathatod.",
+        L"\u0412\u0438\u0434\u0435\u043E\u043A\u0430\u0440\u0442\u0430 "
+        L"\u043F\u0435\u0440\u0435\u0441\u0442\u0430\u043B\u0430 \u043E\u0442\u0432\u0435\u0447\u0430\u0442\u044C, \u0438 "
+        L"\u0438\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435 \u0437\u0430\u0441\u0442\u044B\u043B\u043E. "
+        L"\u0418\u0433\u0440\u0430 \u0434\u043E\u043B\u0436\u043D\u0430 "
+        L"\u0437\u0430\u043A\u0440\u044B\u0442\u044C\u0441\u044F: \u0432 "
+        L"\u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0439 \u0440\u0430\u0437 \u0432\u044B "
+        L"\u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u0435 \u0441 "
+        L"\u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0435\u0433\u043E "
+        L"\u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F.",
+        L"Grafick\u00E1 karta p\u0159estala odpov\u00EDdat a obraz zamrzl. Hra se mus\u00ED ukon\u010Dit: "
+        L"p\u0159\u00ED\u0161t\u011B budete pokra\u010Dovat od posledn\u00ED ulo\u017Een\u00E9 pozice.",
+        L"A placa de v\u00EDdeo parou de responder e a imagem congelou. O jogo precisa fechar: da pr\u00F3xima vez "
+        L"voc\u00EA continua do \u00FAltimo jogo salvo.",
+        L"\u30B0\u30E9\u30D5\u30A3\u30C3\u30AF\u30AB\u30FC\u30C9\u304C\u5FDC\u7B54\u3057\u306A\u304F\u306A\u308A\u3001"
+        L"\u753B\u9762\u304C\u6B62\u307E\u308A\u307E\u3057\u305F\u3002\u30B2\u30FC\u30E0\u3092\u7D42\u4E86\u3059\u308B"
+        L"\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059\u3002\u6B21\u306F\u6700\u5F8C\u306E\u30BB\u30FC\u30D6\u304B\u3089"
+        L"\u7D9A\u3051\u3089\u308C\u307E\u3059\u3002",
     };
     constexpr const wchar_t* kCareful[] = {
         L"From the next start on the game uses the card more carefully. If it happens again, this message will offer you "
@@ -43,6 +65,25 @@ namespace
         L"message vous proposera une autre solution.",
         L"A partir del pr\u00F3ximo inicio el juego usar\u00E1 la tarjeta con m\u00E1s cuidado. Si vuelve a ocurrir, este "
         L"mensaje te ofrecer\u00E1 otra soluci\u00F3n.",
+        L"Od nast\u0119pnego uruchomienia gra b\u0119dzie ostro\u017Cniej korzysta\u0107 z karty. Je\u015Bli to si\u0119 "
+        L"powt\u00F3rzy, ten komunikat zaproponuje inne rozwi\u0105zanie.",
+        L"A k\u00F6vetkez\u0151 ind\u00EDt\u00E1st\u00F3l a j\u00E1t\u00E9k \u00F3vatosabban haszn\u00E1lja a "
+        L"k\u00E1rty\u00E1t. Ha \u00FAjra el\u0151fordul, ez az \u00FCzenet m\u00E1s megold\u00E1st k\u00EDn\u00E1l.",
+        L"\u0421\u043E \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0433\u043E "
+        L"\u0437\u0430\u043F\u0443\u0441\u043A\u0430 \u0438\u0433\u0440\u0430 \u0431\u0443\u0434\u0435\u0442 "
+        L"\u043E\u0431\u0440\u0430\u0449\u0430\u0442\u044C\u0441\u044F \u0441 \u043A\u0430\u0440\u0442\u043E\u0439 "
+        L"\u043E\u0441\u0442\u043E\u0440\u043E\u0436\u043D\u0435\u0435. \u0415\u0441\u043B\u0438 \u044D\u0442\u043E "
+        L"\u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0441\u044F, \u044D\u0442\u043E "
+        L"\u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0438\u0442 "
+        L"\u0434\u0440\u0443\u0433\u043E\u0439 \u0432\u044B\u0445\u043E\u0434.",
+        L"Od p\u0159\u00ED\u0161t\u00EDho spu\u0161t\u011Bn\u00ED bude hra s kartou zach\u00E1zet opatrn\u011Bji. Pokud "
+        L"se to stane znovu, tato zpr\u00E1va nab\u00EDdne jin\u00E9 \u0159e\u0161en\u00ED.",
+        L"A partir do pr\u00F3ximo in\u00EDcio o jogo vai usar a placa com mais cuidado. Se acontecer de novo, esta "
+        L"mensagem vai oferecer outra sa\u00EDda.",
+        L"\u6B21\u306E\u8D77\u52D5\u304B\u3089\u3001\u30B2\u30FC\u30E0\u306F\u30B0\u30E9\u30D5\u30A3\u30C3\u30AF\u30AB"
+        L"\u30FC\u30C9\u3092\u3088\u308A\u614E\u91CD\u306B\u4F7F\u3044\u307E\u3059\u3002\u3082\u3046\u4E00\u5EA6\u8D77"
+        L"\u304D\u305F\u5834\u5408\u306F\u3001\u3053\u306E\u30E1\u30C3\u30BB\u30FC\u30B8\u3067\u5225\u306E\u65B9\u6CD5"
+        L"\u3092\u3054\u6848\u5185\u3057\u307E\u3059\u3002",
     };
     constexpr const wchar_t* kAgain[] = {
         L"If this keeps happening, the game can use Direct3D 9 from the next start on. It then looks like the original, without "
@@ -60,6 +101,41 @@ namespace
         L"Si sigue ocurriendo, el juego puede usar Direct3D 9 a partir del pr\u00F3ximo inicio. Se ve entonces como el "
         L"original, sin la luz ni las im\u00E1genes nuevas; \u00ABReparar\u00BB en el launcher las devuelve.\n\n\u00BFUsar "
         L"Direct3D 9 a partir del pr\u00F3ximo inicio?",
+        L"Je\u015Bli b\u0119dzie si\u0119 to powtarza\u0107, gra mo\u017Ce od nast\u0119pnego uruchomienia "
+        L"u\u017Cywa\u0107 Direct3D 9. Wygl\u0105da wtedy jak orygina\u0142, bez nowego \u015Bwiat\u0142a i nowych "
+        L"obraz\u00F3w; przywr\u00F3ci je \u201ENapraw\u201D w launcherze.\n\nU\u017Cywa\u0107 Direct3D 9 od "
+        L"nast\u0119pnego uruchomienia?",
+        L"Ha ez ism\u00E9tl\u0151dik, a j\u00E1t\u00E9k a k\u00F6vetkez\u0151 ind\u00EDt\u00E1st\u00F3l Direct3D 9-et "
+        L"haszn\u00E1lhat. Ilyenkor \u00FAgy n\u00E9z ki, mint az eredeti, az \u00FAj f\u00E9nyek \u00E9s az \u00FAj "
+        L"k\u00E9pek n\u00E9lk\u00FCl; a launcher \u201EJav\u00EDt\u00E1s\u201D gombja visszahozza \u0151ket.\n\n"
+        L"Haszn\u00E1ljon Direct3D 9-et a k\u00F6vetkez\u0151 ind\u00EDt\u00E1st\u00F3l?",
+        L"\u0415\u0441\u043B\u0438 \u044D\u0442\u043E \u0431\u0443\u0434\u0435\u0442 "
+        L"\u043F\u043E\u0432\u0442\u043E\u0440\u044F\u0442\u044C\u0441\u044F, \u0441\u043E "
+        L"\u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0433\u043E \u0437\u0430\u043F\u0443\u0441\u043A\u0430 "
+        L"\u0438\u0433\u0440\u0430 \u043C\u043E\u0436\u0435\u0442 "
+        L"\u0438\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C Direct3D 9. "
+        L"\u0422\u043E\u0433\u0434\u0430 \u043E\u043D\u0430 \u0432\u044B\u0433\u043B\u044F\u0434\u0438\u0442 "
+        L"\u043A\u0430\u043A \u043E\u0440\u0438\u0433\u0438\u043D\u0430\u043B, \u0431\u0435\u0437 "
+        L"\u043D\u043E\u0432\u043E\u0433\u043E \u0441\u0432\u0435\u0442\u0430 \u0438 \u043D\u043E\u0432\u044B\u0445 "
+        L"\u0438\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0439; \u0432\u0435\u0440\u043D\u0443\u0442\u044C "
+        L"\u0438\u0445 \u043C\u043E\u0436\u043D\u043E \u043A\u043D\u043E\u043F\u043A\u043E\u0439 "
+        L"\u00AB\u0412\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C\u00BB \u0432 "
+        L"\u043B\u0430\u0443\u043D\u0447\u0435\u0440\u0435.\n\n"
+        L"\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C Direct3D 9 \u0441\u043E "
+        L"\u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0433\u043E \u0437\u0430\u043F\u0443\u0441\u043A\u0430?",
+        L"Pokud se to bude opakovat, m\u016F\u017Ee hra od p\u0159\u00ED\u0161t\u00EDho spu\u0161t\u011Bn\u00ED "
+        L"pou\u017E\u00EDvat Direct3D 9. Vypad\u00E1 pak jako origin\u00E1l, bez nov\u00E9ho sv\u011Btla a nov\u00FDch "
+        L"obraz\u016F; vr\u00E1t\u00ED je \u201EOpravit\u201C v launcheru.\n\nPou\u017E\u00EDvat Direct3D 9 od "
+        L"p\u0159\u00ED\u0161t\u00EDho spu\u0161t\u011Bn\u00ED?",
+        L"Se isso continuar acontecendo, o jogo pode usar Direct3D 9 a partir do pr\u00F3ximo in\u00EDcio. Ele fica "
+        L"ent\u00E3o como o original, sem a nova luz e as novas imagens; \u201CReparar\u201D no launcher traz tudo de "
+        L"volta.\n\nUsar Direct3D 9 a partir do pr\u00F3ximo in\u00EDcio?",
+        L"\u3053\u306E\u554F\u984C\u304C\u7D9A\u304F\u3088\u3046\u306A\u3089\u3001\u6B21\u306E\u8D77\u52D5\u304B\u3089Dire"
+        L"ct3D 9\u3092\u4F7F\u3046\u3053\u3068\u304C\u3067\u304D\u307E\u3059\u3002\u305D\u306E\u3068\u304D\u306F\u65B0"
+        L"\u3057\u3044\u5149\u3082\u65B0\u3057\u3044\u753B\u50CF\u3082\u306A\u3044\u3001\u30AA\u30EA\u30B8\u30CA\u30EB"
+        L"\u306E\u898B\u305F\u76EE\u306B\u306A\u308A\u307E\u3059\u3002\u30E9\u30F3\u30C1\u30E3\u30FC\u306E\u300C\u4FEE"
+        L"\u5FA9\u300D\u3067\u5143\u306B\u623B\u305B\u307E\u3059\u3002\n\n\u6B21\u306E\u8D77\u52D5\u304B\u3089Direct3D 9"
+        L"\u3092\u4F7F\u3044\u307E\u3059\u304B\uFF1F",
     };
 
     // What other programs put into this one (overlays, recorders): the names alone, their folders can carry the player's.
@@ -116,13 +192,14 @@ namespace
     void end(HWND game)
     {
         LOG("Graphics card lost: the game ends. Other programs' modules in it: {}", guests());
+        Power::note("when the card was lost");
         const bool again = Config::ddraw.careful;
         bool direct3d9 = false;
         if (!Instance::automation())
         {
             g_monitor = MonitorFromWindow(game, MONITOR_DEFAULTTOPRIMARY);
             ClipCursor(nullptr);
-            const int language = Language::ofFive(Language::code());
+            const int language = Language::ofOurs(Language::code());
             std::thread box([&direct3d9, again, text = std::wstring(kStopped[language]) + L"\n\n" + (again ? kAgain : kCareful)[language]] {
                 const HHOOK hook = SetWindowsHookExW(WH_CBT, &placeBox, nullptr, GetCurrentThreadId());
                 direct3d9 = MessageBoxW(nullptr, text.c_str(), L"Sacra Ancaria",

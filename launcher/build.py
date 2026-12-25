@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""build.py --manifest LIST.json --out Launcher.exe [--news NEWS.md] [--mods mods.json] [--version 1.0.0] [--test] - compiles the launcher into one .exe.
+"""build.py --manifest LIST.json --out Launcher.exe [--news PATCHNOTES.md] [--mods mods.json] [--version 1.0.0] [--test] - compiles the launcher into one .exe.
 Needs the C# compiler of Visual Studio 2022 (or its Build Tools); the .exe needs only .NET Framework 4.8, part of Windows 10 and 11.
 --test adds the switches the tests use (faults on purpose); never publish that one."""
 import argparse, glob, os, re, subprocess, sys
@@ -32,7 +32,7 @@ def main():
     res.update({"gui." + f: os.path.join(art, "gui", f) for f in sorted(os.listdir(os.path.join(art, "gui")))})
     res.update({f: os.path.join(HERE, "data", f) for f in ("entries.bin", "originals.txt")})
     if o.news:
-        res["NEWS.md"] = os.path.abspath(o.news)
+        res["PATCHNOTES.md"] = os.path.abspath(o.news)
     if o.mods:
         res["mods.json"] = os.path.abspath(o.mods)
     cmd = [compiler(), "/nologo", "/target:winexe", "/platform:anycpu", "/optimize+", "/deterministic+", "/langversion:latest", "/codepage:65001", "/warn:4", "/debug-", "/pathmap:%s=." % HERE,

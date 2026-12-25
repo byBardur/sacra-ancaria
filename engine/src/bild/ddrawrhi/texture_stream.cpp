@@ -1,6 +1,8 @@
 #include "ddrawrhi/texture_stream.h"
 #include "ddrawrhi/context.h"
+#include "game/files.h"
 #include "log.h"
+#include "room.h"
 
 #include <libdeflate.h>
 
@@ -13,6 +15,7 @@
 #include <fstream>
 #include <iterator>
 #include <mutex>
+#include <new>
 #include <string>
 #include <thread>
 
@@ -27,7 +30,7 @@ namespace DDrawRhi::TextureStream
         std::mutex g_pakMutex;
         HANDLE g_paks[kSlots] = {};
 
-        // The file the game reads as this pak: version.dll hands it those in remaster\ and in the folders of the mods that are on.
+        // The file the game reads as this pak.
         std::string pakPath(uint8_t slot)
         {
             char path[64];
@@ -39,21 +42,7 @@ namespace DDrawRhi::TextureStream
             {
                 std::snprintf(path, sizeof(path), ".\\PAK\\texture.pak");
             }
-            using AncariaPath = const char*(WINAPI*)(const char* name, char* buffer);
-            static const AncariaPath ask = [] {
-                constexpr wchar_t kName[] = L"version.dll";     // the game's, not the one of Windows that it loads itself
-                wchar_t beside[MAX_PATH + std::size(kName)];
-                const DWORD n = GetModuleFileNameW(nullptr, beside, MAX_PATH);
-                wchar_t* const name = n && n < MAX_PATH ? std::wcsrchr(beside, L'\\') : nullptr;
-                if (name)
-                {
-                    std::wmemcpy(name + 1, kName, std::size(kName));
-                }
-                const HMODULE module = name ? GetModuleHandleW(beside) : nullptr;
-                return module ? reinterpret_cast<AncariaPath>(GetProcAddress(module, "AncariaPath")) : nullptr;
-            }();
-            char buffer[MAX_PATH];
-            return ask ? ask(path, buffer) : path;
+            return GameFiles::opened(path);
         }
 
         HANDLE pak(uint8_t slot)
@@ -91,8 +80,15 @@ namespace DDrawRhi::TextureStream
             std::deque<std::shared_ptr<Job>> jobs;
         };
 
-        std::atomic<int64_t> g_waiting{0};
+        std::atomic<int64_t> g_waiting{0};      // the world's objects on their way to the graphics card
         constexpr int64_t kMostWaiting = 96 << 20;
+
+        // These and the sheets of the ground: two hundred of them, 340 MB, where a place has just been loaded.
+        std::atomic<int64_t> g_unpacked{0};
+        constexpr int64_t kMostUnpacked = 384 << 20, kSomeUnpacked = 8 << 20;
+
+        std::mutex g_restingMutex;
+        std::vector<std::weak_ptr<Job>> g_resting;      // the pictures that have been asked for and not drawn yet
 
         std::atomic<uint32_t> g_loaded{0}, g_onTheSpot{0};
         std::atomic<uint64_t> g_waitMicros{0};
@@ -131,11 +127,17 @@ namespace DDrawRhi::TextureStream
             QueryPerformanceCounter(&now);
             QueryPerformanceFrequency(&frequency);
             g_waitMicros += static_cast<uint64_t>((now.QuadPart - job.queued) * 1000000 / frequency.QuadPart);
-            if (converted && job.goesAhead())
+            if (converted && s.picture)
             {
-                job.counted = static_cast<uint32_t>(job.upload.size() + job.relief.size());
-                g_waiting += job.counted;
+                const uint32_t bytes = static_cast<uint32_t>(job.upload.size() + job.relief.size());
+                job.counted = bytes;
+                g_unpacked += bytes;
+                if (job.goesAhead())
+                {
+                    g_waiting += bytes;
+                }
             }
+            job.ready = GetTickCount64();
             job.state.store(converted ? Job::Ready : Job::Failed, std::memory_order_release);
             const uint32_t n = ++g_loaded;
             if (n >= 64 && !(n & (n - 1)))     // 64, 128, 256, ...
@@ -145,15 +147,32 @@ namespace DDrawRhi::TextureStream
             }
         }
 
+        // The game's process has 2 GB of addresses: a picture there is no room for now is asked for again by the next draw with it
+        // (Surface::streamUpload). Thrown out of a thread, the exception would end the game.
+        void runIfRoom(Job& job)
+        {
+            try
+            {
+                run(job);
+            }
+            catch (const std::bad_alloc&)
+            {
+                job.letGo();
+                job.state.store(Job::Released, std::memory_order_release);
+                noRoom();
+            }
+        }
+
         void work(Workers& workers)
         {
             SetThreadDescription(GetCurrentThread(), L"SacredBild textures");
             for (;;)
             {
                 // The frames send some to the graphics card meanwhile. Never for good: they may have stopped.
-                for (int i = 0; i < 30 && g_waiting.load(std::memory_order_relaxed) > kMostWaiting; ++i)
+                for (int i = 0; i < 80 && (g_waiting.load(std::memory_order_relaxed) > kMostWaiting ||
+                    g_unpacked.load(std::memory_order_relaxed) > Room::share(kSomeUnpacked, kMostUnpacked, 2)); ++i)
                 {
-                    Sleep(8);
+                    Sleep(3);
                 }
                 std::shared_ptr<Job> job;
                 {
@@ -165,7 +184,7 @@ namespace DDrawRhi::TextureStream
                 Job::State expected = Job::Queued;
                 if (job.use_count() > 1 && job->state.compare_exchange_strong(expected, Job::Loading))
                 {
-                    run(*job);
+                    runIfRoom(*job);
                 }
             }
         }
@@ -175,8 +194,81 @@ namespace DDrawRhi::TextureStream
     {
         std::vector<uint8_t>().swap(upload);
         std::vector<uint8_t>().swap(relief);
-        g_waiting -= counted;
-        counted = 0;
+        const uint32_t bytes = counted.exchange(0);
+        g_unpacked -= bytes;
+        if (goesAhead())
+        {
+            g_waiting -= bytes;
+        }
+    }
+
+    void settle()
+    {
+        static uint64_t s_next = 0;
+        const uint64_t now = GetTickCount64();
+        if (now < s_next)
+        {
+            return;
+        }
+        s_next = now + 200;
+        static uint32_t s_full = 0;
+        if (const uint32_t n = Room::timesFull(); n != s_full)
+        {
+            s_full = n;
+            LOG("Memory: there was none left, {} times so far", n);
+        }
+        const bool tight = Room::left() < 192 << 20;
+        std::scoped_lock lock(g_restingMutex);
+        std::erase_if(g_resting, [&](const std::weak_ptr<Job>& weak) {
+            const std::shared_ptr<Job> job = weak.lock();
+            if (!job)
+            {
+                return true;
+            }
+            const Job::State state = job->state.load(std::memory_order_acquire);
+            if (state == Job::Queued || state == Job::Loading)
+            {
+                return false;
+            }
+            if (state != Job::Ready)
+            {
+                return true;
+            }
+            if (job->goesAhead() || now - job->ready < 1000)
+            {
+                return false;
+            }
+            if (!tight)
+            {
+                g_unpacked -= job->counted.exchange(0);
+                return false;
+            }
+            if (Taken taken(job.get()); taken)
+            {
+                job->letGo();
+                taken.after = Job::Released;
+            }
+            return true;
+        });
+    }
+
+    void giveBack()
+    {
+        // Also from a thread that holds the lock: then without.
+        std::unique_lock lock(g_restingMutex, std::try_to_lock);
+        if (!lock)
+        {
+            return;
+        }
+        for (const std::weak_ptr<Job>& weak : g_resting)
+        {
+            const std::shared_ptr<Job> job = weak.lock();
+            if (Taken taken(job.get()); taken)
+            {
+                job->letGo();
+                taken.after = Job::Released;
+            }
+        }
     }
 
     int64_t waiting()
@@ -316,6 +408,7 @@ namespace DDrawRhi::TextureStream
     void queue(const std::shared_ptr<Job>& job)
     {
         static Workers* const workers = [] {
+            Room::install(&giveBack);
             Workers* made = new Workers;    // never freed: the threads live as long as the process
             // Ancaria's pictures are three to five times the bytes of the game's.
             const unsigned count = AncariaPack::present() ? std::clamp(std::thread::hardware_concurrency() / 3, 1u, 6u)
@@ -330,6 +423,11 @@ namespace DDrawRhi::TextureStream
         LARGE_INTEGER now;
         QueryPerformanceCounter(&now);
         job->queued = now.QuadPart;
+        if (job->source.picture)
+        {
+            std::scoped_lock lock(g_restingMutex);
+            g_resting.push_back(job);
+        }
         {
             std::scoped_lock lock(workers->mutex);
             workers->jobs.push_back(job);
@@ -342,12 +440,22 @@ namespace DDrawRhi::TextureStream
         Job::State expected = Job::Queued;
         if (job.state.compare_exchange_strong(expected, Job::Loading))
         {
-            run(job);
+            runIfRoom(job);
             return;
         }
         while (job.state.load(std::memory_order_acquire) == Job::Loading)
         {
             SwitchToThread();
+        }
+    }
+
+    void noRoom()
+    {
+        static std::atomic<uint32_t> s_times{0};
+        const uint32_t n = ++s_times;
+        if (!(n & (n - 1)))     // 1, 2, 4, 8, ...
+        {
+            LOG("Texture streaming: no memory for a picture, {} times so far", n);
         }
     }
 

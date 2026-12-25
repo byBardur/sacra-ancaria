@@ -1,5 +1,5 @@
 // Sacra Ancaria launcher. Copyright (C) 2026 Bardur. GPL-3.0-or-later, see LICENSE.
-// Double click: the window. From a script: --install | --repair | --remove | --status, with --game DIR, --parts DIR, --lang en|it|de|fr|es,
+// Double click: the window. From a script: --install | --repair | --remove | --status, with --game DIR, --parts DIR, --lang en|it|de|fr|es|pl|cs|ja|pt,
 // --elf (the new wood elf; without it: as she is now) or --no-elf, --log FILE. Exit code 0 = done, 1 = not done (the reason is in the log).
 // --go (go on with what was asked), --uninstall, --home DIR and --games DIR (the copies of the saved games) are for the program itself, when it starts
 // again; --share and --unshare --game DIR are the one step it does as administrator (Engine.Share).
@@ -74,6 +74,16 @@ namespace SacraAncaria
                     foreach (var o in Mods.In(g, e, log)) log("mod " + string.Join("|", o.id, o.kind, o.name, o.by, o.on ? "on" : "off", o.added ? "added" : "", o.Fixed ? "fixed" : "", o.Note)); if (gone.Count > 0) log("gone " + string.Join(", ", gone)); log("arrived " + string.Join("|", Parcel.Arrived(g).Select(Path.GetFileName))); return 0;
                 }
                 catch (Exception e) { log("NOT DONE: " + (e is SetupError ? "[" + ((SetupError)e).Key + "] " : "") + Texts.Of(e)); if (!(e is SetupError)) log(e.ToString()); return 1; }
+            if (new[] { "tongues", "tongue-in", "tongue-on", "tongue-out", "hunt" }.Any(a.ContainsKey))
+                try
+                {
+                    var e = new Engine(m, a["game"]) { Log = log }; if (a.TryGetValue("tongues", out x) && x != "") Languages.Settle(e, x == "repair"); foreach (var n in e.Notes) log("note " + n);
+                    if (a.ContainsKey("hunt")) { var h = Pack.Look(a["hunt"]); log("hunt " + string.Join("|", h.File, string.Join(" ", h.In), h.Coming ? "coming" : "", h.Broken)); }
+                    if (a.TryGetValue("tongue-in", out x)) using (var p = new Pack(a["pack"])) { log("pack " + string.Join(" ", p.In) + (p.Is(Languages.Own(e)) ? "" : ", not a pack")); if (x != "") log("in " + x + "|" + Languages.Take(e, p, x)); }
+                    if (a.TryGetValue("tongue-on", out x)) Languages.Choose(e, x); if (a.TryGetValue("tongue-out", out x)) Languages.Drop(e, x);
+                    log("serves " + Languages.Serves(a["game"])); foreach (var t in Languages.All(e)) log("tongue " + string.Join("|", t.Folder, t.Name, t.On ? "on" : "", t.Ready ? "ready" : "", t.Added ? "added" : "", t.Speaks ? "speaks" : "")); return 0;
+                }
+                catch (Exception e) { log("NOT DONE: " + (e is SetupError ? "[" + ((SetupError)e).Key + "] " : "") + Texts.Of(e)); if (!(e is SetupError)) log(e.ToString()); return 1; }
             if (a.ContainsKey("settle")) { Home.Settle(a["game"]); return 0; }
             if (a.ContainsKey("leave")) { Home.Leave(); return 0; }
 #endif
@@ -94,7 +104,7 @@ namespace SacraAncaria
                     catch (Exception e) { log("NOT DONE: " + ((e as SetupError) != null ? "[" + ((SetupError)e).Key + "] " : "") + Texts.Of(e)); if (!(e is SetupError)) log(e.ToString()); return 1; }
 
             bool again = a.ContainsKey("go") || a.ContainsKey("uninstall"); string home = again ? null : Home.Newer();
-            if (home != null) try { using (Process.Start(new ProcessStartInfo(home, string.Join(" ", args.Select(t => "\"" + t.TrimEnd('\\') + "\""))) { UseShellExecute = false })) { } return 0; } catch (Exception e) { log(e.ToString()); }
+            if (home != null) try { using (Process.Start(new ProcessStartInfo(home, string.Join(" ", args.Select(t => "\"" + t.TrimEnd('\\') + "\"")) + " --parts \"" + AppDomain.CurrentDomain.BaseDirectory + ".\"") { UseShellExecute = false })) { } return 0; } catch (Exception e) { log(e.ToString()); }
             bool mine; using (var one = new Mutex(false, "Local\\SacraAncaria-Launcher" + Util.Sha(Encoding.UTF8.GetBytes(Home.Dir.ToLowerInvariant())).Substring(0, 8)))
             {
                 try { mine = one.WaitOne(again ? 15000 : 0); } catch (AbandonedMutexException) { mine = true; }                      // started again by itself: the first one is closing
@@ -119,7 +129,8 @@ namespace SacraAncaria
             var f = new System.Windows.Threading.DispatcherFrame(); var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
             t.Tick += (o, e) => { t.Stop(); f.Continue = false; }; t.Start(); System.Windows.Threading.Dispatcher.PushFrame(f);
         }
-        // Off the screen. `click`: names of buttons, one after the other; «!» waits for the end of the work, a number waits so many ms, «Scene:Name» shows that scene, «=help» is the small button that says so, «Drop:path|path» drags files in.
+        // Off the screen. `click`: names of buttons, one after the other; «!» waits for the end of the work, a number waits so many ms, «Scene:Name» shows that scene, «=help» is the small button that says so,
+        // «Rows.2» the third button of that list, «Rows:Deutsch» the one with that word, «Drop:path|path» drags files in.
         public static void Take(MainWindow m, string file, string click, bool go, string end)
         {
             SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(m.W.Dispatcher)); bool closed = false; m.W.Closed += (o, e) => closed = true;
@@ -130,24 +141,47 @@ namespace SacraAncaria
                 if (int.TryParse(c, out ms)) { Wait(ms); continue; }
                 if (c.StartsWith("Drop:")) { m.Give(c.Substring(5).Split('|')); Wait(300); continue; }
                 if (c.StartsWith("Scene:")) { m.scene = (Scene)Enum.Parse(typeof(Scene), c.Substring(6)); m.Show(); Wait(300); continue; }
-                object b = c.StartsWith("=") ? new[] { "B1", "B2", "B3", "B4" }.Select(n => w.FindName(n) as System.Windows.Controls.Button).First(k => k.IsVisible && (string)k.Content == Texts.T(c.Substring(1))) : w.FindName(c.Split('.')[0]); if (b is System.Windows.Controls.Panel) { var d = (DependencyObject)b; int n = int.Parse(c.Split('.')[1]); b = null; for (int i = 0; i < 200 && (b = Find(d, n)) == null; i++) Wait(50); }      // the rows come when the files are read
+                object b = c.StartsWith("=") ? new[] { "B1", "B2", "B3", "B4" }.Select(n => w.FindName(n) as System.Windows.Controls.Button).First(k => k.IsVisible && (string)k.Content == Texts.T(c.Substring(1))) : w.FindName(c.Split('.', ':')[0]);
+                if (b is System.Windows.Controls.Panel) { var d = (DependencyObject)b; string which = c.Substring(((FrameworkElement)b).Name.Length + 1); b = null; for (int i = 0; i < 200 && (b = Find(d, which)) == null; i++) Wait(50); }      // the rows come when the files are read
                 ((System.Windows.Controls.Primitives.ButtonBase)b).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); Wait(400);
             }
             if (closed) return; if (end == "!") while (m.busy && !closed) Wait(50); if (closed) return;
             var p = new System.Windows.Media.Imaging.RenderTargetBitmap(1920, 1140, 144, 144, System.Windows.Media.PixelFormats.Pbgra32); p.Render(w);
             var q = new System.Windows.Media.Imaging.PngBitmapEncoder(); q.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(p)); using (var s = File.Create(file)) q.Save(s);
             File.WriteAllText(file + ".txt", m.scene + "\r\n" + ((System.Windows.Controls.TextBlock)w.FindName("Big")).Text + "\r\n" + ((System.Windows.Controls.TextBlock)w.FindName("Note")).Text + "\r\n" + (((System.Windows.Controls.Button)w.FindName("Go")).IsVisible ? ((System.Windows.Controls.Button)w.FindName("Go")).Content : ""), Encoding.UTF8);
-            var said = new List<string>(); foreach (var n in new[] { "ModsHere", "ModsThere" }) Words((DependencyObject)w.FindName(n), n, said); File.WriteAllLines(file + ".liste.txt", said, Encoding.UTF8);
+            var said = new List<string>(); foreach (var n in new[] { "ModsHere", "ModsThere", "LangSay", "RowsTitle", "RowsText", "Rows", "News1", "News2" }) Words((DependencyObject)w.FindName(n), n, said); Cut(w, said); File.WriteAllLines(file + ".liste.txt", said, Encoding.UTF8);
             if (!m.busy) w.Close();
         }
-        // What is written in a list of the window: «ModsThere|text|…», «ModsThere|button|…».
+        // What is written in a list of the window: «ModsThere|text|…», «ModsThere|button|…»; of a tile all its lines, «*» if it is the chosen one, «-» if it cannot be pressed.
         static void Words(DependencyObject d, string name, List<string> l)
         {
-            var b = d as System.Windows.Controls.Button; if (b != null) { l.Add(name + "|button|" + b.Content); return; }
-            var t = d as System.Windows.Controls.TextBlock; if (t != null) l.AddRange(t.Inlines.OfType<System.Windows.Documents.Run>().Where(r => r.Text.Trim() != "").Select(r => name + "|text|" + r.Text.Trim()));
+            if (d is UIElement && !((UIElement)d).IsVisible) return; var b = d as System.Windows.Controls.Button; if (b != null) { l.Add(name + "|button|" + (b.Content as string ?? Tile(b))); return; }
+            var t = d as System.Windows.Controls.TextBlock; if (t != null) l.AddRange(t.Inlines.OfType<System.Windows.Documents.Run>().Where(r => r.Text.Trim() != "").Select(r => name + "|text|" + r.Text.Trim().Replace("\n", " ")));
             for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(d); i++) Words(System.Windows.Media.VisualTreeHelper.GetChild(d, i), name, l);
         }
-        static DependencyObject Find(DependencyObject d, int n) { var l = new List<DependencyObject>(); All(d, l); return n < l.Count ? l[n] : null; }
+        // What does not fit: «cut|text» for a button or a line of text that ends before its end, «scroll|name» for a list that has more than it shows.
+        static void Cut(DependencyObject d, List<string> l)
+        {
+            if (d is UIElement && !((UIElement)d).IsVisible) return; var t = d as System.Windows.Controls.TextBlock; var b = d as System.Windows.Controls.Button; var s = d as System.Windows.Controls.ScrollViewer;
+            if (s != null && s.ComputedVerticalScrollBarVisibility == Visibility.Visible) { var c = s.Content as FrameworkElement; l.Add("scroll|" + (c == null ? "" : c.Name)); }
+            if (t != null || b != null)
+            {
+                var e = (FrameworkElement)d; var r = new Rect(e.RenderSize); bool cut = false, inside = false; if (t != null && t.TextTrimming != TextTrimming.None) { var c = new System.Windows.Controls.TextBlock { Text = t.Text, FontFamily = t.FontFamily, FontSize = t.FontSize }; c.Measure(new Size(9999, 9999)); cut = c.DesiredSize.Width > t.ActualWidth + 1; }
+                for (DependencyObject p = d; p != null && !cut; p = System.Windows.Media.VisualTreeHelper.GetParent(p))
+                {
+                    var v = p as System.Windows.Media.Visual; if (v == null) break; inside |= p is System.Windows.Controls.ScrollContentPresenter; var g = System.Windows.Media.VisualTreeHelper.GetClip(v); if (g == null) continue; var q = p == d ? r : e.TransformToAncestor(v).TransformBounds(r);
+                    cut = q.Left < g.Bounds.Left - 1 || q.Right > g.Bounds.Right + 1 || !inside && (q.Top < g.Bounds.Top - 1 || q.Bottom > g.Bounds.Bottom + 1);      // inside a list that scrolls only the sides count
+                }
+                if (cut) l.Add("cut|" + (t != null ? t.Text : b.Content as string ?? b.Name));
+            }
+            for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(d); i++) Cut(System.Windows.Media.VisualTreeHelper.GetChild(d, i), l);
+        }
+        static string Tile(System.Windows.Controls.Button b) { var l = new List<string>(); var p = b.Content as DependencyObject; if (p != null) Words(p, "", l); return string.Join(" / ", l.Select(x => x.Split('|')[2])) + (b.Tag as string == "on" ? " *" : "") + (b.IsEnabled ? "" : " -"); }
+        static DependencyObject Find(DependencyObject d, string which)
+        {
+            int n; var l = new List<DependencyObject>(); All(d, l); if (int.TryParse(which, out n)) return n < l.Count ? l[n] : null;
+            return l.Find(x => (((System.Windows.Controls.Button)x).Content as string ?? Tile((System.Windows.Controls.Button)x)).Contains(which));
+        }
         static void All(DependencyObject d, List<DependencyObject> l) { for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(d); i++) { var c = System.Windows.Media.VisualTreeHelper.GetChild(d, i); if (c is System.Windows.Controls.Button) l.Add(c); else All(c, l); } }
     }
 #endif

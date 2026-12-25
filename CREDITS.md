@@ -8,9 +8,18 @@ Sacra Ancaria is built on the work of many people. Thank you!
 
 ## The engine
 
+Our engine is a modified version of [SacredBild](https://github.com/kirides/sacred-bild) 0.12.3 by **kirides** (GPL-3.0). Thank you! What comes from it:
+
+- Sacred running on Direct3D 12 and Direct3D 9 instead of its old Direct3D 7
+- any resolution, ultrawide screens and the ways of the window
+- its speed: the ground, the characters and most of the drawing are left to the graphics card
+- controllers, play over the network, and the text and speech files of every language
+- many fixes to the game itself
+
+The light, the new pictures and their reliefs, the living world, the menus, the map and the films are what we added to it.
+
 | | |
 |---|---|
-| [SacredBild](https://github.com/kirides/sacred-bild) by kirides, GPL-3.0 | the base of our engine |
 | [NVRHI](https://github.com/NVIDIA-RTX/NVRHI) by NVIDIA, MIT | Direct3D 12 |
 | [D3D12 Memory Allocator](https://github.com/GPUOpen-LibrariesAndSDKs/D3D12MemoryAllocator) and [Vulkan Memory Allocator](https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator) by AMD, MIT | graphics memory |
 | [DirectX-Headers](https://github.com/microsoft/DirectX-Headers) by Microsoft, MIT; [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) by the Khronos Group, Apache-2.0 / MIT | |

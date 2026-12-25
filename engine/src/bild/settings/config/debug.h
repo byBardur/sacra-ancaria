@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 
 // [Debug] in SacredBild.ini (read by config.cpp): diagnostics.
 namespace Config
@@ -29,7 +30,12 @@ namespace Config
         int storm = 0;                 // lightning every so many seconds, whatever the weather; 0 = when the rain has it
         float hour = -1.0f;            // the hour the light shows (22.3), whatever the game's clock says; -1 = the clock's. Only for looking at it
         int day = -1;                  // the day it shows (the snow, the lit windows), counted from the first of a new game; -1 = the clock's. Only for looking at it
+        int awake = 0;                 // of a hundred houses so many are lit in the evening (1000: all, all night); 0 = the usual share. Only for looking at it
+        int look = 0;                  // instead of the lit world what the light reads of it (Luce::look): 3 height over the ground, 4 row, 6 kind and glass
         int aura = 0;                  // the hero shows a resistance to blows (1), fire (2), magic (4), poison (8), whatever is worn. Only for looking at it
+        int lightBlink = 0;            // the light goes off and on by itself, as by its key, every so many ms
+        bool gentleStart = false;      // the lit world starts with few frames a second after a pause, as with [DDraw] Careful
+        int groundTrouble = 0;         // trouble for the ground on purpose, by bits: 1 odd states at its draws, 2 no buffers, 4 textures not to be had, 8 draws refused
         bool original = false;         // the game as it was, for a film's "before": none of Ancaria's pictures, its light and what it adds
         int ways = 0;                  // the tour's home and world: the window goes through its ways (WindowMode), so many seconds each; 0 = not
         std::string film;              // "movie\\Intro.wmv": played in the place of the first film of the start

@@ -5,12 +5,12 @@ Free, for anyone who owns the game. &nbsp; [Download](../../releases/latest) · 
 
 > **This is a beta.** Everything described here works on my PC; now it needs yours. If something goes wrong, [tell me](../../issues): the launcher prepares the file to send (**Help**), and **Remove** always puts the game back as it was. When version 1.0 is out the launcher tells you, and one press brings it.
 
-![A village at night, with lit windows and street lamps](docs/images/night.jpg)
+![A village at night, with lit windows, open doors and street lamps](docs/images/night.jpg)
 
 ## What it does
 
 - **The world repainted** at twice the resolution: terrain, buildings, trees, objects, always starting from the original art.
-- **A new light**, on DirectX 12: sun and moon with shadows, a real day and night, street lamps, lit windows, water that reflects, rain, fog and snow that settles.
+- **A new light**, on DirectX 12: sun and moon with shadows, a real day and night, street lamps, lit windows, open doors that light the ground in front of the house, water that reflects, rain, fog and snow that settles.
 - **A living world**: wind in the trees, falling leaves, smoking chimneys, footprints in the snow, butterflies, a thunderstorm now and then, eyes that shine in the dark, and no two beasts alike. One tick in the options turns it all off.
 - **A sharp and steady picture**, with a smooth zoom and a smooth walk, at any resolution, up to 4K and ultrawide.
 - **The world map** painted again, as large as your screen.
@@ -18,6 +18,7 @@ Free, for anyone who owns the game. &nbsp; [Download](../../releases/latest) · 
 - **New menus**: start page, hero selection, loading screens, options and mouse pointers, made for 4K and ultrawide too.
 - **The logos, the intro and the films** in 4K at 60 frames per second, with their original sound.
 - **A new 3D model for the wood elf** (optional, off unless you choose it: see the known problems).
+- **Nine languages**: English, Italian, German, French, Spanish, Polish, Czech, Japanese and Portuguese. One button in the launcher, *Language*, changes the whole game, our options and the launcher together.
 - **The same game underneath**: rules and balance are untouched, and no original file is lost.
 
 ## Two ways to play
@@ -41,7 +42,7 @@ The pictures are taken in the game, at 2560x1440.
 
 ## What you need
 
-- **Sacred Gold**, the English version from Steam or GOG. The mod does not contain the game.
+- **Sacred Gold** from Steam or GOG, the English edition; you can then play it in any of the nine languages. The mod does not contain the game.
 - **Windows 10 or 11**, 64 bit.
 - **A graphics card with DirectX 12.** Without one the game still runs, with the world and the light of before. I can test the mod on one PC only, with an RTX 4090: tell me how it goes on yours.
 - **About 17 GB** of free space.
@@ -100,9 +101,11 @@ Each of them is sold once in a game, so take care of it. The skill Trading lower
 
 **What does the launcher send?** Nothing about you. It asks this page for the news and for a newer version, and downloads the files from here. A newer launcher is accepted only with our signature.
 
+**How do I play in my language?** In the launcher press **Language** and choose it: the game, our options and the launcher change together, and you can change back whenever you like. The game's texts belong to the game, so we do not hand them out. If your copy lacks the language you want, the launcher opens the page of the language pack for Sacred on ModDB (1.4 GB): download it, and the launcher finds it and takes only the language you chose. English, Italian, German and Spanish have voices of their own; in the other languages you hear those that your game has. **Remove** takes away what it added.
+
 **Does it work online?** Not tested yet. For online games, for now, remove the mod or try it with friends who know, and always in Vanilla: whoever plays with you does not have the beasts of Nuova Ancaria.
 
-**Does it work with other mods?** The launcher has a page for them, **Other mods**: it recognizes those you already have and switches each of them on and off, and it adds the ones you download (a zip, rar or 7z file: drag it in). The game's own files never change, and a skin or a set of windows that you add is not covered by our pictures. Mods that bring graphics of their own (SacredBild, Ancaria Reforged, dgVoodoo2 and others) cannot run together with this one: the launcher puts them aside, and Remove puts them back. ReBorn is a game apart, with its own program: it stays as it is, without our graphics.
+**Does it work with other mods?** The launcher has a page for them, **Other mods**: it recognizes those you already have and switches each of them on and off, and it adds the ones you download (a zip, rar or 7z file: drag it in). Sacred Gear, also by kirides, starts together with our engine, as it does with SacredBild; we have not tried each of its mods. The game's own files never change, and a skin or a set of windows that you add is not covered by our pictures. Mods that bring graphics of their own (SacredBild, Ancaria Reforged, dgVoodoo2 and others) cannot run together with this one: the launcher puts them aside, and Remove puts them back. ReBorn is a game apart, with its own program: it stays as it is, without our graphics.
 
 **Steam repaired or updated the game and the mod is gone.** Open the launcher: it notices, and one press puts the files back.
 
@@ -113,8 +116,9 @@ Each of them is sold once in a game, so take care of it. The skill Trading lower
 - **Wood elf:** some of the game's armours do not fit the new model yet, and the body shows through in places. So she stays as in the game unless you choose the new one, in the launcher under **Help**.
 - **Characters and monsters** have the skins of the original game made sharper, but their shapes are still the original ones.
 - **A graphics card that stops:** on a player's laptop (RTX 4050) the card stopped within a second after the game came back from a film or from the map, most likely while it went from rest to full power. Should yours stop, the game says so and closes. From the next start on it uses the card more carefully and, since 0.9.2, asks an NVIDIA card to stay awake while the game is open. If it stops again, please send me the report (*Help*): it says what the card was doing. On a laptop this can help too: NVIDIA Control Panel, *Manage 3D settings*, `Sacred.exe`, *Power management mode*, *Prefer maximum performance*.
-- **The German version** of the game is accepted but has not been tried. Other versions are refused.
-- **The settings panel** (a small program, next to the game) is only in Italian for now, and is installed only if you choose Italian. The options inside the game are in English, German, French, Spanish and Italian.
+- **The German edition** of the game, which has a program file of its own, is accepted but has not been tried. Other editions are refused. This has nothing to do with the language you play in.
+- **Polish, Czech, Japanese and Portuguese:** I wrote the words that are ours (options, messages, the launcher) with an AI, and no native speaker has read them yet. If something sounds wrong, please tell me.
+- **The settings panel** (a small program, next to the game) is only in Italian for now, and is installed only if you choose Italian. The options inside the game are in all nine languages.
 - **Online play** has not been tested.
 - **Parts of the world** may still show the original art here and there: the last buildings and objects come with the next version.
 
@@ -149,7 +153,9 @@ Sacred was created by Ascaron. This is an unofficial fan project; all rights to 
 
 **Se Windows avvisa** che il programma è di un autore sconosciuto: manca una firma a pagamento. Se l'hai scaricato da questa pagina, premi *Ulteriori informazioni* e poi *Esegui comunque*.
 
-**Serve** Sacred Gold in inglese (Steam o GOG), Windows 10 o 11 e una scheda grafica con DirectX 12.
+**Serve** Sacred Gold nell'edizione inglese (Steam o GOG), Windows 10 o 11 e una scheda grafica con DirectX 12.
+
+**La lingua:** nel launcher premi **Lingua** e scegli: gioco, opzioni e launcher cambiano insieme. Sono nove: inglese, italiano, tedesco, francese, spagnolo, polacco, ceco, giapponese e portoghese; le voci sono tradotte in italiano, tedesco e spagnolo. I testi sono del gioco e non li distribuiamo noi: se al tuo manca la lingua che vuoi, il launcher ti apre la pagina del pacchetto lingue su ModDB (1,4 GB) e poi prende da lì solo quella.
 
 **Tasti:** F11 luce prima e dopo, Maiusc+F11 neve (F10 e Maiusc+F10 se hai Sacred Gear), Alt+Invio schermo intero o finestra, Ctrl+B foto, M mappa del mondo (si trascina col tasto destro). Il resto è nelle opzioni del gioco.
 

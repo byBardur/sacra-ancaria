@@ -7,11 +7,13 @@
 #include "settings/config/debug.h"
 #include "settings/config/render.h"
 #include "log.h"
+#include "room.h"
 
 #include <algorithm>
 #include <bit>
 #include <cstring>
 #include <mutex>
+#include <new>
 
 namespace DDrawRhi
 {
@@ -187,7 +189,7 @@ namespace DDrawRhi
 
     Surface::~Surface()
     {
-        if (m_stream && m_stream->goesAhead())
+        if (m_arriving)     // also when the processor has taken the picture since (materialize), and m_stream is gone
         {
             Arriving& a = arriving();
             std::scoped_lock lock(a.mutex);
@@ -533,7 +535,15 @@ namespace DDrawRhi
         if (m_kind == Kind::Texture && !m_gpuOnly)
         {
             m_cpuPitch = Format::pitch(m_format, w);
-            m_cpu.assign(size_t(m_cpuPitch) * Format::rows(m_format, h), 0);
+            try
+            {
+                m_cpu.assign(size_t(m_cpuPitch) * Format::rows(m_format, h), 0);
+            }
+            catch (const std::bad_alloc&)
+            {
+                LOG("NVRHI backend: no memory for a {}x{} {}", w, h, Format::name(m_format));
+                return DDERR_OUTOFMEMORY;
+            }
             m_dirty.store(true, std::memory_order_relaxed);
         }
         return DD_OK;
@@ -1370,6 +1380,7 @@ namespace DDrawRhi
     }
 
     bool Surface::writeSlice(Surface& src, RECT part, UINT slice)
+    try
     {
         if (!isArray() || slice >= slices() || src.m_kind != Kind::Texture || src.m_format != m_format)
         {
@@ -1402,8 +1413,9 @@ namespace DDrawRhi
             {
                 std::scoped_lock srcLock(src.m_lock);
                 stream = src.m_stream;
-                if (stream && stream->state.load(std::memory_order_acquire) == TextureStream::Job::Ready &&
-                    stream->upload.size() >= size_t(srcW) * src.height() * 4 && (!stream->source.picture || stream->source.picture->width == srcW))
+                TextureStream::Taken taken(stream.get());
+                if (taken && stream->upload.size() >= size_t(srcW) * src.height() * 4 &&
+                    (!stream->source.picture || stream->source.picture->width == srcW))
                 {
                     // Loaded and not drawn with yet: straight from the loaded pixels.
                     for (UINT row = 0; row < h; ++row)
@@ -1422,7 +1434,7 @@ namespace DDrawRhi
                         }
                         g_sheets.sheets.push_back({stream->source.slot, stream->source.offset, std::move(stream->upload)});
                         stream->letGo();
-                        stream->state.store(TextureStream::Job::Released, std::memory_order_release);
+                        taken.after = TextureStream::Job::Released;
                     }
                 }
             }
@@ -1521,6 +1533,11 @@ namespace DDrawRhi
         }
         changed();
         return true;
+    }
+    catch (const std::bad_alloc&)
+    {
+        TextureStream::noRoom();
+        return false;
     }
 
     bool Surface::copySlices(Surface& from, UINT count)
@@ -1760,12 +1777,13 @@ namespace DDrawRhi
                 t = nullptr;
             }
         }
-        if (!m_gpu)
+        if (!m_gpu && GetTickCount64() >= m_gpuAgain)
         {
             m_gpu = Context::device()->createTexture(m_deferredDesc);
             ++Context::counters().textures;
+            m_gpuAgain = m_gpu ? 0 : GetTickCount64() + 500;
         }
-        m_gpuDeferred = false;
+        m_gpuDeferred = !m_gpu;     // no room on the card now: the draws after half a second ask again
     }
 
     bool Surface::stream(const TextureStream::Source& source)
@@ -1803,6 +1821,7 @@ namespace DDrawRhi
             Arriving& a = arriving();
             std::scoped_lock lock(a.mutex);
             a.list.emplace_back(this, job);
+            m_arriving = true;
         }
         TextureStream::queue(job);
         return true;
@@ -1849,6 +1868,7 @@ namespace DDrawRhi
         std::scoped_lock context(Context::lock());
         std::scoped_lock lock(a.mutex);
         // Beside those the frame has drawn: a share of what waits, few on the way, many when everything around is new.
+        TextureStream::settle();
         int64_t budget = all ? INT64_MAX : std::min(std::max<int64_t>(TextureStream::waiting() / 6, 4 << 20), g_frameLeft.load());
         g_frameLeft = all ? INT64_MAX : g_frameLeft.load();
         std::erase_if(a.list, [&](auto& entry) {
@@ -1859,12 +1879,16 @@ namespace DDrawRhi
             }
             if (state == Job::Ready)
             {
-                budget -= entry.second->counted;
-                entry.first->streamUpload();
+                const uint32_t bytes = entry.second->counted;
+                if (!entry.first->streamUpload())
+                {
+                    return false;       // no room for it yet
+                }
+                budget -= bytes;
             }
             return true;
         });
-        g_frameLeft = kFrameBytes;
+        g_frameLeft = Room::share(4 << 20, kFrameBytes, 16);
     }
 
     bool Surface::ancaria() const
@@ -1900,17 +1924,18 @@ namespace DDrawRhi
         out.resize(size_t(w) * h * 4);
         {
             std::scoped_lock lock(m_lock);
-            if (m_stream && m_stream->state.load(std::memory_order_acquire) == TextureStream::Job::Ready &&
-                (m_stream->source.picture ? m_stream->source.picture->width == w && m_stream->upload.size() >= out.size()
-                                          : m_stream->upload.size() == out.size()))
+            if (TextureStream::Taken taken(m_stream.get()); taken)
             {
-                std::memcpy(out.data(), m_stream->upload.data(), out.size());
-                return true;
-            }
-            if (m_stream && m_stream->native && m_stream->state.load(std::memory_order_acquire) == TextureStream::Job::Ready &&
-                m_stream->upload.size() == size_t(w) * h * 2)
-            {
-                return toBgra8(m_format, m_desc.ddpfPixelFormat, m_stream->upload.data(), static_cast<int>(w * 2), w, h, out.data(), w * 4);
+                if (m_stream->source.picture ? m_stream->source.picture->width == w && m_stream->upload.size() >= out.size()
+                                             : m_stream->upload.size() == out.size())
+                {
+                    std::memcpy(out.data(), m_stream->upload.data(), out.size());
+                    return true;
+                }
+                if (m_stream->native && m_stream->upload.size() == size_t(w) * h * 2)
+                {
+                    return toBgra8(m_format, m_desc.ddpfPixelFormat, m_stream->upload.data(), static_cast<int>(w * 2), w, h, out.data(), w * 4);
+                }
             }
         }
         if (m_stream)
@@ -1937,12 +1962,12 @@ namespace DDrawRhi
         const AncariaPack::Picture* p = m_stream->source.picture;
         {
             std::scoped_lock lock(m_lock);
-            if (!m_gpu && m_stream->state.load(std::memory_order_acquire) == TextureStream::Job::Ready && m_stream->upload.size() == p->colorBytes)
+            if (TextureStream::Taken taken(m_gpu ? nullptr : m_stream.get()); taken && m_stream->upload.size() == p->colorBytes)
             {
                 out.swap(m_stream->upload);
                 relief.swap(m_stream->relief);
                 m_stream->letGo();
-                m_stream->state.store(TextureStream::Job::Released, std::memory_order_release);
+                taken.after = TextureStream::Job::Released;
                 picture = p;
                 return true;
             }
@@ -1962,10 +1987,10 @@ namespace DDrawRhi
     void Surface::releaseStreamPixels()
     {
         std::scoped_lock lock(m_lock);
-        if (m_stream && !m_gpu && m_stream->state.load(std::memory_order_acquire) == TextureStream::Job::Ready)
+        if (TextureStream::Taken taken(m_gpu ? nullptr : m_stream.get()); taken)
         {
             m_stream->letGo();
-            m_stream->state.store(TextureStream::Job::Released, std::memory_order_release);
+            taken.after = TextureStream::Job::Released;
         }
     }
 
@@ -1982,16 +2007,21 @@ namespace DDrawRhi
             m_streamUploaded.store(true, std::memory_order_release);
             return true;
         case TextureStream::Job::Ready:
-            if (m_stream->counted && g_frameLeft <= 0)
+        {
+            if ((m_stream->goesAhead() && g_frameLeft <= 0) || Room::left() < 24 << 20)
             {
                 return false;       // in the next frame
             }
             ensureGpu();
-            if (!m_gpu)
+            TextureStream::Taken taken(m_gpu ? m_stream.get() : nullptr);
+            if (!taken)
             {
                 return false;
             }
-            g_frameLeft -= m_stream->counted;
+            if (m_stream->goesAhead())
+            {
+                g_frameLeft -= m_stream->counted;
+            }
             if (const AncariaPack::Picture* p = m_stream->source.picture)
             {
                 Context::Cmd* cmd = Context::commands();
@@ -2033,9 +2063,10 @@ namespace DDrawRhi
                 alphaFrom(m_stream->upload.data(), size_t(width()) * 4, 0, 0, width(), height(), false);
             }
             m_stream->letGo();
-            m_stream->state.store(TextureStream::Job::Uploaded, std::memory_order_relaxed);
+            taken.after = TextureStream::Job::Uploaded;
             m_streamUploaded.store(true, std::memory_order_release);
             return true;
+        }
         case TextureStream::Job::Released:
             // Drawn with after all: loaded again (transparent until then, as when it first came).
             m_stream->state.store(TextureStream::Job::Queued, std::memory_order_release);
@@ -2047,6 +2078,7 @@ namespace DDrawRhi
     }
 
     bool Surface::materialize()
+    try
     {
         std::scoped_lock lock(m_lock);
         std::vector<uint8_t> pixels;
@@ -2072,6 +2104,11 @@ namespace DDrawRhi
         TextureStream::countReadOnTheSpot();
         return true;
     }
+    catch (const std::bad_alloc&)
+    {
+        TextureStream::noRoom();
+        return false;
+    }
 
     nvrhi::ITexture* Surface::texture()
     {
@@ -2092,6 +2129,10 @@ namespace DDrawRhi
                 {
                     return sharper;
                 }
+            }
+            if (!m_gpu)
+            {
+                return Context::clearTexture();     // no room for it yet
             }
             if (m_dirty.load(std::memory_order_relaxed) && m_lock.try_lock())
             {

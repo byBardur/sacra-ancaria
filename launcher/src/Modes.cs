@@ -147,7 +147,7 @@ namespace SacraAncaria
     // never a picture of the memory. The name of the person and of the computer are taken out.
     public static class Report
     {
-        static readonly string[] Files = { "SacredBild.log", "SacredBild.prev.log", "SacredBild.prev2.log", "SacredBild.ini", "remaster\\sacred_motore.log", "remaster\\sacred_motore.ini", Engine.KEEP + "\\state.json" };
+        static readonly string[] Files = { "SacredBild.log", "SacredBild.prev.log", "SacredBild.prev2.log", "SacredBild.ini", "remaster\\sacred_motore.log", "remaster\\sacred_motore.ini", "remaster\\lingue.json", Engine.KEEP + "\\state.json" };
         public static string Clean(string t)
         {
             foreach (var x in new[] { Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.UserName, Environment.MachineName })
@@ -162,7 +162,8 @@ namespace SacraAncaria
                 Action<string, string> add = (n, t) => { using (var w = new StreamWriter(z.CreateEntry(n, CompressionLevel.Optimal).Open(), new UTF8Encoding(false))) w.Write(Clean(t)); };
                 add("facts.txt", facts);
                 string card; try { card = Card(); } catch (Exception e) { card = "not readable: " + e.Message; }
-                add("windows.txt", card);
+                string power; try { power = Power(); } catch (Exception e) { power = "not readable: " + e.Message; }
+                add("windows.txt", card.TrimEnd() + "\r\n\r\n" + power);
                 if (File.Exists(log)) add("launcher.log", Tail(log));
                 if (game != null) foreach (var n in Files) if (File.Exists(Path.Combine(game, n))) add(Path.GetFileName(n), Tail(Path.Combine(game, n)));
             }
@@ -171,15 +172,24 @@ namespace SacraAncaria
         // What Windows noted about the graphics card in the last two weeks, newest first: when a card stops, the reason is often only there. (4123: that HDR could be on.)
         static string Card()
         {
-            const string q = "*[System[Provider[@Name='nvlddmkm' or @Name='Display' or @Name='amdkmdag' or @Name='amduw23g' or @Name='igfxn' or @Name='igfxnd'] and Level > 0 and Level < 4 and EventID != 4123 and TimeCreated[timediff(@SystemTime) < 1209600000]]]";
+            return Noted("Provider[@Name='nvlddmkm' or @Name='Display' or @Name='amdkmdag' or @Name='amduw23g' or @Name='igfxn' or @Name='igfxnd'] and Level > 0 and Level < 4 and EventID != 4123", 60, "nothing about the graphics card in the last two weeks");
+        }
+        // ... and about power: 41 the computer went off without shutting down (its first number: 0 the current was gone or the button held, else the stop code), 86 and 88 too hot, 105 mains or battery (True/False, what is left, what fits in), 524 battery empty; and what the hardware reports of itself.
+        static string Power()
+        {
+            return Noted("((Provider[@Name='Microsoft-Windows-Kernel-Power'] and (EventID=41 or EventID=86 or EventID=88 or EventID=105 or EventID=524)) or (Provider[@Name='Microsoft-Windows-WHEA-Logger'] and Level > 0 and Level < 4))", 60, "nothing about power and hardware in the last two weeks");
+        }
+        static string Noted(string which, int most, string nothing)
+        {
+            string q = "*[System[" + which + " and TimeCreated[timediff(@SystemTime) < 1209600000]]]";
             var o = new StringBuilder(); int n = 0;
             using (var r = new EventLogReader(new EventLogQuery("System", PathType.LogName, q) { ReverseDirection = true }))
-                for (EventRecord e; n < 60 && (e = r.ReadEvent()) != null; n++) using (e)
+                for (EventRecord e; n < most && (e = r.ReadEvent()) != null; n++) using (e)
                 {
                     string what = string.Join(" ", e.Properties.Where(p => !(p.Value is byte[])).Select(p => Convert.ToString(p.Value, CultureInfo.InvariantCulture))).Trim();
                     o.Append(e.TimeCreated.HasValue ? e.TimeCreated.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) : "?").Append(' ').Append(e.ProviderName).Append(' ').Append(e.Id).Append(": ").AppendLine(what.Length > 300 ? what.Substring(0, 300) : what);
                 }
-            return n == 0 ? "nothing about the graphics card in the last two weeks" : o.ToString();
+            return n == 0 ? nothing : o.ToString();
         }
         static string Tail(string path)                                                                // the last 4 MB are plenty
         {

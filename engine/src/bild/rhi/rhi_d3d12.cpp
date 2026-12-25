@@ -879,8 +879,11 @@ namespace Rhi::Detail
                             m_identity.driver = static_cast<uint64_t>(umd.QuadPart);
                         }
                         m_adapterName = narrow(desc.Description);
-                        m_videoMemory = desc.DedicatedVideoMemory;
-                        LOG("RHI: Direct3D 12: adapter {} ({} MB video memory), driver {}", m_adapterName, desc.DedicatedVideoMemory >> 20,
+                        // To a 32-bit program the description says three gigabytes at most, whatever the card has. What Windows lets it have
+                        // of them is the whole figure.
+                        uint64_t used = 0, budget = 0;
+                        m_videoMemory = memoryNow(used, budget) && budget ? budget : desc.DedicatedVideoMemory;
+                        LOG("RHI: Direct3D 12: adapter {} ({} MB video memory), driver {}", m_adapterName, m_videoMemory >> 20,
                             driverName(m_identity.vendor, m_identity.driver));
                         return true;
                     }

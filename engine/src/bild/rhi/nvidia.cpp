@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <string>
 #include <thread>
 
 // The library has one export, which gives its functions by number: those of nvapi_interface.h, the types as in nvapi.h (github.com/NVIDIA/nvapi, MIT).
@@ -16,6 +17,7 @@ namespace
         kSetSleepMode = 0xAC1CA9E0,
         kEnumPhysicalGpus = 0xE5AC921F,
         kGetCurrentPstate = 0x927DA4F6,
+        kGetPerfDecreaseInfo = 0x7F7F4600,
     };
 
     // NvAPI_D3D_SetSleepMode's.
@@ -43,6 +45,27 @@ namespace
         }();
         return s_query ? reinterpret_cast<F>(s_query(number)) : nullptr;
     }
+
+    // NVAPI_GPU_PERF_DECREASE: what holds the card back.
+    std::string heldBack(uint32_t why)
+    {
+        struct Reason
+        {
+            uint32_t bit;
+            const char* name;
+        };
+        static constexpr Reason kReasons[] = {{1, "heat"}, {2, "its power limit"}, {4, "the change to the battery"}, {8, "a program"},
+            {16, "too little power"}, {0x80000000, "something not named"}};
+        std::string all;
+        for (const Reason& r : kReasons)
+        {
+            if (why & r.bit)
+            {
+                all += (all.empty() ? ", held back by " : " and ") + std::string(r.name);
+            }
+        }
+        return all;
+    }
 }
 
 void Rhi::Nvidia::stayAwake(IUnknown* device)
@@ -59,6 +82,7 @@ void Rhi::Nvidia::watchPower()
     using Gpu = void*;
     const auto list = function<int(__cdecl*)(Gpu*, uint32_t*)>(kEnumPhysicalGpus);
     const auto state = function<int(__cdecl*)(Gpu, int*)>(kGetCurrentPstate);
+    const auto reason = function<int(__cdecl*)(Gpu, uint32_t*)>(kGetPerfDecreaseInfo);
     Gpu gpus[64] = {};
     uint32_t count = 0;
     if (!list || !state || list(gpus, &count) != 0 || !count)
@@ -66,9 +90,10 @@ void Rhi::Nvidia::watchPower()
         LOG("RHI: NVIDIA: the card's power state can't be read");
         return;
     }
-    std::thread([state, gpu = gpus[0]] {
+    std::thread([state, reason, gpu = gpus[0]] {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
         int before = -1;
+        uint32_t told = 0;      // the reasons already told of this state
         for (int changes = 0; changes < 400;)
         {
             int now = -1;
@@ -77,9 +102,15 @@ void Rhi::Nvidia::watchPower()
                 LOG("RHI: NVIDIA: the card no longer tells its power state");
                 return;
             }
-            if (now != before)
+            uint32_t why = 0;
+            if (!reason || reason(gpu, &why) != 0)
             {
-                LOG("RHI: NVIDIA: power state P{}", now);
+                why = 0;
+            }
+            if (now != before || (why & ~told))
+            {
+                LOG("RHI: NVIDIA: power state P{}{}", now, heldBack(why));
+                told = now != before ? why : told | why;
                 before = now;
                 ++changes;
             }

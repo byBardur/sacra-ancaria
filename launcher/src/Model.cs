@@ -91,6 +91,7 @@ namespace SacraAncaria
         // The new file takes the place of the old one in one step, or not at all.
         public static void Replace(string from, string to)
         {
+            if (File.Exists(to) && (File.GetAttributes(to) & FileAttributes.ReadOnly) != 0) Normal(to);                                             // Windows never replaces a read-only file
             Patient(() => { if (!MoveFileEx(from, to, 1 | 8)) { int e = Marshal.GetHRForLastWin32Error(); throw new IOException(to, e); } });
         }
 

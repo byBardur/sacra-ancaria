@@ -2351,25 +2351,94 @@ namespace DDrawRhi
         {
             return true;
         }
-        // What the fixed-function pipeline would do with pretransformed vertices that the ground mode doesn't.
-        if (m_rs[D3DRENDERSTATE_FOGENABLE])
+        // The game's ground always comes with the same states, and the shaders do what those say. What the device holds otherwise at the
+        // moment (another of the game's threads changes them too, SpriteFilter wants its own sampling) is borrowed for this draw and given
+        // back after it. Refused instead, a single draw cost the ground, and Ancaria's light with it, until the game was started again.
+        struct Borrowed
         {
-            return false;
-        }
-        // [Render] GroundOnePass: the shader blends the layers as the game's passes do (ff.hlsl's groundOnePass), which is
-        // what this state says; anything else is drawn by the passes.
-        if (onePass && (!m_rs[D3DRENDERSTATE_ALPHABLENDENABLE] || m_rs[D3DRENDERSTATE_SRCBLEND] != D3DBLEND_SRCALPHA ||
-            m_rs[D3DRENDERSTATE_DESTBLEND] != D3DBLEND_INVSRCALPHA || m_rs[D3DRENDERSTATE_ALPHATESTENABLE] ||
-            m_rs[D3DRENDERSTATE_ZENABLE] != D3DZB_FALSE ||
-            (Config::render.spriteFilter && m_tss[0][D3DTSS_MAGFILTER] == D3DTFG_POINT)))
-        {
-            return false;
-        }
-        for (DWORD stage = 0; stage < kShaderStages && m_tss[stage][D3DTSS_COLOROP] != D3DTOP_DISABLE; ++stage)
-        {
-            if (m_tss[stage][D3DTSS_TEXCOORDINDEX] > 1 || m_tss[stage][D3DTSS_TEXTURETRANSFORMFLAGS] != D3DTTFF_DISABLE)
+            explicit Borrowed(Device& d) : device(d) {}
+            ~Borrowed()
             {
-                return false;
+                while (count)
+                {
+                    --count;
+                    *was[count].first = was[count].second;
+                    device.m_vsDirty = device.m_psDirty = true;
+                }
+            }
+            void need(DWORD& state, DWORD value)
+            {
+                if (state != value)
+                {
+                    was[count++] = {&state, state};
+                    state = value;
+                    device.m_vsDirty = device.m_psDirty = true;
+                }
+            }
+            Device& device;
+            std::array<std::pair<DWORD*, DWORD>, 40> was;
+            size_t count = 0;
+        } own(*this);
+        own.need(m_rs[D3DRENDERSTATE_FOGENABLE], FALSE);
+        own.need(m_rs[D3DRENDERSTATE_ZENABLE], D3DZB_FALSE);
+        own.need(m_rs[D3DRENDERSTATE_ZWRITEENABLE], FALSE);
+        own.need(m_rs[D3DRENDERSTATE_STENCILENABLE], FALSE);
+        own.need(m_rs[D3DRENDERSTATE_ALPHATESTENABLE], FALSE);
+        own.need(m_rs[D3DRENDERSTATE_SPECULARENABLE], FALSE);
+        if (m_rs[D3DRENDERSTATE_CULLMODE] == D3DCULL_CW)
+        {
+            own.need(m_rs[D3DRENDERSTATE_CULLMODE], D3DCULL_NONE);      // seen from above it is there either way
+        }
+        own.need(m_rs[D3DRENDERSTATE_ALPHABLENDENABLE], TRUE);
+        own.need(m_rs[D3DRENDERSTATE_SRCBLEND], D3DBLEND_SRCALPHA);
+        own.need(m_rs[D3DRENDERSTATE_DESTBLEND], D3DBLEND_INVSRCALPHA);
+        const bool named = onePass || (arrays && arrays[0]), two = named && !onePass && arrays[1];
+        for (DWORD stage = 0; stage < 2; ++stage)
+        {
+            DWORD* t = m_tss[stage];
+            own.need(t[D3DTSS_TEXCOORDINDEX], stage);
+            own.need(t[D3DTSS_TEXTURETRANSFORMFLAGS], D3DTTFF_DISABLE);
+            own.need(t[D3DTSS_ADDRESSU], D3DTADDRESS_WRAP);
+            own.need(t[D3DTSS_ADDRESSV], D3DTADDRESS_WRAP);
+            if (Config::render.spriteFilter && (onePass || m_light) && t[D3DTSS_MAGFILTER] == D3DTFG_POINT)
+            {
+                own.need(t[D3DTSS_MAGFILTER], D3DTFG_LINEAR);
+            }
+        }
+        if (named)
+        {
+            // One texture and the light on it; of two the second is the first one's mask.
+            DWORD* t = m_tss[0];
+            own.need(t[D3DTSS_COLOROP], D3DTOP_MODULATE);
+            own.need(t[D3DTSS_COLORARG1], D3DTA_TEXTURE);
+            own.need(t[D3DTSS_COLORARG2], D3DTA_DIFFUSE);
+            own.need(t[D3DTSS_ALPHAOP], D3DTOP_MODULATE);
+            own.need(t[D3DTSS_ALPHAARG1], two ? D3DTA_DIFFUSE : D3DTA_TEXTURE);
+            own.need(t[D3DTSS_ALPHAARG2], D3DTA_DIFFUSE);
+            t = m_tss[1];
+            own.need(t[D3DTSS_COLOROP], two ? D3DTOP_SELECTARG2 : D3DTOP_DISABLE);
+            own.need(t[D3DTSS_COLORARG1], D3DTA_TEXTURE);
+            own.need(t[D3DTSS_COLORARG2], D3DTA_CURRENT);
+            own.need(t[D3DTSS_ALPHAOP], two ? D3DTOP_SELECTARG1 : D3DTOP_DISABLE);
+            own.need(t[D3DTSS_ALPHAARG1], D3DTA_TEXTURE);
+            own.need(t[D3DTSS_ALPHAARG2], D3DTA_CURRENT);
+        }
+        static int s_told = 0;
+        static std::string s_last;
+        if (own.count && s_told < 20)
+        {
+            std::string held;
+            for (size_t i = 0; i < own.count; ++i)
+            {
+                const auto [at, value] = own.was[i];
+                const bool render = at >= m_rs && at < m_rs + kRenderStates;
+                const size_t n = render ? at - m_rs : at - m_tss[0];
+                held += render ? Fmt::format(" {}={}", n, value) : Fmt::format(" stage {}.{}={}", n / kStageStates, n % kStageStates, value);
+            }
+            if (held != s_last)
+            {
+                LOG("NVRHI backend: ground: drawn with states of its own, the device held{}{}", held, ++s_told == 20 ? " (not told again)" : "");
+                s_last = std::move(held);
             }
         }
         Context::Cmd* cmd = Context::commands();

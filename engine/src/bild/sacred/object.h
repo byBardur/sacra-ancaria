@@ -21,14 +21,15 @@ namespace Sacred
         const Vtable* vtable;
         uint8_t _04[0x0C - 0x04];
         uint32_t id;                // ids with bit 31 set are not objects
-        uint8_t _10[0x1C - 0x10];
+        uint32_t type;              // the record of Items.pak it is made from; the text of the same number is its name
+        uint8_t _14[0x1C - 0x14];
         int32_t x, y;               // world position (the walk at ENG 004FB7E0 steps it)
 
         // This object as a cCreature, nullptr if it is none (MSVC's dynamic_cast on the game's type descriptors).
         cCreature* asCreature();
     };
     static_assert(offsetof(cObject::Vtable, pickCategory) == 0x24);
-    static_assert(offsetof(cObject, id) == 0x0C);
+    static_assert(offsetof(cObject, id) == 0x0C && offsetof(cObject, type) == 0x10);
     static_assert(offsetof(cObject, x) == 0x1C && offsetof(cObject, y) == 0x20);
 
     struct cCreature : cObject

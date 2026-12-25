@@ -22,6 +22,7 @@
 #include "render/granny_parallel.h"
 #include "render/ground_mesh.h"
 #include "render/ground_quads.h"
+#include "game/beasts.h"
 #include "game/language.h"
 #include "diag/layout_check.h"
 #include "perf/map_cache.h"
@@ -124,11 +125,11 @@ bool Sacred::resolveAddresses()
     }
     else
     {
-        // Only the language feature uses these; a build without them (SacredClosedNet.exe) just does not get it.
+        // Only the language and the names of the beasts use these; a build without them (SacredClosedNet.exe) just does not get it.
         const size_t optionalMissing = Sig::resolve(kOptionalAddressSigs);
         if (optionalMissing)
         {
-            LOG("{} optional addresses not found: the language setting stays off", optionalMissing);
+            LOG("{} optional addresses not found: the language setting or the names of the beasts stay off", optionalMissing);
         }
     }
     if (missing)
@@ -177,6 +178,7 @@ void Sacred::installHooks()
     GrannyParallel::install();
     SkinCheck::install();
     Language::install();
+    Beasts::install();
     if (Patch::commit())
     {
         LOG("Game hooks installed");

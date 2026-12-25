@@ -51,7 +51,8 @@ namespace DDrawRhi::Luce
             uint32_t orme[4];           // the prints in the snow, in the upload ring (16-byte elements): where they are, their squares, the squares' lists; squares in a row (0: none)
             float volo[4], ali[4];      // the shadow of a bird: where, pixels for one of the game's, how dark (0: none); where it flies to, half its span now
             float pesci[kFish * 2][4], anelli[kRings][4];       // fish and the rings they leave (luce.h)
-            uint32_t quanti[4];         // how many of both
+            uint32_t quanti[4];         // how many of both, and of the open doors
+            float vani[kDoorways][2][4];
         };
         static_assert(sizeof(Ora) % 16 == 0);
         struct Passo
@@ -163,6 +164,7 @@ namespace DDrawRhi::Luce
             int look = 0;
             nvrhi::TimerQueryHandle timers[4];
             bool timerBusy[4] = {};
+            uint64_t timerSerial[4] = {};                   // of the list it is in: NVRHI sets the query up on the thread that hands that over
             uint32_t timer = 0;
             float ms = 0.0f;
         };
@@ -401,8 +403,9 @@ namespace DDrawRhi::Luce
             g.out = shown(F::RGBA8_UNORM, "luce out", 0);
             // What the picture says of every lamp (luce.hlsl's Posa), and the same of the frame before: where it stands, how strong it is,
             // which one it is.
+            // Two more rows: the open doors.
             const auto table = [&](const char* name) {
-                return dev->createTexture(nvrhi::TextureDesc().setWidth(kLamps).setHeight(3).setFormat(F::RGBA32_FLOAT)
+                return dev->createTexture(nvrhi::TextureDesc().setWidth(kLamps).setHeight(5).setFormat(F::RGBA32_FLOAT)
                     .setIsUAV(true).setDebugName(name).setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));
             };
             const nvrhi::TextureHandle lamps = g.lamps = table("luce lamps");
@@ -787,6 +790,13 @@ namespace DDrawRhi::Luce
             hawk(o, v, left, top, fine);
             o.quanti[0] = v.fish ? std::min(v.fishes, kFish) : 0;
             o.quanti[1] = v.ring ? std::min(v.rings, kRings) : 0;
+            o.quanti[2] = std::min(v.doorways, kDoorways);
+            for (uint32_t i = 0; i < o.quanti[2]; ++i)
+            {
+                const Doorway& d = v.doorway[i];
+                const float at[2][4] = {{d.x0 + left, d.row0 + top, d.x1 + left, d.row1 + top}, {d.height, d.sill, d.wall, d.lit}};
+                std::memcpy(o.vani[i], at, sizeof(at));
+            }
             for (uint32_t i = 0; i < o.quanti[0]; ++i)
             {
                 std::memcpy(o.pesci[2 * i], &v.fish[i], sizeof(Fish));
@@ -1156,6 +1166,7 @@ namespace DDrawRhi::Luce
         {
             cmd->beginTimerQuery(g.timers[timer]);
         }
+        const bool found = (o.lampade > 0 && o.nLamp) || (o.vetro > 0 && o.quanti[2]);        // what Posa looks for in the picture
         const auto run = [&](const Step& s) {
             switch (s.when)
             {
@@ -1172,13 +1183,13 @@ namespace DDrawRhi::Luce
                 }
                 break;
             case When::AnyLamp:
-                if (!(o.lampade > 0) || !o.nLamp)
+                if (!found)
                 {
                     return;
                 }
                 break;
             case When::CopyLamps:
-                if (o.lampade > 0 && o.nLamp)
+                if (found)
                 {
                     cmd->copyTexture(g.lampsBefore, nvrhi::TextureSlice(), g.lamps, nvrhi::TextureSlice());
                 }
@@ -1353,6 +1364,7 @@ namespace DDrawRhi::Luce
         {
             cmd->endTimerQuery(g.timers[timer]);
             g.timerBusy[timer] = true;
+            g.timerSerial[timer] = Context::recordingSerial();
             g.timer = (timer + 1) % std::size(g.timers);
         }
         return g.out;
@@ -1420,7 +1432,7 @@ namespace DDrawRhi::Luce
         nvrhi::IDevice* dev = Context::device();
         for (size_t i = 0; i < std::size(g.timers); ++i)
         {
-            if (dev && g.timerBusy[i] && dev->pollTimerQuery(g.timers[i]))
+            if (dev && g.timerBusy[i] && Context::serialDone(g.timerSerial[i]) && dev->pollTimerQuery(g.timers[i]))
             {
                 g.ms = dev->getTimerQueryTime(g.timers[i]) * 1000.0f;
                 dev->resetTimerQuery(g.timers[i]);

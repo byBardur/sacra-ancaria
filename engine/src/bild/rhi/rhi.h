@@ -76,7 +76,7 @@ namespace Rhi
     const std::string& adapterName();
     // Direct3D 12: which adapter it is, for a device of another kind on the same one. False: not known.
     bool adapter(LUID& luid);
-    // The adapter's own memory in bytes; 0: not known. Where the memory is unified it says nothing.
+    // How much memory of the adapter's own there was for us at the start, in bytes; 0: not known. Where the memory is unified it says nothing.
     uint64_t videoMemory();
     // For the log: "1432 of 5178 MB", what the process takes of it now and what Windows lets it have; "?": not known.
     std::string memoryNow();

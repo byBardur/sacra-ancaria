@@ -67,6 +67,34 @@ namespace nvrhi::d3d12
         }
 #endif
 
+        // sacred-bild: pipeline cache, as for the graphics ones (d3d12-graphics.cpp). The name: "c" and an FNV-1a of the root signature
+        // and the bytecode.
+        std::wstring name;
+        if (m_Context.pipelineLibrary)
+        {
+            uint64_t h = 1469598103934665603ull;
+            const auto mix = [&h](const void* data, size_t size) {
+                const auto* bytes = static_cast<const uint8_t*>(data);
+                for (size_t i = 0; i < size; ++i)
+                {
+                    h = (h ^ bytes[i]) * 1099511628211ull;
+                }
+            };
+            mix(&pRS->blobHash, sizeof(pRS->blobHash));
+            mix(desc.CS.pShaderBytecode, desc.CS.BytecodeLength);
+            wchar_t text[18];
+            swprintf_s(text, L"c%016llx", static_cast<unsigned long long>(h));
+            name = text;
+            AcquireSRWLockExclusive(m_Context.pipelineLibraryLock);
+            const HRESULT loaded = m_Context.pipelineLibrary->LoadComputePipeline(name.c_str(), &desc, IID_PPV_ARGS(&pipelineState));
+            ReleaseSRWLockExclusive(m_Context.pipelineLibraryLock);
+            if (SUCCEEDED(loaded) && pipelineState)
+            {
+                return pipelineState;
+            }
+            pipelineState = nullptr;
+        }
+
         const HRESULT hr = m_Context.device->CreateComputePipelineState(&desc, IID_PPV_ARGS(&pipelineState));
 
         if (FAILED(hr))
@@ -75,12 +103,21 @@ namespace nvrhi::d3d12
             return nullptr;
         }
 
+        if (!name.empty())
+        {
+            AcquireSRWLockExclusive(m_Context.pipelineLibraryLock);
+            m_Context.pipelineLibrary->StorePipeline(name.c_str(), pipelineState);     // fails if the name is there: kept
+            ReleaseSRWLockExclusive(m_Context.pipelineLibraryLock);
+        }
+
         return pipelineState;
     }
 
     ComputePipelineHandle Device::createComputePipeline(const ComputePipelineDesc& desc)
     {
         RefCountPtr<RootSignature> pRS = getRootSignature(desc.bindingLayouts, false);
+        if (!pRS)
+            return nullptr;     // sacred-bild: the device is gone
         RefCountPtr<ID3D12PipelineState> pPSO = createPipelineState(desc, pRS);
 
         if (pPSO == nullptr)

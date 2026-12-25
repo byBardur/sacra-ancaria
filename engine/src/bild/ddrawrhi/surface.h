@@ -306,6 +306,7 @@ namespace DDrawRhi
         // The mask of all of the texture from BGRA8 rows; of the rectangle at (x, y), the rest kept.
         void alphaFrom(const uint8_t* bgra, size_t pitch, UINT x, UINT y, UINT w, UINT h, bool keepRest);
         std::shared_ptr<TextureStream::Job> m_stream;   // streamed: no m_cpu
+        bool m_arriving = false;                        // it was put on the list of uploadReady()
         std::atomic<int32_t> m_eyes{-1};                // eyes(), once known
         std::atomic<bool> m_streamUploaded{false};      // m_stream's pixels are in m_gpu: texture() needs no lock
         // A streamed texture gets its GPU texture when first drawn with (sheets only used through the atlas's sprite
@@ -313,6 +314,7 @@ namespace DDrawRhi
         nvrhi::TextureDesc m_deferredDesc;
         nvrhi::Format m_ownFormat = nvrhi::Format::UNKNOWN;     // of the texture made with the surface, before stream()
         bool m_gpuDeferred = false;
+        uint64_t m_gpuAgain = 0;        // GetTickCount64() from which on it is asked for again, once refused
         void ensureGpu();     // takes the Context lock
         UINT m_cpuPitch = 0;
         std::atomic<bool> m_dirty{false};

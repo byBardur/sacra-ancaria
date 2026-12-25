@@ -366,6 +366,11 @@ namespace Sacred::Addr
     // Texts by id (sacred/text.h).
     inline Cdecl<cTextResources*()> textResources_instance{}; // ENG 006725E0
     inline Thiscall<const wchar_t* const*(cTextResources* self, uint32_t id)> textResources_get{}; // ENG 00672C90
+    // The box of a horse: under the pointer (thiscall on the horse, which writes it to `out`), and the stable's window, which shows the
+    // horse with this object id. Both ask horseClassText for the number of a text: 9069 and the class, 1 to 9 (above that it is 9).
+    inline Thiscall<uint32_t(cCreature* self, void* out)> cCreature_horseTip{}; // ENG 0055C9F0
+    inline Thiscall<uint32_t(void* self, uint32_t id)> cUI_Horse_show{};        // ENG 006BEB90
+    inline Thiscall<uint32_t(void* self, uint32_t horseClass)> horseClassText{}; // ENG 004267A0
     inline Global<cFontManager*> g_pFontManager{};      // ENG 00CDCA70
     // The Underworld add-on is there (the portal message box lists its 14th portal, the island).
     inline Global<uint8_t> g_hasAddon{};                // ENG 0182EBEC

@@ -1455,6 +1455,7 @@ int main(int argc, char** argv)
         else if (value("--scarto=") && sscanf_s(v, "%lf,%lf", &moveX, &moveY) == 2) WorldLight::holdCamera(moveX, moveY);    // drawn that far beside the camera
         else if (value("--sposta=") && sscanf_s(v, "%lf,%lf", &moveX, &moveY) == 2) moved = true;                             // the camera itself moved (world's pixels)
         else if (value("--giorno=")) s.day = std::atoi(v);
+        else if (value("--sveglie=")) Config::debug.awake = std::atoi(v);
         else if (value("--nevicate=")) Config::render.snow = std::clamp(std::atoi(v), 0, 2);
         else if (value("--manto="))                         // the snow that lies, and how thick it falls: --manto=1,0.7
         {

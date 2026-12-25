@@ -2,6 +2,31 @@
 #include <algorithm>
 #include <array>
 
+// [DDraw] Careful: how fast the frames of the lit world may come after it stood still (a film, the map, another window) or was without its
+// light. The one card known to give up did so within a second or two of such a start, when it goes from hardly any work to all of it at
+// once: so it gets a third of it first, then two thirds (that one shows 90 frames a second). Nothing here knows the game either.
+class LightStart
+{
+public:
+    // Once per lit frame, `now` in seconds; `unlit`: the world was drawn without its light since the last one. The frames a second there may
+    // be from here on; 0: all there are.
+    int step(double now, bool unlit)
+    {
+        if (!(now - m_last < (unlit ? kOff : kPause)))
+        {
+            m_began = now;
+        }
+        m_last = now;
+        const double since = now - m_began;
+        return since < kFirst ? 30 : since < kFirst + kSecond ? 60 : 0;
+    }
+
+private:
+    static constexpr double kPause = 0.5, kOff = 0.15, kFirst = 1.0, kSecond = 1.0;     // seconds
+
+    double m_last = -1e9, m_began = 0.0;
+};
+
 // [Render] LuceAuto: how much of Ancaria's light the graphics card can take. The times of the frames go in, what to draw comes out;
 // nothing here knows the game (render/world_light.cpp feeds it). When the game cannot hold its pace and the light is a good part of why,
 // first its lighter passes (Luce::lighter); where that is still too much, on a card without memory of its own, none of it.
@@ -11,6 +36,9 @@ public:
     enum class Level { Full, Lighter, Off };
 
     Level level() const { return m_level; }
+
+    // The card needed the lighter passes the last time: with them from the first frame on.
+    void beginLighter() { m_level = Level::Lighter; }
 
     // The game stood still (a load, the menus, the window behind others): what was counted says nothing.
     void pause()

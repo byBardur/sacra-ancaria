@@ -204,6 +204,7 @@ namespace
     {
         bool background = false;
         const int limit = frameLimit(passed, inGameRender, background);
+        const int gently = WorldLight::gently();        // fewer frames for a moment ([DDraw] Careful); 0: not now
         if (!Config::ddraw.own() || !Config::ddraw.nvrhi)
         {
             const bool waits = Config::ddraw.own() && Config::display.vsync && limit >= monitorHz() - 1;
@@ -229,8 +230,9 @@ namespace
             }
             else
             {
-                steps.frame(static_cast<double>(now - last) / static_cast<double>(freq), std::min(Rhi::waited(), DDrawRhi::Context::gameWaited()), hz,
-                    plan.refreshes);
+                // Held back on purpose, a frame counts as a pause does: it says nothing about what the card can do.
+                steps.frame(gently ? 0.0 : static_cast<double>(now - last) / static_cast<double>(freq),
+                    std::min(Rhi::waited(), DDrawRhi::Context::gameWaited()), hz, plan.refreshes);
             }
             const int held = variable ? plan.refreshes : steps.refreshes();
             g_held = variable ? FrameHooks::Held{} : FrameHooks::Held{held, hz};
@@ -269,9 +271,10 @@ namespace
                 plan.fps = limit;       // Vulkan: every refresh or none
             }
         }
-        if (plan.fps > 0)
+        // The timer holds a gentle start, whoever waits otherwise: another sync interval would cost a jerk of its own (rhi_d3d12.cpp's holdOn).
+        if (const int fps = gently && plan.fps > 0 ? std::min(gently, plan.fps) : std::max(gently, plan.fps); fps > 0)
         {
-            paceFrame(plan.fps);
+            paceFrame(fps);
         }
     }
 
@@ -469,6 +472,7 @@ namespace
         }
         DeviceProxy* proxy = DeviceProxy::instance();
         const int64_t proxyTime = D3DStats::total(D3DStats::TProxy);
+        GroundMesh::settle();
         // [Render] Luce: the same target, drawn for Ancaria's light.
         const float lightArt = WorldLight::beginFrame(self, device, Config::render.worldScale);
         const bool ownWorld = Config::ddraw.nvrhi && (Config::render.worldScale > 1.0f || lightArt > 0.0f) && proxy && device == proxy;

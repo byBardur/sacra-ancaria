@@ -6,7 +6,9 @@
 #include "ddrawrhi/surface.h"
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/device.h"
+#include "ddrawrhi/texture_stream.h"
 #include "log.h"
+#include "room.h"
 #include "rhi/rhi.h"
 #include "settings/config/ddraw.h"
 #include "settings/config/render.h"
@@ -14,6 +16,7 @@
 #include <algorithm>
 #include <future>
 #include <mutex>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -106,7 +109,7 @@ namespace DDrawRhi::Ground
             {
                 g_written = 0;
             }
-            if (g_written && g_written + bytes > kWrittenAtOnce)
+            if (g_written && g_written + bytes > static_cast<uint64_t>(Room::share(8 << 20, kWrittenAtOnce, 8)))
             {
                 Context::flush(true);
                 g_written = 0;
@@ -126,12 +129,13 @@ namespace DDrawRhi::Ground
             }
         }
 
-        // Ancaria's sheets have twice the game's size: up to 716 MB. A card with less than three gigabytes of its own gets them at the game's.
+        // Ancaria's sheets have twice the game's size: up to 716 MB. With them the game takes 2.4 to 2.6 GB of the card at 2560x1440; where
+        // Windows has less than that for it they come at the game's size.
         uint32_t firstLevel()
         {
             static const uint32_t level = [] {
                 const uint64_t memory = Rhi::videoMemory();
-                const uint32_t n = !Rhi::unifiedMemory() && memory && memory < (3ull << 30) ? 1u : 0u;
+                const uint32_t n = !Rhi::unifiedMemory() && memory && memory < (2600ull << 20) ? 1u : 0u;
                 LOG("NVRHI backend: ground: Ancaria's sheets at {}", n ? "the game's size (little video memory)" : "their full size");
                 return n;
             }();
@@ -152,6 +156,7 @@ namespace DDrawRhi::Ground
     }
 
     PlaceResult placeInArray(IDirect3DDevice7* device, IDirectDrawSurface7* surface, int& group, uint32_t& slice)
+    try
     {
         Surface* s = Surface::from(surface);
         if (!Device::from(device) || !s || s->kind() != Surface::Kind::Texture)
@@ -276,9 +281,16 @@ namespace DDrawRhi::Ground
                     }
                 }
             }
-            if (!a.texture)
+            // As much at once isn't always to be had: then half as much, down to a few sheets, each array as large as it is made.
+            while (!a.texture)
             {
                 a.texture = Context::device()->createTexture(arrayDesc(d.width, d.height, a.capacity, a.format, a.mips));
+                if (a.texture || a.capacity <= 8)
+                {
+                    break;
+                }
+                a.capacity /= 2;
+                a.maxCapacity = a.capacity;
             }
             if (!a.texture)
             {
@@ -381,6 +393,11 @@ namespace DDrawRhi::Ground
         from.height = d.height;
         Context::commands()->copyTexture(a.texture, to, texture, from);
         return PlaceResult::Ok;
+    }
+    catch (const std::bad_alloc&)
+    {
+        TextureStream::noRoom();
+        return PlaceResult::Unsupported;
     }
 
     void freeInArray(int group, uint32_t slice)

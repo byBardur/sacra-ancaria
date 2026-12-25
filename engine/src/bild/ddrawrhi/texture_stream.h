@@ -56,7 +56,8 @@ namespace DDrawRhi::TextureStream
         std::vector<uint8_t> relief;    // a picture's, BC5; a sheet of the ground's own (AncariaPack::reliefOfGround)
         std::atomic<State> state{Queued};
         int64_t queued = 0;             // QueryPerformanceCounter
-        uint32_t counted = 0;           // of its pixels, those in waiting()
+        uint64_t ready = 0;             // when they were there (GetTickCount64)
+        std::atomic<uint32_t> counted{0};       // of a picture's pixels, those the workers go by
 
         // A picture with a relief (a sheet of the world's objects): it goes to the graphics card as soon as it is unpacked
         // (Surface::uploadReady), and is counted while it waits for that.
@@ -65,9 +66,43 @@ namespace DDrawRhi::TextureStream
         ~Job() { letGo(); }
     };
 
+    // The pixels of a job that is Ready, as long as this lives; then the job is Ready again, or what `after` says. Without it they may be
+    // let go meanwhile, for want of memory (giveBack).
+    struct Taken
+    {
+        explicit Taken(Job* job)
+        {
+            Job::State ready = Job::Ready;
+            if (job && job->state.compare_exchange_strong(ready, Job::Loading, std::memory_order_acquire))
+            {
+                m_job = job;
+            }
+        }
+        ~Taken()
+        {
+            if (m_job)
+            {
+                m_job->state.store(after, std::memory_order_release);
+            }
+        }
+        Taken(const Taken&) = delete;
+        Taken& operator=(const Taken&) = delete;
+        explicit operator bool() const { return m_job != nullptr; }
+
+        Job::State after = Job::Ready;
+
+    private:
+        Job* m_job = nullptr;
+    };
+
     // The bytes unpacked for the world's objects that have not gone to the graphics card yet. The game's process has 2 GB of
     // addresses: over a limit the workers slow down.
     int64_t waiting();
+    // Once a frame. Sheets of the ground beyond the edge of the screen stay unpacked until it gets there: after a second the workers no
+    // longer wait for them, and where little memory is left they are read again when they are drawn.
+    void settle();
+    // Memory ran out: everything unpacked that has not been drawn goes. It is read again when it is.
+    void giveBack();
 
     // The name of a texture in capitals, the accented letters of Windows-1252 too (six of the game's have one), as the launcher writes
     // them (Mods.Mark).
@@ -83,6 +118,8 @@ namespace DDrawRhi::TextureStream
     void queue(const std::shared_ptr<Job>& job);
     // The job done now: on this thread if no worker has taken it, else after the one that has.
     void finish(Job& job);
+    // Memory for a picture was refused: it is asked for again later (logged now and then).
+    void noRoom();
     // A streamed texture was read again for CPU access (logged now and then).
     void countReadOnTheSpot();
 }

@@ -429,11 +429,19 @@ namespace Rhi
         }
         waitIdle();
         g_framebuffers.clear();
-        if (width && height && g_backend->resize(width, height))
+        const bool done = width && height && g_backend->resize(width, height);
+        if (done)
         {
             makeFramebuffers();
         }
-        LOG("RHI: swap chain {}x{} -> {}x{}", g_width, g_height, width, height);
+        if (done || g_width)
+        {
+            LOG("RHI: swap chain {}x{} -> {}x{}{}", g_width, g_height, width, height, done ? "" : " failed");
+        }
+        if (!done)
+        {
+            width = height = 0;     // it has no images: nothing is shown (beginFrame), and the next frame asks again
+        }
         g_width = width;
         g_height = height;
     }

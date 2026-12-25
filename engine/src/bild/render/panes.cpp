@@ -4,6 +4,8 @@
 #include <cmath>
 #include <iterator>
 
+#include "settings/config/debug.h"
+
 namespace
 {
     struct Glass
@@ -18,6 +20,12 @@ namespace
     {
         int32_t x, y;
         uint16_t number, first;
+    };
+    struct Stands
+    {
+        uint16_t number;
+        int16_t x0, y0, x1, y1, height, sill, wall;
+        uint8_t pane;
     };
     struct Behind
     {
@@ -65,7 +73,7 @@ namespace
         const uint32_t night = g_day - (g_hour < 10.0f + 5.0f * chance(house, 0, 1) ? 1u : 0u);
         // Golden steps along the road: neighbours differ, and everywhere about as many are up. Every night the road begins somewhere else.
         float up = 0.6180340f * static_cast<float>(house) + chance(night, 0, 2) + 0.3f * chance(house, night, 3);
-        up = (up - std::floor(up)) / kAwake;
+        up = (up - std::floor(up)) / (Config::debug.awake > 0 ? 0.01f * static_cast<float>(Config::debug.awake) : kAwake);
         const float bright = 0.68f + 0.32f * chance(house, night, 4);
         if (!b.rooms)
         {
@@ -127,4 +135,16 @@ size_t Panes::of(uint32_t number, int32_t x, int32_t y, Pane (&panes)[kMost])
         panes[i] = {0.5f * glass.x0 - rim, 0.5f * glass.y0 - rim, 0.5f * glass.x1 + rim, 0.5f * glass.y1 + rim, 1.0f - lit * light.bright};
     }
     return count;
+}
+
+bool Panes::door(uint32_t number, Door& door)
+{
+    const Stands* s = std::lower_bound(std::begin(kDoors), std::end(kDoors), number, [](const Stands& a, uint32_t n) { return a.number < n; });
+    if (s == std::end(kDoors) || s->number != number)
+    {
+        return false;
+    }
+    door = {0.5f * s->x0, 0.5f * s->y0, 0.5f * s->x1, 0.5f * s->y1, 0.5f * s->height, static_cast<float>(s->sill),
+        static_cast<float>(s->wall), s->pane};
+    return true;
 }

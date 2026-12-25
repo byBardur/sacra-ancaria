@@ -399,6 +399,11 @@ namespace
             }
             WorldLight::drawn(*what, box[0] / z + cx, box[1] / z + cy, box[2] / z + cx, box[3] / z + cy, row,
                 (descFlags & 4) != 0, room);
+            if (Panes::Door d; glazed && Panes::door(index, d) && d.pane < glazed)
+            {
+                WorldLight::doorway((box[0] + d.x0) / z + cx, (box[1] + d.y0) / z + cy, (box[0] + d.x1) / z + cx, (box[1] + d.y1) / z + cy,
+                    d.height / z, d.sill / z, d.wall / z, 1.0f - panes[d.pane].dark);
+            }
         }
         uint32_t plant = what && !house && !inside && !depth ? WorldLight::bends(index) : 0;
         for (uint32_t i = 0; plant && i < count; ++i)

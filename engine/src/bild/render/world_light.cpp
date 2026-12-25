@@ -38,6 +38,7 @@
 #include "sacred/engine.h"
 #include "sacred/object.h"
 #include "sacred/world.h"
+#include "settings/config.h"
 #include "settings/config/ddraw.h"
 #include "settings/config/debug.h"
 #include "settings/config/display.h"
@@ -55,6 +56,7 @@
 #include <limits>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace
@@ -964,6 +966,9 @@ namespace
     std::atomic<bool> s_wanted{false};      // the player turned it on again after that
     LightPace g_pace;
     double g_paced = 0.0;
+    LightStart g_starts;
+    std::atomic<int> s_gently{0};
+    bool g_unlit = false;                   // the world was drawn without the light since its last lit frame, or behind another window
 
     // How many frames a second the game is to show: its limit, or the monitor's where presenting waits for it; 0: as many as it can.
     int pace()
@@ -971,6 +976,39 @@ namespace
         const int hz = Monitor::chosen().hz > 1 ? Monitor::chosen().hz : 60, limit = Config::display.fpsLimit;
         const int own = limit < 0 ? hz / ((hz + 164) / 165) : limit;
         return own > 0 && Config::display.vsync ? std::min(own, hz) : own > 0 ? own : Config::display.vsync ? hz : 0;
+    }
+
+    // [DDraw] Careful or [Debug] GentleStart, once per lit frame.
+    void startGently(double now)
+    {
+        if (!Config::ddraw.careful && !Config::debug.gentleStart)
+        {
+            return;
+        }
+        if (!Focus::foreground())
+        {
+            g_unlit = true;         // in a window with a frame it goes on behind others, by [Display] FpsLimitInactive
+            return;
+        }
+        static int s_before = 0, s_frames = 0;
+        static double s_from = 0.0;
+        const int fps = g_starts.step(now, std::exchange(g_unlit, false));
+        if (fps != s_before)
+        {
+            if (fps == 30)
+            {
+                LOG("Luce: a gentle start, up to 30 frames a second, then 60, then all there are");
+            }
+            else
+            {
+                LOG("Luce: gentle start: {} frames in {:.2f} s, now {}", s_frames, now - s_from, fps ? "up to 60 a second" : "all there are");
+            }
+            s_before = fps;
+            s_frames = 0;
+            s_from = now;
+        }
+        ++s_frames;
+        s_gently = fps;
     }
 
     // [Render] LuceAuto, once per lit frame.
@@ -986,18 +1024,25 @@ namespace
         {
             g_pace.keep();
         }
-        if (!Focus::foreground())
+        if (!Focus::foreground() || s_gently)       // held back on purpose, the frames say nothing about the card
         {
             g_pace.pause();
             return;
         }
-        static const bool s_weak = Rhi::unifiedMemory() || (Rhi::videoMemory() && Rhi::videoMemory() < (3ull << 30));
+        static const bool s_weak = Rhi::unifiedMemory() || (Rhi::videoMemory() && Rhi::videoMemory() < (2ull << 30));
         const LightPace::Level before = g_pace.level(), level = g_pace.step(frame, light, pace(), s_weak && Config::render.luceAuto == 1);
         if (level == before)
         {
             return;
         }
-        Luce::lighter(level != LightPace::Level::Full);
+        const bool lighter = level != LightPace::Level::Full;
+        Luce::lighter(lighter);
+        if (lighter != Config::render.luceLighter)
+        {
+            // The next start begins from here: a weak card need not show again, a picture at a time, that it is one.
+            Config::render.luceLighter = lighter;
+            WritePrivateProfileStringW(L"Render", L"LuceLighter", lighter ? L"1" : L"0", ConfigFile::path().c_str());
+        }
         if (level == LightPace::Level::Off)
         {
             s_tooMuch = true;
@@ -1040,6 +1085,12 @@ namespace
         const uint64_t now = GetTickCount64();
         const bool fresh = now - s_looked < 300;
         s_looked = now;
+        if (static uint64_t s_blinked = now; Config::debug.lightBlink && now - s_blinked >= static_cast<uint64_t>(Config::debug.lightBlink))
+        {
+            s_blinked = now;
+            choose(s_off);
+            LOG("Luce: {} by [Debug] LightBlink", s_off ? "off" : "on");
+        }
         const bool down = Focus::window() && Focus::foreground() && (Focus::keyDown(key) || (tapped && fresh));
         if (down && !s_down)
         {
@@ -1078,6 +1129,11 @@ bool WorldLight::tooMuch()
     return s_tooMuch;
 }
 
+int WorldLight::gently()
+{
+    return s_gently.exchange(0);
+}
+
 void WorldLight::install()
 {
     if (!Config::render.luce)
@@ -1104,6 +1160,12 @@ void WorldLight::install()
     {
         g.on = true;
         Luce::measure(Config::debug.d3dStats || Config::render.luceAuto);
+        if (Config::render.luceAuto && Config::render.luceLighter)
+        {
+            g_pace.beginLighter();
+            Luce::lighter(true);
+            LOG("Luce: begins with its lighter passes, the graphics card needed them the last time");
+        }
         LOG("Luce: on, the world is lit by Ancaria's light");
     }
 }
@@ -1141,6 +1203,7 @@ float WorldLight::beginFrame(cWorldView* view, IDirect3DDevice7* device, float w
     DeviceProxy* proxy = DeviceProxy::instance();
     if (!g.on || offByKey() || !Config::render.luce || !view || !proxy || device != proxy || !GroundMesh::enabled() || !(view->zoom > 0.05f) || !lightObject())
     {
+        g_unlit = true;
         return 0.0f;
     }
     g.asked = true;
@@ -1178,7 +1241,11 @@ void WorldLight::began(bool lit)
     g.own.clear();
     g.fromStatics.clear();
     g.offsetNow = g.offsetBad = false;
-    g.light.lamps = g.light.roots = 0;
+    g.light.lamps = g.light.roots = g.light.doorways = 0;
+    if (Config::debug.look)
+    {
+        Luce::look(Config::debug.look);
+    }
     g.light.shines = false;
     model(0.0f, 0.0f);
     Smoke::begin();
@@ -1434,6 +1501,37 @@ void WorldLight::drawn(const Drawing& what, float left, float top, float right, 
     }
 }
 
+void WorldLight::doorway(float x0, float y0, float x1, float y1, float height, float sill, float wall, float lit)
+{
+    const float k = g.scale, width = Resolution::width() * k, tall = Resolution::height() * k;
+    const Luce::Doorway door = {x0 * k, y0 * k, x1 * k, y1 * k, height * k, sill * k, wall * k, lit};
+    const auto away = [&](const Luce::Doorway& d, float x, float y) { return std::abs(0.5f * (d.x0 + d.x1) - x) + std::abs(d.row0 + d.row1 - 2.0f * y); };
+    const float reach = Luce::Doorway::kReach * door.height;
+    if (lit < 0.01f || door.x1 < -reach || door.x0 > width + reach || std::max(door.row0, door.row1) + door.sill < -reach
+        || std::min(door.row0, door.row1) > tall + reach)
+    {
+        return;
+    }
+    Luce::Doorway* last = nullptr;          // of a crowd of doors the ones farthest from the middle go
+    for (uint32_t i = 0; i < g.light.doorways; ++i)
+    {
+        Luce::Doorway& d = g.light.doorway[i];
+        if (away(d, 0.5f * (door.x0 + door.x1), 0.5f * (door.row0 + door.row1)) < 10.0f * k / g.zoom)
+        {
+            return;
+        }
+        last = !last || away(d, 0.5f * width, 0.5f * tall) > away(*last, 0.5f * width, 0.5f * tall) ? &d : last;
+    }
+    if (g.light.doorways < Luce::kDoorways)
+    {
+        g.light.doorway[g.light.doorways++] = door;
+    }
+    else if (away(door, 0.5f * width, 0.5f * tall) < away(*last, 0.5f * width, 0.5f * tall))
+    {
+        *last = door;
+    }
+}
+
 void WorldLight::lamp(uint32_t id, float x, float y, float radius, float row, float size)
 {
     if (radius > 10.0f)
@@ -1555,6 +1653,7 @@ const Luce::View* WorldLight::endFrame()
     const float target = hourNow(light);
     const float passed = static_cast<float>(now - g.lastFrame);
     g.lastFrame = now;
+    startGently(now);
     keepPace(now);
     float ahead = std::fmod(target - g.hour + 36.0f, 24.0f) - 12.0f;       // the short way round the clock
     if (passed < 0.5f && !v.dungeon)
@@ -1586,6 +1685,13 @@ const Luce::View* WorldLight::endFrame()
         v.root[i].x += sx;
         v.root[i].row += sy;
         v.root[i].ground += sy;
+    }
+    for (uint32_t i = 0; i < v.doorways; ++i)
+    {
+        v.doorway[i].x0 += sx;
+        v.doorway[i].x1 += sx;
+        v.doorway[i].row0 += sy;
+        v.doorway[i].row1 += sy;
     }
     if (g.haveOrigin)
     {

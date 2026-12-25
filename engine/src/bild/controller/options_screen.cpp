@@ -71,13 +71,14 @@ namespace
     {
         const std::string code = Language::code();
         const std::wstring cancel = Language::text("UI_CANCEL"), high = Language::text("UI_CFG_HIGH");
-        if (cancel.empty())
+        if (cancel.empty() || Language::wasChosen())
         {
             return code;
         }
         const auto begins = [](const std::wstring& word, std::wstring_view a) { return _wcsnicmp(word.c_str(), a.data(), a.size()) == 0; };
         return begins(cancel, L"Annull") ? "IT" : begins(cancel, L"Annul") ? "FR" : begins(cancel, L"Cancela") ? "ES" : begins(cancel, L"Cancel") ? "US"
-            : begins(cancel, L"Abbr") || begins(high, L"Hoch") ? "DE" : code == "DE" ? "US" : code;
+            : begins(cancel, L"Abbr") || begins(high, L"Hoch") ? "DE" : begins(cancel, L"Anuluj") ? "PL" : begins(cancel, L"M\u00E9g") ? "HU"
+            : begins(cancel, L"\u041E\u0442\u043C") ? "RU" : begins(cancel, L"Zru") || begins(cancel, L"Storno") ? "CZ" : code == "DE" ? "US" : code;
     }
 
     // ---- The game window's controls ----
@@ -341,6 +342,15 @@ namespace
         l.slow = label("UI_CFG_AB_ISDN", "For MODEM / ISDN");
         l.ok = label("UI_OK", "OK");
         l.cancel = label("UI_CANCEL", "Cancel");
+        if (Language::ofOurs(Language::code()) == 10)      // the Japanese edition left the titles in English
+        {
+            l.volume = "音量";
+            l.soundOptions = "サウンド設定";
+            l.graphics = "グラフィック設定";
+            l.collectTitle = "自動収集";
+            l.other = "その他の設定";
+            l.multiplayer = "マルチプレイ設定";
+        }
         return l;
     }
 

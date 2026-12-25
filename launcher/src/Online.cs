@@ -15,7 +15,9 @@ using System.Threading;
 namespace SacraAncaria
 {
     public class Release { public string version, name, sha256, tag; public long size; }
-    public class NewsItem { public DateTime When; public string Title { get; set; } public string Text { get; set; } public string Day { get { return When.ToString("d MMMM", Texts.Culture); } } }
+    // What changed in a version; without a number, news that need none.
+    public class Edition { public string Version; public DateTime When; public List<Told> Things = new List<Told>(); }
+    public class Told { public bool OnlyNew; public string Title, Text, More; }
 
     // A mod of somebody else that we have tried: whose it is, its page, the names its file has when it arrives (Parcel.Title), and what it does, in each language.
     public class Tip
@@ -86,7 +88,7 @@ namespace SacraAncaria
         public static string News(Manifest m, Action<string> log, CancellationToken stop)
         {
             if (string.IsNullOrEmpty(m.news)) return null;
-            try { return Encoding.UTF8.GetString(Get(m.news, 1 << 18, stop)); } catch (Exception e) { log("news: " + e.Message); return null; }
+            try { return Encoding.UTF8.GetString(Get(m.news, 1 << 20, stop)); } catch (Exception e) { log("news: " + e.Message); return null; }
         }
 
         // The mods we suggest. They come from the page so that the list can grow without a new launcher; signed, because it opens pages in the browser.
@@ -96,23 +98,28 @@ namespace SacraAncaria
             try { return Ours(m.tips, m.key, 1 << 18, "the list of the mods", log, stop); } catch (Exception e) { log("list of the mods: " + e.Message); return null; }
         }
 
-        // NEWS.md: «## 2026-12-24», then one line for each language: «it: title | text». A missing language reads the English one.
-        public static List<NewsItem> Read(string text, string lang)
+        // PATCHNOTES.md, the newest version first: «## 0.9.3 | 2026-12-25», or only the day; then one thing after the other, an empty line between them, each said in every language:
+        // «it: title | text | more». «### Nuova Ancaria» opens those that are only there. A missing language reads the English one.
+        public static List<Edition> Read(string text, string lang)
         {
-            var l = new List<NewsItem>(); if (text == null) return l; DateTime day = DateTime.MinValue, next; Dictionary<string, string> said = null;
+            var l = new List<Edition>(); if (text == null) return l; Edition e = null; bool only = false; var said = new Dictionary<string, string>();
             Action close = () =>
             {
-                if (said == null || said.Count == 0) return; string t; if (!said.TryGetValue(lang, out t) && !said.TryGetValue("en", out t)) t = said.Values.First();
-                int i = t.IndexOf('|'); l.Add(new NewsItem { When = day, Title = (i < 0 ? t : t.Substring(0, i)).Trim(), Text = i < 0 ? "" : t.Substring(i + 1).Trim() }); said = null;
+                if (said.Count == 0) return; string t; if (!said.TryGetValue(lang, out t) && !said.TryGetValue("en", out t)) t = said.Values.First();
+                var p = t.Split(new[] { '|' }, 3); e.Things.Add(new Told { OnlyNew = only, Title = p[0].Trim(), Text = p.Length > 1 ? p[1].Trim() : "", More = p.Length > 2 ? p[2].Trim() : "" }); said.Clear();
             };
             foreach (var r in text.Replace("\r", "").Split('\n'))
             {
-                var d = Regex.Match(r, @"^##\s+(\d{4}-\d\d-\d\d)\s*$"); var w = Regex.Match(r, @"^(en|it|de|fr|es):\s*(.+)$");
-                if (d.Success && DateTime.TryParseExact(d.Groups[1].Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out next)) { close(); day = next; said = new Dictionary<string, string>(); }
-                else if (w.Success && said != null) { if (said.ContainsKey(w.Groups[1].Value)) { close(); said = new Dictionary<string, string>(); } said[w.Groups[1].Value] = w.Groups[2].Value; }
+                var d = Regex.Match(r, @"^##\s+(?:(\d+\.\d+\.\d+)\s*\|\s*)?(\d{4}-\d\d-\d\d)\s*$"); var w = Regex.Match(r, "^(" + string.Join("|", Texts.Codes) + @"):\s*(.+)$"); DateTime day;
+                if (d.Success && DateTime.TryParseExact(d.Groups[2].Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day)) { close(); only = false; e = new Edition { Version = d.Groups[1].Value, When = day }; l.Add(e); }
+                else if (r.StartsWith("### ", StringComparison.Ordinal)) { close(); only = true; }
+                else if (r.Trim() == "") close();
+                else if (w.Success && e != null) { if (said.ContainsKey(w.Groups[1].Value)) close(); said[w.Groups[1].Value] = w.Groups[2].Value; }
             }
-            close(); return l.OrderByDescending(x => x.When).Take(12).ToList();
+            close(); return l.Where(x => x.Things.Count > 0).Take(60).ToList();
         }
+        // The newest version a list knows.
+        public static Version Top(List<Edition> l) { var e = l.Find(x => x.Version != ""); return e == null ? new Version(0, 0, 0) : new Version(e.Version); }
 
         // Downloads the new launcher next to this one and looks at it before anybody runs it.
         public static void Fetch(Manifest m, Release r, string to, Action<long, long> at, CancellationToken stop)

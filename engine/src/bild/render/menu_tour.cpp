@@ -56,22 +56,34 @@ namespace
     {
         if (Config::debug.eat > 0)
         {
-            uint8_t* best = nullptr;
-            size_t size = 0;
-            MEMORY_BASIC_INFORMATION mbi = {};
-            for (auto* p = static_cast<uint8_t*>(nullptr) + 0x10000; VirtualQuery(p, &mbi, sizeof(mbi)) && mbi.RegionSize; p += mbi.RegionSize)
+            // Out of the largest free block, and what it has not out of the next.
+            size_t left = size_t(Config::debug.eat) << 20, into = size_t(Config::debug.eatAt) << 20;
+            std::string from;
+            for (int piece = 0; left && piece < 8; ++piece)
             {
-                if (mbi.State == MEM_FREE && mbi.RegionSize > size)
+                uint8_t* best = nullptr;
+                size_t size = 0;
+                MEMORY_BASIC_INFORMATION mbi = {};
+                for (auto* p = static_cast<uint8_t*>(nullptr) + 0x10000; VirtualQuery(p, &mbi, sizeof(mbi)) && mbi.RegionSize; p += mbi.RegionSize)
                 {
-                    size = mbi.RegionSize;
-                    best = static_cast<uint8_t*>(mbi.BaseAddress);
+                    if (mbi.State == MEM_FREE && mbi.RegionSize > size)
+                    {
+                        size = mbi.RegionSize;
+                        best = static_cast<uint8_t*>(mbi.BaseAddress);
+                    }
                 }
+                const uintptr_t at = (reinterpret_cast<uintptr_t>(best) + into + 0xFFFF) & ~uintptr_t(0xFFFF);
+                const size_t taken = into + 0x20000 < size ? std::min(left, (size - into - 0x20000) & ~size_t(0xFFFF)) : 0;
+                if (!taken || !VirtualAlloc(reinterpret_cast<void*>(at), taken, MEM_RESERVE, PAGE_NOACCESS))
+                {
+                    break;
+                }
+                from += Fmt::format(" {} at {:08x} of {}", taken >> 20, at, size >> 20);
+                left -= taken;
+                into = 0;
             }
-            const size_t taken = size_t(Config::debug.eat) << 20, into = size_t(Config::debug.eatAt) << 20;
-            const uintptr_t from = (reinterpret_cast<uintptr_t>(best) + into + 0xFFFF) & ~uintptr_t(0xFFFF);
-            void* got = into + taken + 0x20000 < size ? VirtualAlloc(reinterpret_cast<void*>(from), taken, MEM_RESERVE, PAGE_NOACCESS) : nullptr;
-            LOG("Menu tour: {} MB of addresses taken away at {:08x}: {} (the largest free block had {} MB); now {}", Config::debug.eat, from,
-                got ? "done" : "failed", size >> 20, D3DStats::memorySummary());
+            LOG("Menu tour: {} MB of addresses taken away of {}:{}; now {}", Config::debug.eat - (left >> 20), Config::debug.eat, from,
+                D3DStats::memorySummary());
         }
         if (Config::debug.memoryTrace > 0)
         {
@@ -288,6 +300,7 @@ namespace
             else if (g_load == Load::List && g_time > 2.5)
             {
                 next(Load::Loading);
+                eat();
                 if (!loadSelected(list, ""))
                 {
                     next(Load::Over);
