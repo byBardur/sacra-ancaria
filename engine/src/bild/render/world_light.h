@@ -2,6 +2,7 @@
 #include <cstdint>
 
 struct IDirect3DDevice7;
+struct IDirectDrawSurface7;
 namespace DDrawRhi::Luce { struct View; }
 namespace DDrawRhi::AncariaPack { struct Drawing; }
 namespace Sacred
@@ -57,8 +58,10 @@ namespace WorldLight
     // FrameHooks, around cWorldView0::render. How many target pixels one pixel of the game's art takes, for World::begin;
     // 0: this frame is not for the light (off, or a part of the world isn't SacredBild's to draw).
     float beginFrame(Sacred::cWorldView* view, IDirect3DDevice7* device, float worldScale);
-    // World::begin is done: the device draws for the light, or can't.
-    void began(bool lit);
+    // How large that frame is drawn, for World::begin: `worldScale`, or smaller than it is shown ([Render] LuceSize).
+    float scale();
+    // World::begin is done: the device draws for the light, or can't; `starved`: for want of memory.
+    void began(bool lit, bool starved);
     bool active();
     // How far beside the frame the world is drawn for the light, in the frame's pixels: a tree there throws its shadow into the picture
     // before it comes into view itself (ddrawrhi/luce.h's Edges). All 0 while it isn't active.
@@ -76,6 +79,25 @@ namespace WorldLight
     // The last world was lit here, and its rain and fog drawn: the game's own (weather::render, later in the frame) stay away.
     bool weather();
 
+    // For those the game knows nothing of (crowd.h), while the lit world is drawn. Where it looks: the frame's corner in the world's pixels, as
+    // the rows of tiles count (the middle of a tile at 24 times its column and row together), and the clock of all who walk. False: not
+    // known, or under the ground, where nobody of them is.
+    struct Sight
+    {
+        const void* view = nullptr;
+        double x = 0.0, y = 0.0, seconds = 0.0;
+        float zoom = 1.0f, hour = 12.0f, rain = 0.0f, snow = 0.0f, cover = 0.0f;
+    };
+    bool sight(Sight& out);
+    // Which entries of a draw list came with the row of tiles whose column and row make `sum` (all there are if the row lies lower than those
+    // walked, none if higher).
+    void entriesOf(size_t list, int sum, uint32_t& first, uint32_t& end);
+    // The models drawn next are one of those; `moves`: how much it walks, 0..1 (stroll); `ground`: how high it stands, the models' units. And
+    // they are the game's again.
+    void somebody(uint32_t id, float moves, float ground);
+    void nobody();
+    float sizeOf(uint32_t id);      // what `somebody` makes of the model's size
+
     // GroundMesh, around the game's walk of one row of tiles, which appends the objects of its tiles to the draw lists.
     void beforeRow(const Sacred::cWorldView* view, const Sacred::RowPos& pos);
     void afterRow(const Sacred::cWorldView* view);
@@ -87,6 +109,12 @@ namespace WorldLight
     // where the tile lies lower that line moves down with it. `lower`: how far it lies lower anyway (Drawing::lower).
     uint32_t mark(Kind kind, float row = 0.0f, float lowest = 1e9f, float lower = 0.0f, uint32_t volume = 0);
     constexpr uint32_t kWarm = 8191;    // for `volume`, of an object: a lantern, no snow stays on it
+    constexpr uint32_t kFalls = 8190;   // and falling water: none either, and it is not darker near its foot (luce.hlsl, faiPrepara)
+    // What of these a drawing is by its number in mixed.pak, or 0: a waterfall; what roasts over a fire, with the spit it hangs on.
+    constexpr uint32_t bare(uint32_t number)
+    {
+        return number >= 6000 && number < 7500 ? kFalls : number >= 24946 && number <= 24950 ? kWarm : 0;
+    }
     // The diffuse color (white there) carries the piece's rectangle on its sheet, given in texture coordinates.
     uint32_t piece(float u0, float v0, float u1, float v1);
     // What the light must know of a drawing (an entry of mixed.pak), or null; and one of those as it is drawn, its box in
@@ -97,6 +125,8 @@ namespace WorldLight
     constexpr uint32_t kRocks = 1u << 13;
     // What the depth of a tile's water counts for in winter: 0 a pool, it freezes over, 1 as it is, more for a shallow lake (still_water.inc).
     float stillWater(int column, int row);
+    // How much the water at a tile is only a film, with no depth near it (the dry bed of the desert's canyon, damp meadows): 0 it has a shore .. 4.
+    int film(int column, int row);
     // While a model is drawn: it stands where the snow has frozen a pond over. What swims there stays below (device_proxy.cpp).
     bool underIce();
     // What the wind does with a drawing: 0 nothing, 1 it is a tree, 2 a bare one, 3 a bush, 4 a flower (plants.inc). `bent`: what `rhw`
@@ -109,6 +139,8 @@ namespace WorldLight
     void drawn(const DDrawRhi::AncariaPack::Drawing& what, float left, float top, float right, float bottom, float row, bool flat, float lit);
     // An open door of a house (Panes::door), in the frame's pixels: the foot of its wall on both sides, how high it is, its sill and its wall; and
     // how much light its room has. At night that falls out of it. One that is cut across two drawings comes twice.
+    // The shadow the game paints under a tree: its foot, half the outline's width (screen pixels), and which cell of the game's `sheet` of them.
+    void casts(IDirectDrawSurface7* sheet, float x, float y, float size, uint32_t cell);
     void doorway(float x0, float y0, float x1, float y1, float height, float sill, float wall, float lit);
     // A light the game has at a static object, in the frame's pixels: an invisible one (`size` 0: the lantern it belongs
     // to is a drawing near it), or a small lamp of that size with its middle there.

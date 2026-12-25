@@ -29,6 +29,7 @@ namespace DDrawRhi::Context
             EndTimer,
             Sample,
             Dispatch,
+            Together,
             Mark,
         };
 
@@ -155,6 +156,20 @@ namespace DDrawRhi::Context
                 list->setPushConstants(push, a.pushBytes);
             }
             list->dispatch(a.x, a.y, a.z);
+        }
+
+        // NVRHI waits for the writes of the pass before at each one; not where it is told that it need not.
+        void togetherNow(nvrhi::ICommandList* list, nvrhi::IBindingSet* const* sets, uint32_t count)
+        {
+            for (uint32_t i = 0; i < count; i++)
+            {
+                list->setResourceStatesForBindingSet(sets[i]);
+            }
+            if (count)
+            {
+                list->commitBarriers();
+            }
+            list->setEnableAutomaticBarriers(count == 0);
         }
 
         struct VertexBinding
@@ -453,6 +468,22 @@ namespace DDrawRhi::Context
         putBytes(m_stream->bytes, push, pushBytes);
     }
 
+    void Cmd::together(nvrhi::IBindingSet* const* sets, uint32_t count)
+    {
+        if (m_direct)
+        {
+            togetherNow(m_direct, sets, count);
+            return;
+        }
+        put(m_stream->bytes, Op::Together);
+        put(m_stream->bytes, count);
+        for (uint32_t i = 0; i < count; i++)
+        {
+            hold(sets[i]);
+            put(m_stream->bytes, sets[i]);
+        }
+    }
+
     void Cmd::beginTimerQuery(nvrhi::ITimerQuery* query)
     {
         if (m_direct)
@@ -684,6 +715,16 @@ namespace DDrawRhi::Context
                 const auto a = in.get<DispatchArgs>();
                 dispatchNow(list, a, in.take(a.pushBytes));
                 stateLost = haveState;      // a compute state replaces the graphics state
+                break;
+            }
+            case Op::Together:
+            {
+                std::vector<nvrhi::IBindingSet*> sets(in.get<uint32_t>());
+                for (nvrhi::IBindingSet*& set : sets)
+                {
+                    set = in.get<nvrhi::IBindingSet*>();
+                }
+                togetherNow(list, sets.data(), static_cast<uint32_t>(sets.size()));
                 break;
             }
             case Op::Sample:

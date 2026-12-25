@@ -41,6 +41,9 @@ namespace Sig
     // the exe file's (as before any module patched them), the addresses the running image's.
     size_t resolve(std::span<const Entry> entries);
 
+    // The first of `offsets` (into one of the game's objects) that no instruction of the host exe names; 0: all of them are there.
+    uint32_t unnamed(std::span<const uint32_t> offsets);
+
     // The same over `code`, which is mapped at `codeVa` in the image the addresses are for (tests).
     size_t resolve(std::span<const Entry> entries, std::span<const uint8_t> code, uintptr_t codeVa);
 }

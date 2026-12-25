@@ -2,6 +2,7 @@
 #include "engine/sacred_addr.h"
 #include "sacred/world.h"
 #include "log.h"
+#include "sig.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -50,7 +51,7 @@ namespace
         {"zoom", offsetof(cWorldView, zoom), setZoom, "setZoom"},
     };
 
-    bool g_rows = false, g_pick = false, g_zoom = false;
+    bool g_rows = false, g_pick = false, g_zoom = false, g_light = true;
 
     bool usedIn(uintptr_t function, uint32_t displacement)
     {
@@ -93,12 +94,21 @@ void Layout::check()
     g_rows = checkFields("ground rows", kRows);
     g_pick = checkFields("pick list", kPick);
     g_zoom = checkFields("zoom", kZoom);
-    if (g_rows && g_pick && g_zoom)
+    // Many functions use the light object, none of them known: its fields must be named somewhere in the game's code.
+    static constexpr uint32_t kLight[] = {0xCE14, 0xFE14, 0x9E0C, 0x12E54};
+    const uint32_t none = Sig::unnamed(kLight);
+    g_light = none == 0;
+    if (none)
     {
-        LOG("World view layout: as expected");
+        LOG("Light object layout: nothing in the game's code uses +{:x}; Ancaria's light stays off", none);
+    }
+    if (g_rows && g_pick && g_zoom && g_light)
+    {
+        LOG("World view layout: as expected, and the light object's");
     }
 }
 
 bool Layout::worldRows() { return g_rows; }
 bool Layout::worldPick() { return g_pick; }
 bool Layout::worldZoom() { return g_zoom; }
+bool Layout::light() { return g_light; }

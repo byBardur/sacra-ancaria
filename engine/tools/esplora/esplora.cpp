@@ -24,8 +24,10 @@
 #include "game/film.h"
 #include "overlay/overlay.h"
 #include "ui/options_page.h"
+#include "render/crowd.h"
 #include "render/device_proxy.h"
 #include "render/footprints.h"
+#include "render/light_pace.h"
 #include "render/smoke.h"
 #include "render/snowfall.h"
 #include "render/storm.h"
@@ -37,6 +39,7 @@
 #include "settings/config/render.h"
 #include "log.h"
 
+#include <filesystem>
 #include <windowsx.h>
 #include <dbghelp.h>
 #include <psapi.h>
@@ -45,6 +48,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -56,6 +60,9 @@
 #include <thread>
 #include <tuple>
 #include <map>
+#include <numeric>
+#include <set>
+#include <unordered_map>
 #include <vector>
 
 namespace
@@ -453,6 +460,7 @@ namespace
     }
 
     size_t g_mapOpen = 0;       // the address space in use before the engine started: this program and the map's files
+    double g_steps = 0;         // --gradini: that many seconds of the walk with each of LightPace's steps, one after the other
 
     // --cammina: the camera goes along the places at that many of the game's pixels a second, as a hero would, in real time; how
     // smooth it was is told at the end.
@@ -478,6 +486,8 @@ namespace
         size_t next = 1;
         const double start = now();
         double before = start, looked = start;
+        int step = 0;
+        size_t changed = 0;
         while (next < way.size())
         {
             MSG m;
@@ -509,6 +519,24 @@ namespace
                 go = 0;
             }
             Config::render.luce = light;
+            if (g_steps > 0 && t - start > g_steps * (step + 1))
+            {
+                const auto& to = LightPace::kSteps[static_cast<size_t>(++step) % LightPace::kSteps.size()];
+                Config::render.luceSize = to.size;
+                DDrawRhi::Luce::lighter(to.lighter);
+                std::printf("gradino %d%s: ", to.size, to.lighter ? "L" : "");
+                changed = times.size();
+            }
+            if (changed && times.size() == changed + 8)
+            {
+                std::printf("i fotogrammi dopo");
+                for (size_t i = changed; i < times.size(); ++i)
+                {
+                    std::printf(" %.1f", times[i]);
+                }
+                std::printf(" ms\n");
+                changed = 0;
+            }
             Gioco::frame();
             present(window);
             const Gioco::Sheets sheets = Gioco::sheets();
@@ -1385,6 +1413,150 @@ void walkers(double x, double y)
     }
 }
 
+// --campiona: where the thread that makes the frames is, looked at some 4,000 times a second; the functions it is in, and all that called them.
+struct Sampler
+{
+    std::atomic<bool> on{false}, quit{false};
+    std::vector<std::array<DWORD, 48>> seen;
+    std::thread thread;
+    // The thread's stack as it was: it is followed when the thread goes on again. While it stands still it may hold the lock of the memory,
+    // and who asked for memory then would wait for it for ever.
+    static inline uint8_t copy[256 * 1024];
+    static inline DWORD copyFrom = 0, copyBytes = 0;
+
+    static BOOL CALLBACK read(HANDLE, DWORD64 from, PVOID to, DWORD bytes, LPDWORD done)
+    {
+        const DWORD at = static_cast<DWORD>(from);
+        SIZE_T got = 0;
+        if (at >= copyFrom && at - copyFrom < copyBytes)
+        {
+            got = std::min<SIZE_T>(bytes, copyBytes - (at - copyFrom));
+            std::memcpy(to, copy + (at - copyFrom), got);
+        }
+        else if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(at), to, bytes, &got))
+        {
+            got = 0;
+        }
+        *done = static_cast<DWORD>(got);
+        return got == bytes;
+    }
+
+    void begin()
+    {
+        HANDLE target = nullptr;
+        const DWORD stackEnd = reinterpret_cast<DWORD>(reinterpret_cast<NT_TIB*>(NtCurrentTeb())->StackBase);
+        DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &target, 0, FALSE, DUPLICATE_SAME_ACCESS);
+        SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+        SymInitialize(GetCurrentProcess(), nullptr, TRUE);
+        seen.reserve(200000);
+        thread = std::thread([this, target, stackEnd] {
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+            LARGE_INTEGER frequency, next, t;
+            QueryPerformanceFrequency(&frequency);
+            QueryPerformanceCounter(&next);
+            while (!quit)
+            {
+                next.QuadPart += frequency.QuadPart / 4000;
+                do
+                {
+                    YieldProcessor();
+                    QueryPerformanceCounter(&t);
+                } while (t.QuadPart < next.QuadPart);
+                if (!on || seen.size() == seen.capacity())
+                {
+                    continue;
+                }
+                if (SuspendThread(target) == DWORD(-1))
+                {
+                    continue;
+                }
+                CONTEXT c = {};
+                c.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+                std::array<DWORD, 48> stack = {};
+                const bool there = GetThreadContext(target, &c) && c.Esp < stackEnd;
+                if (there)
+                {
+                    copyFrom = c.Esp;
+                    copyBytes = std::min<DWORD>(stackEnd - c.Esp, sizeof(copy));
+                    std::memcpy(copy, reinterpret_cast<const void*>(c.Esp), copyBytes);
+                }
+                ResumeThread(target);
+                if (there)
+                {
+                    STACKFRAME64 f = {};
+                    f.AddrPC = {c.Eip, 0, AddrModeFlat};
+                    f.AddrFrame = {c.Ebp, 0, AddrModeFlat};
+                    f.AddrStack = {c.Esp, 0, AddrModeFlat};
+                    for (size_t i = 0; i < stack.size(); ++i)
+                    {
+                        if (!StackWalk64(IMAGE_FILE_MACHINE_I386, GetCurrentProcess(), target, &f, &c, &read, SymFunctionTableAccess64, SymGetModuleBase64, nullptr) ||
+                            !f.AddrPC.Offset)
+                        {
+                            break;
+                        }
+                        stack[i] = static_cast<DWORD>(f.AddrPC.Offset);
+                    }
+                }
+                if (stack[0])
+                {
+                    seen.push_back(stack);
+                }
+            }
+        });
+    }
+
+    void end(double frames, double ms)
+    {
+        quit = true;
+        thread.join();
+        std::map<std::string, std::pair<int, int>> times;       // in it, and in it or below it
+        const auto name = [](DWORD at) {
+            alignas(SYMBOL_INFO) char room[sizeof(SYMBOL_INFO) + 512] = {};
+            auto* s = reinterpret_cast<SYMBOL_INFO*>(room);
+            s->SizeOfStruct = sizeof(SYMBOL_INFO);
+            s->MaxNameLen = 500;
+            DWORD64 past = 0;
+            if (SymFromAddr(GetCurrentProcess(), at, &past, s)) return std::string(s->Name).substr(0, 110);
+            IMAGEHLP_MODULE64 m = {sizeof(m)};
+            return SymGetModuleInfo64(GetCurrentProcess(), at, &m) ? std::string(m.ModuleName) : std::string("?");
+        };
+        std::unordered_map<DWORD, std::string> names;
+        for (const auto& stack : seen)
+        {
+            std::set<std::string> once;
+            for (size_t i = 0; i < stack.size() && stack[i]; ++i)
+            {
+                auto it = names.find(stack[i]);
+                if (it == names.end())
+                {
+                    it = names.emplace(stack[i], name(stack[i])).first;
+                }
+                if (i == 0)
+                {
+                    ++times[it->second].first;
+                }
+                if (once.insert(it->second).second)
+                {
+                    ++times[it->second].second;
+                }
+            }
+        }
+        const double all = std::max<double>(static_cast<double>(seen.size()), 1.0);
+        std::printf("%zu campioni in %.0f fotogrammi, %.3f ms l'uno\n", seen.size(), frames, ms / frames);
+        for (const bool below : {false, true})
+        {
+            std::vector<std::pair<std::string, int>> list;
+            for (const auto& [n, t] : times) list.emplace_back(n, below ? t.second : t.first);
+            std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+            std::printf(below ? "--- con quello che chiamano\n" : "--- da sole\n");
+            for (size_t i = 0; i < std::min<size_t>(list.size(), 45); ++i)
+            {
+                std::printf("%7.1f us %5.1f%%  %s\n", list[i].second / all * ms / frames * 1000.0, list[i].second / all * 100.0, list[i].first.c_str());
+            }
+        }
+    }
+};
+
 int main(int argc, char** argv)
 {
     // The film goes to the standard output: what the program says then goes to the other one.
@@ -1407,6 +1579,7 @@ int main(int argc, char** argv)
     DDrawRhi::Apertura::Logo logo = DDrawRhi::Apertura::Logo::None;
     Pagina page;
     SetUnhandledExceptionFilter(&crashed);
+    std::string people;
     std::wstring game = L"D:\\Steam\\steamapps\\common\\Sacred Gold";
     std::string photo, places, series, hdrFile, lampFile;
     bool hdr = false;
@@ -1416,6 +1589,8 @@ int main(int argc, char** argv)
     double moveX = 0.0, moveY = 0.0;
     bool moved = false;
     int turns = 3;
+    bool samples = false;
+    double danceEnd = 0.0, danceSpeed = 0.0, drift[2] = {};
     bool light = true, mips = false, trails = false, white = false, rains = false;
     double gallops = 0;
     double stroll = 0;
@@ -1524,6 +1699,7 @@ int main(int argc, char** argv)
             hdr = true;
         }
         else if (value("--giri=")) turns = std::max(1, std::atoi(v));
+        else if (a == "--campiona") samples = true;
         else if (value("--secondi="))
         {
             s.seconds = std::atof(v);
@@ -1541,8 +1717,18 @@ int main(int argc, char** argv)
         }
         else if (a == "--mip") mips = true;
         else if (a == "--leggera") DDrawRhi::Luce::lighter(true);           // the light for weak cards
+        else if (value("--gradini=")) g_steps = std::atof(v);
+        else if (value("--grande=")) Config::render.luceSize = std::clamp(std::atoi(v), 50, 100);      // the world drawn so large, in percent, and brought back to size
         else if (a == "--senza-accumulo") DDrawRhi::Luce::steady(false);    // every frame by itself
         else if (value("--nitidezza=")) Config::render.sharpness = std::clamp(std::atoi(v), 0, 100);
+        else if (value("--nitida-terra=")) Config::render.groundSharpness = std::clamp(std::atoi(v), 0, 100);
+        else if (value("--fluidi=")) Config::render.smoothPictures = std::atoi(v) != 0;
+        else if (value("--figure=")) Config::render.figures = std::clamp(std::atoi(v), 0, 200);
+        else if (value("--passaggi=")) Config::render.groundHeights = std::atoi(v) != 0;
+        else if (value("--lustri=")) Config::render.groundGloss = std::atoi(v) != 0;
+        else if (value("--colori=")) Config::render.dayColours = std::clamp(std::atoi(v), 0, 100);
+        else if (value("--rimbalzo=")) Config::render.bounce = std::clamp(std::atoi(v), 0, 1000);
+        else if (const char* f = a.starts_with("--shader=") ? a.c_str() + 9 : nullptr) Rhi::shadersFrom(std::wstring(f, f + std::strlen(f)));     // <entry>.dxil, instead of those built in
         else if (a == "--passi") DDrawRhi::Luce::profile(true);             // with --foto: what every pass of the light takes
         else if (value("--cammina=")) stroll = std::atof(v);
         else if (value("--tappe="))
@@ -1561,6 +1747,16 @@ int main(int argc, char** argv)
             if (!Gioco::Hero::moves(m)) fail(std::string("leggere ") + m);
         }
         else if (a == "--eroe-scheda") s.heroOnCard = true;
+        // The hero's bones sway: SPEED times the clock, to the moment END at the last frame, so the same picture comes at every speed.
+        else if (value("--eroe-balla="))
+        {
+            s.heroOnCard = s.heroDances = true;
+            sscanf_s(v, "%lf,%lf", &danceEnd, &danceSpeed);
+        }
+        else if (a == "--eroe-ignoto") s.heroUnknown = true;
+        // The view goes by so many of the world's pixels a frame, to its place at the last one.
+        else if (value("--gente=")) people = v;             // [Render] Crowd: the people of that file (motore\\folla), whom the game's folder has not yet
+        else if (value("--scorre=")) sscanf_s(v, "%lf,%lf", &drift[0], &drift[1]);
         else if (value("--luci="))
         {
             for (const char* p = v; p && *p; p = std::strchr(p, ';') ? std::strchr(p, ';') + 1 : nullptr)
@@ -1669,6 +1865,11 @@ int main(int argc, char** argv)
     }
     DeviceProxy* proxy = DeviceProxy::wrap(g_real, g_ddraw);
     Gioco::deviceReady(g_ddraw, proxy);
+    Config::render.crowd = people.empty() ? 0 : 1;
+    if (!people.empty())
+    {
+        Crowd::from(people.c_str(), (std::filesystem::path(game).string() + "\\PAK\\models.pak").c_str());
+    }
     large("motore acceso");
     if (mapX >= 0)
     {
@@ -1686,6 +1887,16 @@ int main(int argc, char** argv)
         walk(window);
         ExitProcess(0);
     }
+
+    // The first frame came without some of its textures: the next ones have them all, and nothing of that one in them.
+    const auto allThere = [] {
+        Gioco::finishTextures();
+        if (DDrawRhi::Luce::steady())
+        {
+            DDrawRhi::Luce::steady(false);
+            DDrawRhi::Luce::steady(true);
+        }
+    };
 
     if (!series.empty())
     {
@@ -1767,14 +1978,14 @@ int main(int argc, char** argv)
             }
             s.house = s.floor > 0 ? column << 16 | row : -1;
             Config::render.luce = light;
-            for (int turn = 0; turn < 4; ++turn)
+            for (int turn = 0; turn < 10; ++turn)
             {
                 WorldLight::holdClock(100.0);
                 Gioco::frame();
                 present(window);
                 if (turn == 0)
                 {
-                    Gioco::finishTextures();
+                    allThere();
                 }
             }
             if (!saveBmp(file, s.width, s.height))
@@ -1795,12 +2006,23 @@ int main(int argc, char** argv)
     const double start = now();
     double total = 0, slowest = 0, first = 0;
     std::vector<float> card;            // the light on the graphics card, frame by frame
-    const double seconds = s.seconds;
+    std::vector<double> mine;           // making the frame on this thread, waiting for nothing
+    DDrawRhi::Context::Counters& told = DDrawRhi::Context::counters();
+    uint64_t orders = 0, ordersBefore = 0, replayed = 0, replayedBefore = 0;
+    Sampler sampler;
+    if (samples)
+    {
+        sampler.begin();
+    }
+    const double seconds = s.seconds, place[2] = {s.x, s.y};
     for (int turn = 0; turn < turns + 2; ++turn)
     {
         const double t = now();
         Config::render.luce = light;
         s.seconds = seconds + turn / 60.0;
+        s.heroMoment = danceEnd + danceSpeed * (turn - turns - 1) / 60.0;
+        s.x = place[0] + drift[0] * (turn - turns - 1);
+        s.y = place[1] + drift[1] * (turn - turns - 1);
         WorldLight::holdClock(100.0 + s.seconds);       // the same picture every time
         // --galoppo: its four hooves one after the other, some 2.6 times a second, to the middle of the picture at the end.
         const auto beats = [](int n) { return (n / 4 + 0.17 * (n % 4)) / 2.6; };
@@ -1812,12 +2034,38 @@ int main(int argc, char** argv)
             Smoke::kicks({s.x - dx * left * gallops - dy * side, s.y + (-dy * left * gallops + dx * side) / 2.2, dx, dy, 8.3f,
                 float(std::clamp((gallops - 110.0) / 190.0, 0.0, 1.0)), white ? Smoke::Kick::Of::Snow : rains ? Smoke::Kick::Of::Water : Smoke::Kick::Of::Dust});
         }
+        // The engine starts them anew every second.
+        if (turn > 11)
+        {
+            const uint64_t was[2] = {ordersBefore, replayedBefore};
+            const uint64_t is[2] = {told.draws, told.replayTicks};
+            orders += is[0] >= was[0] ? is[0] - was[0] : is[0];
+            replayed += is[1] >= was[1] ? is[1] - was[1] : is[1];
+        }
+        ordersBefore = told.draws;
+        replayedBefore = told.replayTicks;
+        // Its own time: not what it stood aside for other programs. The cycles of the clock are measured against the other clock.
+        static const double clock = [] {
+            const double from = now();
+            const uint64_t cycles = __rdtsc();
+            while (now() - from < 0.05) {}
+            return static_cast<double>(__rdtsc() - cycles) / (now() - from);
+        }();
+        ULONG64 begun = 0, ended = 0;
+        QueryThreadCycleTime(GetCurrentThread(), &begun);
+        sampler.on = samples && turn > 11;
         Gioco::frame();
+        sampler.on = false;
+        QueryThreadCycleTime(GetCurrentThread(), &ended);
+        if (turn > 11)
+        {
+            mine.push_back(static_cast<double>(ended - begun) / clock * 1000.0);
+        }
         present(window);
         const double ms = (now() - t) * 1000.0;
         if (turn == 0)
         {
-            Gioco::finishTextures();    // the next ones have them all
+            allThere();
             first = (now() - start) * 1000.0;
         }
         if (turn > 11)
@@ -1853,7 +2101,20 @@ int main(int argc, char** argv)
         std::printf("; luce sulla scheda: meta' dei fotogrammi sotto %.3f ms, 95%% sotto %.3f (%zu)", card[card.size() / 2],
             card[card.size() * 95 / 100], card.size());
     }
+    if (!mine.empty())
+    {
+        LARGE_INTEGER frequency;
+        QueryPerformanceFrequency(&frequency);
+        const double frames = static_cast<double>(mine.size());
+        std::sort(mine.begin(), mine.end());
+        std::printf("; processore: %.3f ms (il quarto piu' svelto sotto %.3f), chi disegna %.3f ms, %.0f ordini", mine[mine.size() / 2], mine[mine.size() / 4],
+            static_cast<double>(replayed) * 1000.0 / static_cast<double>(frequency.QuadPart) / frames, static_cast<double>(orders) / frames);
+    }
     std::printf("\n");
+    if (samples)
+    {
+        sampler.end(static_cast<double>(mine.size()), std::accumulate(mine.begin(), mine.end(), 0.0));
+    }
     std::vector<std::pair<std::string, float>> passes = DDrawRhi::Luce::profiled();
     if (std::any_of(passes.begin(), passes.end(), [](const auto& p) { return p.second > 0.0f; }))
     {

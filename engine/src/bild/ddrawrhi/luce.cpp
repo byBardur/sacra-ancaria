@@ -3,6 +3,8 @@
 #include "ddrawrhi/luce.h"
 #include "ddrawrhi/ore.h"
 #include "ddrawrhi/bindless.h"
+#include "ddrawrhi/figures.h"
+#include "ddrawrhi/pipelines.h"
 #include "rhi/rhi.h"
 #include "settings/config/debug.h"
 #include "log.h"
@@ -42,8 +44,11 @@ namespace DDrawRhi::Luce
             int32_t finestra[4], vivo[4];       // the picture in the world's target; what of that is drawn: left, top, right, bottom
             float prima[4];     // where a pixel lay in the last picture: times x, plus y and z; w 1: there is one
             float unione[4];    // the frame's jitter; how narrow the filter over its pixels is; the least the newest frame counts
-            float varia[4];     // what the noise moves by from frame to frame; how much the picture is sharpened; how much brighter than white it can be
-            float orlo[4], comparsa[4];         // how far out, at half size, what casts a shadow counts; one over the width in which it comes in there
+            float varia[4];     // what the noise moves by from frame to frame; how much the picture is sharpened; how much brighter than white it can be; how much light the ground throws back
+            float griglia[4];   // where the squares of that light begin in the picture: now, and in the last one
+            float figura[4];    // the characters' own jitter; how narrow the filter over them is (0: they are the newest frame's); the least the newest counts
+            float orlo[4], comparsa[4], dettaglio[4];         // how far out, at half size, what casts a shadow counts; one over the width in which it comes in there
+            float uscita[4];    // the finished picture's size; how many of the world's pixels one of its is wide; what a frame weighs there on the average
             float hearths[6][4];        // fires on the ground, where the snow has melted: x, row, how far
             float lamp[kLamps][4];
             float tint[kLamps][4];
@@ -53,6 +58,9 @@ namespace DDrawRhi::Luce
             float pesci[kFish * 2][4], anelli[kRings][4];       // fish and the rings they leave (luce.h)
             uint32_t quanti[4];         // how many of both, and of the open doors
             float vani[kDoorways][2][4];
+            uint32_t chiome[4];         // the trees' shadows, in the upload ring: where, how many
+            uint32_t tetti[4];          // the ground under roofs, in the upload ring: where, words in a row, rows (0: none)
+            float tettoia[4];           // where its first square begins, one over a square's side
         };
         static_assert(sizeof(Ora) % 16 == 0);
         struct Passo
@@ -75,22 +83,29 @@ namespace DDrawRhi::Luce
             LUCE_CODE(Chiaro), LUCE_CODE(Quota), LUCE_CODE(Prepara), LUCE_CODE(Tinta), LUCE_CODE(OmbraSole),
             LUCE_CODE(SfumaOmbra), LUCE_CODE(OmbraLampada), LUCE_CODE(Maschere), LUCE_CODE(Riduci), LUCE_CODE(Sfoca),
             LUCE_CODE(Illumina), LUCE_CODE(Acqua), LUCE_CODE(Accumula), LUCE_CODE(Aria), LUCE_CODE(Fumo), LUCE_CODE(Lucciole), LUCE_CODE(Farfalle), LUCE_CODE(Finale), LUCE_CODE(Case), LUCE_CODE(Dintorni), LUCE_CODE(Radice),
-            LUCE_CODE(Vista), LUCE_CODE(Posa), LUCE_CODE(FinaleH),
+            LUCE_CODE(AccumulaR), LUCE_CODE(Vista), LUCE_CODE(Posa), LUCE_CODE(FinaleH), LUCE_CODE(Fasce), LUCE_CODE(Riquadri), LUCE_CODE(Larga), LUCE_CODE(Specchi), LUCE_CODE(Bagliore), LUCE_CODE(Quarto), LUCE_CODE(Rimbalza), LUCE_CODE(SfumaRimbalzo),
             // For weak cards (lighter()).
-            LUCE_CODE(QuotaL), LUCE_CODE(DintorniL), LUCE_CODE(PreparaL), LUCE_CODE(OmbraSoleL), LUCE_CODE(OmbraLampadaL), LUCE_CODE(MaschereL),
+            LUCE_CODE(LargaL), LUCE_CODE(SpecchiL), LUCE_CODE(QuotaL), LUCE_CODE(DintorniL), LUCE_CODE(PreparaL), LUCE_CODE(OmbraSoleL), LUCE_CODE(OmbraLampadaL), LUCE_CODE(MaschereL),
             LUCE_CODE(IlluminaL), LUCE_CODE(AcquaL), LUCE_CODE(AccumulaL), LUCE_CODE(AriaL), LUCE_CODE(FinaleL),
+            // For a dry world (Sky::Dry), and by day (Sky::DryDay).
+            LUCE_CODE(PreparaA), LUCE_CODE(PreparaLA), LUCE_CODE(IlluminaA), LUCE_CODE(IlluminaLA), LUCE_CODE(IlluminaG), LUCE_CODE(IlluminaLG),
         };
 #undef LUCE_CODE
+
+        // What the weather and the hour leave out. A pass that gains by it exists for each, with a letter at the end of its name.
+        enum class Sky : uint8_t { Any, Dry, DryDay, Count };
+        constexpr const char* kSky[] = {"", "A", "G"};
 
         struct Pass
         {
             nvrhi::BindingLayoutHandle layout;
-            nvrhi::ComputePipelineHandle pipeline;
+            nvrhi::ComputePipelineDesc desc[int(Sky::Count)];       // without a shader: that of the one before
+            nvrhi::ComputePipelineHandle pipeline[int(Sky::Count)];
         };
 
         enum class When : uint8_t { Always, Sun, Fire, Fireflies, Firefly, Butterfly, AnyLamp, CopyLamps, Lamps, Roots, CopySmoke, Smoke, CopyScene, Look, Even, Odd };
 
-        // Where a pass works. All that is drawn of the world, or the picture and some pixels around it: its textures are the world's target
+        // Where a pass works. All that is drawn of the world (from and to a multiple of `pad`, if there is one), or the picture and some pixels around it: its textures are the world's target
         // halved `level` times, and rett tells it the rectangle. The picture alone: its textures are of that size (w x h). Or it knows by itself.
         enum class Zone : uint8_t { World, Around, Picture, Own };
         struct Area
@@ -104,11 +119,14 @@ namespace DDrawRhi::Luce
         {
             When when;
             nvrhi::IComputePipeline* pipeline;
+            const Pass* pass;               // the same for another sky
             nvrhi::BindingSetHandle set;
             Passo passo;
             Area area;
             bool byArt = false; // the blur's width goes with the size of the art
             const char* name = "";
+            std::vector<nvrhi::ITexture*> reads, writes;
+            int level = 0;      // steps of the same one touch nothing of one another (order)
             // profile(): its own timer.
             nvrhi::TimerQueryHandle timer;
             bool busy = false;
@@ -118,6 +136,8 @@ namespace DDrawRhi::Luce
 
         constexpr uint32_t kRing = 15;      // the upload ring's register (luce.hlsl's Anello)
 
+        uint32_t after(uint32_t slot) { return slot + 1 == kRing ? slot + 2 : slot + 1; }       // the register of the next texture a pass reads
+
         using Read = std::initializer_list<nvrhi::ITexture*>;
         using Write = std::initializer_list<std::pair<uint32_t, nvrhi::ITexture*>>;
 
@@ -125,21 +145,37 @@ namespace DDrawRhi::Luce
         {
             int ready = 0;      // 0 not tried, 1 ready, -1 unavailable
             std::unordered_map<std::string_view, Pass> passes;
+            bool listing = false;                           // prepare() only says which passes there are (expect())
             nvrhi::ShaderHandle draws[int(Draw::Count)];
             nvrhi::BufferHandle constants;
             nvrhi::SamplerHandle clamp, wrap;
             nvrhi::TextureHandle noise, black;
             bool noiseWritten = false;
+            nvrhi::TextureHandle outlines;                  // the trees' (outlines())
+            std::vector<uint8_t> outline;                   // ... not written yet
+            bool outlined = false;
 
             // Per size of the world target.
             uint32_t w = 0, h = 0;
             Box picture;
+            Shown shown;
             nvrhi::ITexture* color = nullptr;
             nvrhi::TextureHandle relief, shape, fire;       // drawn into
             nvrhi::TextureHandle C, N, G;                   // the passes' inputs (luce.hlsl's Prepara)
-            nvrhi::TextureHandle scene, sceneCopy, lamps, lampsBefore, lampShadows, rootMap, out;
+            nvrhi::TextureHandle scene, sceneCopy, lamps, lampsBefore, lampShadows, rootMap, out;     // scene, sceneCopy, out: of the finished picture's size
             bool rootsDrawn = true;                         // rootMap holds some: cleared before the next
             std::vector<Step> steps;
+            struct Go                                       // a dispatch of the level that is being put together
+            {
+                nvrhi::IComputePipeline* pipeline;
+                nvrhi::IBindingSet* set;
+                Passo passo;
+                uint32_t x, y;
+                nvrhi::ITexture* after;
+                const char* name;
+            };
+            std::vector<Go> side;
+            std::vector<nvrhi::IBindingSet*> sides;
             bool lampsCleared = false;
             std::unordered_map<nvrhi::ITexture*, nvrhi::FramebufferHandle> framebuffers;    // by depth texture
 
@@ -148,18 +184,19 @@ namespace DDrawRhi::Luce
             {
                 bool known = false, dungeon = false;
                 double x = 0.0, y = 0.0, art = 1.0;
+                float squares[2] = {};
                 float seconds = 0.0f;
             };
             nvrhi::TextureHandle past[2], moving;
             Before before;
             uint32_t frame = 0, turn = 0;
-            float jitter[2] = {}, reach = 0.0f, sharpness = 0.0f, wind[4] = {};
+            float jitter[2] = {}, figures[2] = {}, reach = 0.0f, sharpness = 0.0f, groundSharpness = 0.0f, bounce = 0.0f, colours = 0.0f, wind[4] = {}, shore[3] = {};
             bool steady = true, together = false;           // wanted; the last picture was put together
             nvrhi::TextureHandle beyond;                    // the light brighter than white (reach)
             float most = 0.0f;
             bool shines = false;                            // ... of the last picture, not asked for yet
 
-            bool lighter = false;
+            bool lighter = false, starved = false;
             bool measure = false, profile = false;
             int look = 0;
             nvrhi::TimerQueryHandle timers[4];
@@ -221,6 +258,7 @@ namespace DDrawRhi::Luce
             return r;
         }
         constexpr int kNoise = 512;
+        constexpr uint32_t kOutline = 64;       // an outline's side in the texture
 
         nvrhi::ShaderHandle makeShader(nvrhi::ShaderType type, const char* entry, const void* dxil, size_t dxilSize, const void* spirv, size_t spirvSize)
         {
@@ -243,6 +281,7 @@ namespace DDrawRhi::Luce
             using T = nvrhi::ShaderType;
             g.draws[int(Draw::Vertex)] = Rhi::createShader(T::Vertex, "vsMain", kLuceFixedVSDxil, kLuceFixedVSSpirv);
             g.draws[int(Draw::Pixel)] = Rhi::createShader(T::Pixel, "psLuce", kLuceFixedPSDxil, kLuceFixedPSSpirv);
+            g.draws[int(Draw::MovesPixel)] = Rhi::createShader(T::Pixel, "psLuce", kLuceMovesPSDxil, kLuceMovesPSSpirv);
             g.draws[int(Draw::SkinVertex)] = Rhi::createShader(T::Vertex, "vsMain", kLuceSkinStreamVSDxil, kLuceSkinStreamVSSpirv);
             g.draws[int(Draw::SkinPixel)] = Rhi::createShader(T::Pixel, "psLuce", kLuceSkinStreamPSDxil, kLuceSkinStreamPSSpirv);
             g.draws[int(Draw::ArrayPixel)] = Rhi::createShader(T::Pixel, "psLuce", kLuceArrayPSDxil, kLuceArrayPSSpirv);
@@ -257,7 +296,9 @@ namespace DDrawRhi::Luce
                 .setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));
             g.black = dev->createTexture(nvrhi::TextureDesc().setWidth(1).setHeight(1).setFormat(F::RGBA8_UNORM).setDebugName("luce black")
                 .setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));
-            bool ok = g.constants && g.clamp && g.wrap && g.noise && g.black;
+            g.outlines = dev->createTexture(nvrhi::TextureDesc().setWidth(16 * kOutline).setHeight(kOutlines / 16 * kOutline).setFormat(F::R8_UNORM).setDebugName("luce outlines")
+                .setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));
+            bool ok = g.constants && g.clamp && g.wrap && g.noise && g.black && g.outlines;
             for (const nvrhi::ShaderHandle& s : g.draws)
             {
                 ok = ok && s;
@@ -271,18 +312,26 @@ namespace DDrawRhi::Luce
             return true;
         }
 
+        // Its pipelines, made ahead or now.
+        bool made(Pass& p)
+        {
+            for (int sky = 0; sky < int(Sky::Count) && !g.listing; sky++)
+            {
+                if (!p.pipeline[sky])
+                {
+                    p.pipeline[sky] = p.desc[sky].CS ? Pipelines::get(p.desc[sky]) : sky ? p.pipeline[sky - 1] : nullptr;
+                }
+            }
+            return g.listing || (p.pipeline[0] && p.pipeline[1] && p.pipeline[2]);
+        }
+
         Pass* pass(std::string_view name, const Read& read, const Write& write)
         {
-            if (const auto it = g.passes.find(name); it != g.passes.end())
+            const auto known = g.passes.find(name);
+            if (known != g.passes.end())
             {
-                return &it->second;
+                return made(known->second) ? &known->second : nullptr;
             }
-            const Code* code = std::find_if(std::begin(kCode), std::end(kCode), [&](const Code& c) { return c.name == name; });
-            if (code == std::end(kCode))
-            {
-                return nullptr;
-            }
-            nvrhi::ShaderHandle cs = makeShader(nvrhi::ShaderType::Compute, code->name.data(), code->dxil, code->dxilSize, code->spirv, code->spirvSize);
             nvrhi::BindingLayoutDesc layout;
             layout.visibility = nvrhi::ShaderType::Compute;
             layout.bindings = {
@@ -302,7 +351,7 @@ namespace DDrawRhi::Luce
                 {
                     layout.bindings.push_back(nvrhi::BindingLayoutItem::Texture_SRV(slot));
                 }
-                ++slot;
+                slot = after(slot);
             }
             for (const auto& [u, t] : write)
             {
@@ -311,11 +360,21 @@ namespace DDrawRhi::Luce
             layout.bindings.push_back(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(kRing));
             Pass p;
             p.layout = Context::device()->createBindingLayout(layout);
-            if (cs && p.layout)
+            for (int sky = 0; sky < int(Sky::Count) && p.layout; sky++)
             {
-                p.pipeline = Context::device()->createComputePipeline(nvrhi::ComputePipelineDesc().setComputeShader(cs).addBindingLayout(p.layout));
+                const Code* code = std::find_if(std::begin(kCode), std::end(kCode), [&](const Code& c) { return c.name == std::string(name) + kSky[sky]; });
+                nvrhi::ShaderHandle cs = code == std::end(kCode) ? nullptr
+                    : makeShader(nvrhi::ShaderType::Compute, code->name.data(), code->dxil, code->dxilSize, code->spirv, code->spirvSize);
+                if (cs)
+                {
+                    p.desc[sky].setComputeShader(cs).addBindingLayout(p.layout);
+                    if (g.listing)
+                    {
+                        Pipelines::expect(p.desc[sky]);
+                    }
+                }
             }
-            if (!p.pipeline)
+            if (!p.desc[0].CS || !made(p))
             {
                 LOG("Luce: the pass {} could not be created", name);
                 return nullptr;
@@ -342,6 +401,10 @@ namespace DDrawRhi::Luce
                 return {0, 0, int(a.w), int(a.h)};
             }
             Box b = drawn;
+            if (a.zone == Zone::World && a.pad)
+            {
+                b = {b.left / a.pad * a.pad, b.top / a.pad * a.pad, blocks(b.right, a.pad), blocks(b.bottom, a.pad)};
+            }
             if (a.zone == Zone::Around)
             {
                 const int block = a.pad % kBlock ? 1 << a.level : kBlock;
@@ -352,16 +415,46 @@ namespace DDrawRhi::Luce
             return {b.left >> a.level, b.top >> a.level, (b.right + most) >> a.level, (b.bottom + most) >> a.level};
         }
 
+        // The widest squares of the light that the ground throws back, in pixels across (luce.hlsl's Rimbalza).
+        constexpr uint32_t kBounce = 128;
+
+        // The world's targets beside the color (addTargets).
+        constexpr F kRelief = F::RGBA8_SNORM, kShape = F::RGBA16_FLOAT, kFire = F::R11G11B10_FLOAT;
+
+        // Each step right after the last one it has to wait for: most have nothing to do with the one before, and on a fast card waiting for that one
+        // took longer than the work.
+        void order()
+        {
+            const auto meet = [](const std::vector<nvrhi::ITexture*>& a, const std::vector<nvrhi::ITexture*>& b) {
+                return std::any_of(a.begin(), a.end(), [&](nvrhi::ITexture* x) { return std::find(b.begin(), b.end(), x) != b.end(); });
+            };
+            for (size_t i = 0; i < g.steps.size(); i++)
+            {
+                Step& s = g.steps[i];
+                for (size_t j = 0; j < i; j++)
+                {
+                    const Step& before = g.steps[j];
+                    if (before.level >= s.level && (meet(before.writes, s.reads) || meet(before.writes, s.writes) || meet(before.reads, s.writes)))
+                    {
+                        s.level = before.level + 1;
+                    }
+                }
+            }
+            std::stable_sort(g.steps.begin(), g.steps.end(), [](const Step& a, const Step& b) { return a.level < b.level; });
+        }
+
         // The textures and steps for a world target like `color` with the picture there.
-        bool prepare(nvrhi::ITexture* color, const Box& picture)
+        bool prepare(nvrhi::ITexture* color, const Box& picture, const Shown& result)
         {
             const nvrhi::TextureDesc& t = color->getDesc();
-            if (g.color == color && g.w == t.width && g.h == t.height && std::memcmp(&g.picture, &picture, sizeof(picture)) == 0)
+            if (g.color == color && g.w == t.width && g.h == t.height && std::memcmp(&g.picture, &picture, sizeof(picture)) == 0 &&
+                g.shown.width == result.width && g.shown.height == result.height && g.shown.pixel == result.pixel)
             {
                 return true;
             }
             nvrhi::IDevice* dev = Context::device();
             const uint32_t w = t.width, h = t.height, pw = uint32_t(picture.right - picture.left), ph = uint32_t(picture.bottom - picture.top);
+            const bool smaller = result.pixel < 1.0f;       // than it is shown
             g.color = nullptr;
             g.steps.clear();
             g.framebuffers.clear();
@@ -388,17 +481,18 @@ namespace DDrawRhi::Luce
                 bytes += uint64_t(d.width) * d.height * nvrhi::getFormatInfo(format).bytesPerBlock * slices;
                 return x;
             };
-            // As large as the world's target, or as the picture, halved so many times.
+            // As large as the world's target, or as the picture in it, or as the finished picture, halved so many times.
             const auto work = [&](F format, const char* name, int times, uint32_t slices = 1) { return sized(half(w, times), half(h, times), format, name, slices); };
-            const auto shown = [&](F format, const char* name, int times) { return sized(half(pw, times), half(ph, times), format, name, 1); };
-            g.relief = target(F::RGBA8_SNORM, "luce relief", nvrhi::Color(0.0f));
-            g.shape = target(F::RGBA16_FLOAT, "luce shape", nvrhi::Color(0.0f));
-            g.fire = target(F::R11G11B10_FLOAT, "luce fire", nvrhi::Color(0.0f));
+            const auto seen = [&](F format, const char* name, int times) { return sized(half(pw, times), half(ph, times), format, name, 1); };
+            const auto shown = [&](F format, const char* name, int times) { return sized(half(result.width, times), half(result.height, times), format, name, 1); };
+            g.relief = target(kRelief, "luce relief", nvrhi::Color(0.0f));
+            g.shape = target(kShape, "luce shape", nvrhi::Color(0.0f));
+            g.fire = target(kFire, "luce fire", nvrhi::Color(0.0f));
             g.C = work(F::RGBA8_UNORM, "luce C", 0);
-            g.N = work(F::RGBA16_FLOAT, "luce N", 0);
+            g.N = work(F::RGBA8_SNORM, "luce N", 0);
             g.G = work(F::RGBA16_FLOAT, "luce G", 0);
             g.scene = shown(F::RGBA16_FLOAT, "luce scene", 0);
-            g.sceneCopy = shown(F::RGBA16_FLOAT, "luce scene copy", 0);
+            g.sceneCopy = shown(F::RGBA16_FLOAT, "luce scene copy", 0);     // first the scene with its water (scene2)
             g.lampShadows = work(F::R8_UNORM, "luce lamp shadows", 1, 16);
             g.out = shown(F::RGBA8_UNORM, "luce out", 0);
             // What the picture says of every lamp (luce.hlsl's Posa), and the same of the frame before: where it stands, how strong it is,
@@ -411,9 +505,15 @@ namespace DDrawRhi::Luce
             const nvrhi::TextureHandle lamps = g.lamps = table("luce lamps");
             g.lampsBefore = table("luce lamps before");
             ok = ok && lamps && g.lampsBefore;
-            nvrhi::TextureHandle scene2 = shown(F::RGBA16_FLOAT, "luce scene 2", 0), light = shown(F::R11G11B10_FLOAT, "luce light", 0);
-            nvrhi::TextureHandle height = work(F::R32_FLOAT, "luce ground height", 0), tint = work(F::RGBA16_FLOAT, "luce ground tint", 5);
+            const nvrhi::TextureHandle scene1 = smaller ? seen(F::RGBA16_FLOAT, "luce scene small", 0) : g.scene;
+            nvrhi::TextureHandle scene2 = smaller ? seen(F::RGBA16_FLOAT, "luce scene small 2", 0) : g.sceneCopy, light = seen(F::R11G11B10_FLOAT, "luce light", 0);
+            nvrhi::TextureHandle wide = work(F::RG16_FLOAT, "luce ground wide", 1), height = work(F::R16_FLOAT, "luce ground height", 0), tint = work(F::RGBA16_FLOAT, "luce ground tint", 5);
             nvrhi::TextureHandle g2 = work(F::RGBA16_FLOAT, "luce half", 1);
+            // Between which depths the things that throw a shadow stand, in squares of 8, 16, 32 and 64 pixels of `half` (luce.hlsl's Fasce).
+            const auto squares = [](uint32_t x, uint32_t side) { return (half(x, 1) + side - 1) / side; };
+            nvrhi::TextureHandle bands = sized(std::max(squares(w, 8), squares(w, 16) + squares(w, 32) + squares(w, 64)), squares(h, 8) + squares(h, 16), F::RGBA32_FLOAT, "luce bands", 1);
+            // And at which height above its ground, for what the water mirrors.
+            nvrhi::TextureHandle tops = sized(bands ? bands->getDesc().width : 1, bands ? bands->getDesc().height : 1, F::RG16_FLOAT, "luce tops", 1);
             nvrhi::TextureHandle houses = work(F::RG32_FLOAT, "luce houses", 3), housesT = work(F::RG32_FLOAT, "luce houses t", 3);
             g.rootMap = work(F::RGBA16_FLOAT, "luce roots", 0);
             nvrhi::TextureHandle near4 = work(F::RGBA16_FLOAT, "luce around", 2), near4T = work(F::RGBA16_FLOAT, "luce around t", 2);
@@ -430,19 +530,20 @@ namespace DDrawRhi::Luce
             }
             for (int i = 0; i < 5; i++)
             {
-                l[i] = shown(F::RGBA16_FLOAT, "luce light pyramid", i + 1);
+                l[i] = i ? seen(F::RGBA16_FLOAT, "luce light pyramid", i + 1) : nullptr;       // from a quarter on
                 f[i] = work(F::RGBA16_FLOAT, "luce fire pyramid", i + 1);
                 fT[i] = i == 2 || i == 4 ? work(F::RGBA16_FLOAT, "luce fire t", i + 1) : nullptr;
             }
-            lT = shown(F::RGBA16_FLOAT, "luce light t", 5);
+            lT = seen(F::RGBA16_FLOAT, "luce light t", 5);
             for (int i = 0; i < 6; i++)
             {
-                b[i] = shown(F::RGBA16_FLOAT, "luce glow", i + 1);
+                b[i] = i ? shown(F::RGBA16_FLOAT, "luce glow", i + 1) : nullptr;
                 bT[i] = i == 2 || i == 3 || i == 5 ? shown(F::RGBA16_FLOAT, "luce glow t", i + 1) : nullptr;
             }
             if (!ok)
             {
                 LOG("Luce: its {}x{} textures could not be created", w, h);
+                g.starved = !g.listing;
                 return false;
             }
 
@@ -457,6 +558,11 @@ namespace DDrawRhi::Luce
                 if (!q)
                 {
                     ok = false;
+                    return;
+                }
+                if (g.listing)
+                {
+                    g.steps.push_back({when, nullptr, nullptr, nullptr, p, area});
                     return;
                 }
                 nvrhi::BindingSetDesc set;
@@ -477,7 +583,7 @@ namespace DDrawRhi::Luce
                     {
                         set.bindings.push_back(nvrhi::BindingSetItem::Texture_SRV(slot, x));
                     }
-                    ++slot;
+                    slot = after(slot);
                 }
                 for (const auto& [u, x] : write)
                 {
@@ -486,9 +592,19 @@ namespace DDrawRhi::Luce
                 set.bindings.push_back(nvrhi::BindingSetItem::StructuredBuffer_SRV(kRing, Context::uploadRing()));
                 nvrhi::BindingSetHandle handle = dev->createBindingSet(set, q->layout);
                 ok = ok && handle;
-                Step step{when, q->pipeline, handle, p, area};
+                Step step{when, q->pipeline[0], q, handle, p, area};
                 step.name = name.data();
-                g.steps.push_back(step);
+                step.reads.assign(fixed, fixed + 3);
+                std::copy_if(read.begin(), read.end(), std::back_inserter(step.reads), [](nvrhi::ITexture* x) { return x != nullptr; });
+                std::transform(write.begin(), write.end(), std::back_inserter(step.writes), [](const auto& w) { return w.second; });
+                g.steps.push_back(std::move(step));
+            };
+            const auto copied = [](When when, nvrhi::ITexture* from, nvrhi::ITexture* to) {
+                Step step{when};
+                step.name = "copia";
+                step.reads = {from};
+                step.writes = {to};
+                g.steps.push_back(std::move(step));
             };
             const auto everywhere = [](int level) { return Area{Zone::World, level}; };
             const auto around = [](int level, int pad) { return Area{Zone::Around, level, pad}; };
@@ -498,6 +614,12 @@ namespace DDrawRhi::Luce
                 p.par[2] = cap;
                 p.par[3] = threshold;
                 add(when, "Riduci", {from}, {{0, to}}, area, p);
+            };
+            const auto quarter = [&](nvrhi::ITexture* from, const nvrhi::TextureHandle& to, float cap, float threshold) {      // twice at once
+                Passo p;
+                p.par[2] = cap;
+                p.par[3] = threshold;
+                add(When::Always, "Quarto", {from}, {{0, to}}, whole(to), p);
             };
             const auto blur = [&](When when, const nvrhi::TextureHandle& from, const nvrhi::TextureHandle& between, const nvrhi::TextureHandle& to, const Area& area, float sigma) {
                 Passo p;
@@ -518,7 +640,8 @@ namespace DDrawRhi::Luce
             blur(When::Always, c8, c8t, c8a, around(3, 128), 0.6f);
             blur(When::Always, c8, c8t, c8b, around(3, 128), 1.07f);
             blur(When::Always, c16, c16t, c16, around(4, 128), 1.63f);
-            add(When::Always, "Quota", {c4, c8a, c8b, c16, c2}, {{5, height}}, around(0, 32));
+            add(When::Always, "Larga", {c4, c8a, c8b, c16}, {{0, wide}}, around(1, 32));
+            add(When::Always, "Quota", {wide}, {{5, height}}, around(0, 32));
             add(When::Always, "Case", {}, {{0, houses}}, everywhere(3));
             blur(When::Always, houses, housesT, houses, everywhere(3), 5.0f);
             g.steps[g.steps.size() - 1].byArt = g.steps[g.steps.size() - 2].byArt = true;
@@ -533,19 +656,24 @@ namespace DDrawRhi::Luce
             fixed[0] = g.C;
             fixed[1] = g.N;
             fixed[2] = g.G;
-            add(When::Sun, "OmbraSole", {g2}, {{2, om}}, around(1, 16));
+            add(When::Always, "Fasce", {g2}, {{0, bands}, {1, tops}}, Area{Zone::World, 4, 128});
+            add(When::Sun, "OmbraSole", {g2, bands, g.outlines}, {{2, om}}, around(1, 16));
             Passo p;
             p.par[0] = 1;
             add(When::Sun, "SfumaOmbra", {g2, om}, {{2, omT}}, around(1, 16), p);
             p.par[0] = 0;
             p.par[1] = 1;
             add(When::Sun, "SfumaOmbra", {g2, omT}, {{2, om}}, around(1, 16), p);
-            g.steps.push_back({When::CopyLamps, nullptr, nullptr, {}, {}});
+            copied(When::CopyLamps, g.lamps, g.lampsBefore);
             add(When::AnyLamp, "Posa", {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, g.lampsBefore},
                 {{0, lamps}}, {});
-            add(When::Lamps, "OmbraLampada", {g2, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, lamps},
+            add(When::Lamps, "OmbraLampada", {g2, bands, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, lamps},
                 {{3, g.lampShadows}}, {});
             add(When::Always, "Maschere", {}, {{0, m[0]}}, everywhere(2));
+            // Close to the foot of what stands on the ground.
+            nvrhi::TextureHandle foot = work(F::R8_UNORM, "luce foot", 2), footT = work(F::R8_UNORM, "luce foot t", 2);
+            blur(When::Always, m[0], footT, foot, around(2, 16), 1.0f);
+            g.steps[g.steps.size() - 1].byArt = g.steps[g.steps.size() - 2].byArt = true;
             for (int i = 1; i < 4; i++)
             {
                 reduce(When::Always, m[i - 1], m[i], everywhere(i + 2));
@@ -564,14 +692,30 @@ namespace DDrawRhi::Luce
             }
             blur(When::Fire, f[2], fT[2], f[2], everywhere(3), 1.8f);
             blur(When::Fire, f[4], fT[4], f[4], everywhere(5), 2.2f);
-            // From here on the picture alone.
-            const Area all = whole(g.out);
-            add(When::Always, "Illumina", {om, m[1], m[2], m[3], nullptr, g.lampShadows, nullptr, f[2], f[4], nullptr, lamps},
-                {{0, g.scene}, {1, light}}, all);
-            add(When::Always, "Acqua", {g.scene, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, g.fire}, {{0, scene2}}, all);
-            for (int i = 0; i < 5; i++)
+            // From here on the picture alone; from Accumula on the finished one.
+            const Area inside = whole(scene1), all = whole(g.out);
+            // Which lamps and open doors reach each square of 16 pixels, and of every lamp what is the same everywhere (luce.hlsl's Riquadri).
+            nvrhi::TextureHandle squareLamps = sized((pw + 15) / 16, 2 * ((ph + 15) / 16), F::RGBA32_UINT, "luce squares", 1), lampLight = sized(kLamps, 2, F::RGBA32_FLOAT, "luce lamp light", 1);
+            add(When::AnyLamp, "Riquadri", {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, f[4], nullptr, lamps}, {{0, lampLight}, {8, squareLamps}},
+                Area{Zone::Picture, 0, 0, std::max((pw + 15) / 16, kLamps), (ph + 15) / 16});
+            // The light the ground throws back at what stands on it, of the last picture: squares of 16 pixels (8 high), 32, 64 and 128 of it (luce.hlsl's Rimbalza).
+            const uint32_t across = (pw + 2 * kBounce - 1) / kBounce * 8, down = (ph + kBounce - 1) / (kBounce / 2) * 8;
+            nvrhi::TextureHandle lit = sized(across, down * 3 / 2, F::RGBA16_FLOAT, "luce ground lit", 1), bounce = sized(across, down * 3 / 2, F::RGBA16_FLOAT, "luce bounce", 1);
+            add(When::Always, "Illumina", {om, m[1], m[2], m[3], bounce, g.lampShadows, squareLamps, f[2], f[4], lampLight, lamps, foot, g.relief},
+                {{0, scene1}, {1, light}}, inside);
+            if (g.bounce > 0.0f || g.listing)
             {
-                reduce(When::Always, i ? l[i - 1].Get() : light.Get(), l[i], whole(l[i]));
+                add(When::Always, "Rimbalza", {scene1}, {{0, lit}}, Area{Zone::Picture, 0, 0, across, down});
+                add(When::Always, "SfumaRimbalzo", {lit}, {{0, bounce}}, whole(bounce));
+            }
+            // Which steps up from each square of 16 pixels can meet something for the water there to mirror.
+            nvrhi::TextureHandle mirrored = sized((pw + 15) / 16, (ph + 15) / 16, F::RG32_UINT, "luce mirrored", 1);
+            add(When::Always, "Specchi", {tops}, {{8, mirrored}}, Area{Zone::Picture, 0, 0, (pw + 15) / 16, (ph + 15) / 16});
+            add(When::Always, "Acqua", {scene1, tops, nullptr, nullptr, nullptr, nullptr, mirrored, g.fire}, {{0, scene2}}, inside);
+            quarter(light, l[1], 0.0f, 0.0f);
+            for (int i = 2; i < 5; i++)
+            {
+                reduce(When::Always, l[i - 1], l[i], whole(l[i]));
             }
             blur(When::Always, l[4], lT, l[4], whole(l[4]), 1.9f);
             if (g.steady)
@@ -584,34 +728,36 @@ namespace DDrawRhi::Luce
                 for (int i = 0; i < 2 && ok; i++)
                 {
                     const When when = i ? When::Odd : When::Even;
-                    add(when, "Accumula", {scene2, g.past[i]}, {{0, g.past[1 - i]}, {2, g.moving}}, all);
-                    add(when, "Aria", {g.past[1 - i], m[1], l[4], om, nullptr, nullptr, nullptr, g.fire, nullptr, nullptr, lamps}, {{0, g.scene}}, all, packed);
+                    add(when, smaller ? "AccumulaR" : "Accumula", {scene2, g.past[i], g.shape}, {{0, g.past[1 - i]}, {2, g.moving}}, all);
+                    add(when, "Aria", {g.past[1 - i], m[1], l[4], om, nullptr, nullptr, squareLamps, g.fire, nullptr, lampLight, lamps}, {{0, g.scene}}, all, packed);
                 }
             }
             else
             {
-                add(When::Always, "Aria", {scene2, m[1], l[4], om, nullptr, nullptr, nullptr, g.fire, nullptr, nullptr, lamps}, {{0, g.scene}}, all);
+                add(When::Always, "Aria", {scene2, m[1], l[4], om, nullptr, nullptr, squareLamps, g.fire, nullptr, lampLight, lamps}, {{0, g.scene}}, all);
             }
-            g.steps.push_back({When::CopySmoke, nullptr, nullptr, {}, {}});
+            copied(When::CopySmoke, g.scene, g.sceneCopy);
             add(When::Smoke, "Fumo", {g.sceneCopy, tint, l[4]}, {{0, g.scene}}, {});
-            g.steps.push_back({When::CopyScene, nullptr, nullptr, {}, {}});
+            copied(When::CopyScene, g.scene, g.sceneCopy);
             add(When::Firefly, "Lucciole", {g.sceneCopy, tint}, {{0, g.scene}}, {});
             add(When::Butterfly, "Farfalle", {g.sceneCopy, tint}, {{0, g.scene}}, {});
-            for (int i = 0; i < 6; i++)
+            quarter(g.scene, b[1], 40.0f, 0.85f);
+            for (int i = 2; i < 6; i++)
             {
-                reduce(When::Always, i ? b[i - 1].Get() : g.scene.Get(), b[i], whole(b[i]), i ? 0.0f : 40.0f, i ? 0.0f : 0.85f);
+                reduce(When::Always, b[i - 1], b[i], whole(b[i]));
             }
             blur(When::Always, b[2], bT[2], b[2], whole(b[2]), 1.25f);
             blur(When::Always, b[3], bT[3], b[3], whole(b[3]), 2.25f);
             blur(When::Always, b[5], bT[5], b[5], whole(b[5]), 1.9f);
+            add(When::Always, "Bagliore", {b[2], b[3], b[5]}, {{0, bT[2]}}, whole(bT[2]));       // the three as one
             if (g.most > 0.0f)
             {
                 g.beyond = shown(F::R11G11B10_FLOAT, "luce beyond white", 0);
-                add(When::Always, "FinaleH", {g.scene, b[2], b[3], b[5], nullptr, nullptr, nullptr, nullptr, f[4]}, {{4, g.out}, {1, g.beyond}}, all);
+                add(When::Always, "FinaleH", {g.scene, bT[2], nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, f[4]}, {{4, g.out}, {1, g.beyond}}, all);
             }
             else
             {
-                add(When::Always, "Finale", {g.scene, b[2], b[3], b[5]}, {{4, g.out}}, all);
+                add(When::Always, "Finale", {g.scene, bT[2]}, {{4, g.out}}, all);
             }
             add(When::Look, "Vista", {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, lamps}, {{4, g.out}}, all);
             if (!ok)
@@ -620,13 +766,25 @@ namespace DDrawRhi::Luce
                 g.steps.clear();
                 return false;
             }
+            if (g.listing)
+            {
+                g.steps.clear();
+                return true;
+            }
+            order();
             g.color = color;
             g.w = w;
             g.h = h;
             g.picture = picture;
+            g.shown = result;
             g.lampsCleared = false;
             g.rootsDrawn = true;
-            LOG("Luce: ready at {}x{} in a world of {}x{}, {} passes, {} MB of video memory", pw, ph, w, h, g.steps.size(), bytes >> 20);
+            LOG("Luce: ready at {}x{}{} in a world of {}x{}, {} passes in {} turns, {} MB of video memory", pw, ph,
+                smaller ? std::format(" for a picture of {}x{}", result.width, result.height) : "", w, h, g.steps.size(), g.steps.back().level + 1, bytes >> 20);
+            if (Config::debug.slow > 1)
+            {
+                LOG("Luce: a test ([Debug] Slow): all of its passes {} times over; a card that is slow by itself gives up at that", Config::debug.slow);
+            }
             return true;
         }
 
@@ -686,6 +844,9 @@ namespace DDrawRhi::Luce
                 o.ali[2] = static_cast<float>(46.0 * (1.0 - 0.20 * beats * (1.0 + std::sin(17.0 * t))));
             }
         }
+
+        // In how many places the frames of a smaller world look (begin()): eight for each pixel shown.
+        uint32_t places(float pixel) { return std::clamp(static_cast<uint32_t>(std::lround(8.0f / (pixel * pixel))), 8u, 40u); }
 
         Ora constants(const View& v, bool fire)
         {
@@ -780,12 +941,12 @@ namespace DDrawRhi::Luce
             {
                 const auto part = [](float x) { return std::clamp(x, 0.0f, 1.0f); };
                 fine = part((v.hour - 7.6f) / 1.2f) * part((18.6f - v.hour) / 1.0f) * part(1.0f - 1.6f * v.overcast) * part(1.0f - 3.0f * v.fog);
-                o.farfalle = fine * part(1.0f - 3.0f * v.wet) * part(1.0f - 2.0f * v.cover);
+                o.farfalle = g.shown.pixel < 1.0f ? 0.0f : fine * part(1.0f - 3.0f * v.wet) * part(1.0f - 2.0f * v.cover);    // the butterflies know nothing of a smaller world
             }
             // The view speaks of the picture; the passes, of the world's target around it.
             const Box& in = g.picture;
-            const Box all = drawn(in, v.art);
-            const Edges e = edges(v.art);
+            const Box all = drawn(in, v.art, g.shown.pixel);
+            const Edges e = edges(v.art, g.shown.pixel);
             const float left = static_cast<float>(in.left), top = static_cast<float>(in.top);
             hawk(o, v, left, top, fine);
             o.quanti[0] = v.fish ? std::min(v.fishes, kFish) : 0;
@@ -825,23 +986,23 @@ namespace DDrawRhi::Luce
                 std::memcpy(o.tint[i], &v.lamp[i].red, sizeof(o.tint[i]));
                 o.lamp[i][0] += left;
                 o.lamp[i][1] += top;
-                if (const Lamp& l = v.lamp[i]; l.phase >= Lamp::Glow && l.phase < Lamp::Still)
+                if (const Lamp& one = v.lamp[i]; one.phase >= Lamp::Glow && one.phase < Lamp::Still)
                 {
                     // For the shader (FALO): how far it is a fire on the ground, in the thousands.
-                    o.tint[i][3] = Lamp::Glow + std::fmod(l.phase, 1000.0f) + 1000.0f * std::round(9.0f * std::clamp(l.fire, 0.0f, 1.0f));
+                    o.tint[i][3] = Lamp::Glow + std::fmod(one.phase, 1000.0f) + 1000.0f * std::round(9.0f * std::clamp(one.fire, 0.0f, 1.0f));
                 }
             }
             for (uint32_t i = 0, n = 0; i < o.nLamp && n < 6 && o.manto > 0.0f; ++i)
             {
                 // A flame the game draws low over the ground, wide enough to be a fire (candles and torches shine less far), or embers.
-                const Lamp& l = v.lamp[i];
-                const bool flame = l.phase >= Lamp::Drawn && l.phase < Lamp::Glow && l.radius > 395.0f * v.art;
-                const bool embers = l.phase >= Lamp::Own && l.radius > 100.0f * v.art && l.red > 2.2f * l.blue;
-                if (l.burns > 0.0f || ((flame || embers) && l.height < 60.0f * v.art))
+                const Lamp& one = v.lamp[i];
+                const bool flame = one.phase >= Lamp::Drawn && one.phase < Lamp::Glow && one.radius > 395.0f * v.art;
+                const bool embers = one.phase >= Lamp::Own && one.radius > 100.0f * v.art && one.red > 2.2f * one.blue;
+                if (one.burns > 0.0f || ((flame || embers) && one.height < 60.0f * v.art))
                 {
-                    o.hearths[n][0] = l.x + left;
-                    o.hearths[n][1] = l.row + top;
-                    o.hearths[n++][2] = l.burns > 0.0f ? l.burns : 58.0f * v.art;
+                    o.hearths[n][0] = one.x + left;
+                    o.hearths[n][1] = one.row + top;
+                    o.hearths[n++][2] = one.burns > 0.0f ? one.burns : 58.0f * v.art;
                 }
             }
             for (uint32_t i = 0; i < std::min(v.roots, kRoots); ++i)
@@ -942,6 +1103,64 @@ namespace DDrawRhi::Luce
 
     namespace
     {
+        // The trees' shadows, for the shader: those that can reach the picture with the sun where it is.
+        void crowns(Ora& o, const View& v)
+        {
+            const float flat = std::hypot(o.verso[0], o.verso[1]);
+            if (!v.casts || !v.cast || !g.outlined || !(o.sole[0] + o.sole[1] + o.sole[2] > 0.001f) || !(flat > 1e-4f))
+            {
+                return;
+            }
+            static std::vector<Cast> s_near;
+            s_near.clear();
+            const float wide = float(g.picture.right - g.picture.left), high = float(g.picture.bottom - g.picture.top);
+            // Where the shadow of the highest twig lies, for one pixel of its height: away from the sun; on the screen the ground is half as deep.
+            const float slope = std::max(o.verso[2] / flat, 0.05f), dx = -o.verso[0] / flat / slope, dy = -0.5f * o.verso[1] / flat / slope;
+            for (uint32_t i = 0; i < std::min(v.casts, kCasts); ++i)
+            {
+                const Cast& c = v.cast[i];
+                const float tall = 2.6f * c.size, tipX = c.x + dx * tall, tipY = c.row + dy * tall, side = 1.3f * c.size;
+                // What stands in the shadow is that much higher on the screen.
+                if (std::max(c.x, tipX) + side < 0.0f || std::min(c.x, tipX) - side > wide || std::max(c.row, tipY) + side < 0.0f || std::min(c.row, tipY) - side - tall > high)
+                {
+                    continue;
+                }
+                s_near.push_back({c.x + g.picture.left, c.row + g.picture.top, c.size, c.cell});
+            }
+            Context::Upload block;
+            if (s_near.empty() || !Context::upload(static_cast<uint32_t>(s_near.size() * sizeof(Cast)), block))
+            {
+                return;
+            }
+            std::memcpy(block.data, s_near.data(), s_near.size() * sizeof(Cast));
+            o.chiome[0] = block.offset / 16;
+            o.chiome[1] = static_cast<uint32_t>(s_near.size());
+        }
+    }
+
+    namespace
+    {
+        // The ground under roofs, for the shader.
+        void roofs(Ora& o, const View& v)
+        {
+            const uint32_t bytes = v.roofWords * v.roofRows * 4;
+            Context::Upload block;
+            if (!v.roof || !bytes || !(o.manto > 0.0f || o.bagnato > 0.0f || o.pioggia > 0.0f) || !Context::upload(bytes, block))
+            {
+                return;
+            }
+            std::memcpy(block.data, v.roof, bytes);
+            o.tetti[0] = block.offset / 16;
+            o.tetti[1] = v.roofWords;
+            o.tetti[2] = v.roofRows;
+            o.tettoia[0] = v.roofX + static_cast<float>(g.picture.left);
+            o.tettoia[1] = v.roofY + static_cast<float>(g.picture.top);
+            o.tettoia[2] = 1.0f / v.roofSquare;
+        }
+    }
+
+    namespace
+    {
         // The smoke, for the shader: where it is in the upload ring, and of every cloud the part of the picture it can be in (whole groups of 8).
         struct Clouds
         {
@@ -962,7 +1181,8 @@ namespace DDrawRhi::Luce
             std::memcpy(block.data, v.puff, count * sizeof(Puff));
             c.first = block.offset / 16;
             c.count = count;
-            const int w = g.picture.right - g.picture.left, h = g.picture.bottom - g.picture.top;
+            const int w = int(g.shown.width), h = int(g.shown.height);
+            const float larger = 1.0f / g.shown.pixel;
             c.all = {w, h, 0, 0};
             for (uint32_t i = 0; i < count; ++i)
             {
@@ -976,7 +1196,7 @@ namespace DDrawRhi::Luce
                 // As far as luce.hlsl's pennacchio goes.
                 const float tall = (p.kind > 1.5f ? 0.0f : p.kind > 0.5f ? 138.0f : 195.0f) * v.art, wide = p.kind > 1.5f ? p.width : 1.75f * p.width + 0.27f * tall + 4.0f * v.art;
                 const float side = 1.25f * p.leans * tall;
-                const auto to = [](float x, int most) { return std::clamp(static_cast<int>(std::floor(x)), 0, most); };
+                const auto to = [larger](float x, int most) { return std::clamp(static_cast<int>(std::floor(x * larger)), 0, most); };
                 Box& b = c.box[i];
                 b = {to(p.x - wide + std::min(side, 0.0f), w) & ~7, to(p.y - (tall > 0.0f ? tall : p.width), h) & ~7,
                     std::min((to(p.x + wide + std::max(side, 0.0f), w) + 8) & ~7, w), std::min((to(p.y + (tall > 0.0f ? std::max(5.0f * v.art, 0.8f * p.width) : p.width), h) + 8) & ~7, h)};
@@ -990,34 +1210,39 @@ namespace DDrawRhi::Luce
         }
     }
 
-    Edges room()
+    Edges room(float pixel)
     {
-        return g.lighter ? Edges{256, 256, 64, 64} : Edges{448, 448, 96, 96};
+        const Edges most = g.lighter ? Edges{256, 256, 64, 64} : Edges{448, 448, 96, 96};
+        const auto part = [pixel](int x) { return pixel < 1.0f ? blocks(static_cast<int>(std::ceil(static_cast<float>(x) * pixel))) : x; };
+        return {part(most.left), part(most.top), part(most.right), part(most.bottom)};
     }
 
-    Edges edges(float art)
+    Edges edges(float art, float pixel)
     {
         // From farther away the shadows are shorter in the picture. A house that stands above it reaches its light over 400 of the
         // game's pixels, and throws that shadow down into it (the rows it stands on: WorldLight::rowsAbove).
-        const Edges most = room();
+        const Edges most = room(pixel);
         const float part = g.lighter ? 0.57f : 1.0f;
         const auto side = [part](float x, int highest) { return std::clamp(static_cast<int>(x * part), 0, highest); };
-        return {side(256.0f + 192.0f * art, most.left), side(96.0f + 320.0f * art, most.top), side(48.0f + 24.0f * art, most.right),
-            side(48.0f + 24.0f * art, most.bottom)};
+        return {side(256.0f * pixel + 192.0f * art, most.left), side(96.0f * pixel + 320.0f * art, most.top), side(48.0f * pixel + 24.0f * art, most.right),
+            side(48.0f * pixel + 24.0f * art, most.bottom)};
     }
 
-    Box drawn(const Box& picture, float art)
+    Box drawn(const Box& picture, float art, float pixel)
     {
-        const Edges e = edges(art);
+        const Edges e = edges(art, pixel);
         return {picture.left - blocks(e.left), picture.top - blocks(e.top), blocks(picture.right + e.right), blocks(picture.bottom + e.bottom)};
     }
 
     uint32_t casters() { return g.lighter ? 8 : 16; }
 
-    bool begin(Context::Cmd* cmd, nvrhi::ITexture* color, const Box& picture, float art)
+    int inner(int shown, float pixel) { return static_cast<int>(std::ceil(static_cast<float>(shown) * pixel - 0.001f)); }
+
+    bool begin(Context::Cmd* cmd, nvrhi::ITexture* color, const Box& picture, float art, const Shown& shown)
     {
-        g.jitter[0] = g.jitter[1] = g.reach = 0.0f;
-        if (!init() || !prepare(color, picture))
+        g.jitter[0] = g.jitter[1] = g.figures[0] = g.figures[1] = g.reach = 0.0f;
+        g.starved = false;
+        if (!init() || !prepare(color, picture, shown))
         {
             return false;
         }
@@ -1029,6 +1254,12 @@ namespace DDrawRhi::Luce
             const uint32_t black = 0;
             cmd->writeTexture(g.black, 0, 0, &black, sizeof(black));
         }
+        if (!g.outline.empty())
+        {
+            cmd->writeTexture(g.outlines, 0, 0, g.outline.data(), 16 * kOutline);
+            g.outline = {};
+            g.outlined = true;
+        }
         if (g.steady)
         {
             // At the game's closest zoom a pixel is one texel of the art, and stays that. From there out it takes in more: eight places in
@@ -1038,6 +1269,25 @@ namespace DDrawRhi::Luce
             const int* place = kPlaces[++g.frame % 8];
             g.jitter[0] = g.reach * static_cast<float>(place[0]) / 16.0f;
             g.jitter[1] = g.reach * static_cast<float>(place[1]) / 16.0f;
+            g.figures[0] = static_cast<float>(place[0]) / 16.0f;
+            g.figures[1] = static_cast<float>(place[1]) / 16.0f;
+            if (shown.pixel < 1.0f)
+            {
+                // The more of the shown pixels one drawn here stands for, the more places it takes until each of them has been seen (Halton's 2 and 3).
+                const auto part = [](uint32_t i, uint32_t base) {
+                    float at = 0.0f, digit = 1.0f;
+                    for (; i; i /= base)
+                    {
+                        digit /= static_cast<float>(base);
+                        at += digit * static_cast<float>(i % base);
+                    }
+                    return at - 0.5f;
+                };
+                const uint32_t i = g.frame % places(shown.pixel) + 1;
+                g.reach = 1.0f;
+                g.jitter[0] = g.figures[0] = part(i, 2);
+                g.jitter[1] = g.figures[1] = part(i, 3);
+            }
         }
         cmd->clearTextureFloat(g.relief, nvrhi::AllSubresources, nvrhi::Color(0.0f));
         cmd->clearTextureFloat(g.shape, nvrhi::AllSubresources, nvrhi::Color(0.0f));
@@ -1045,7 +1295,61 @@ namespace DDrawRhi::Luce
         return true;
     }
 
+    bool outlined() { return g.outlined || !g.outline.empty(); }
+
+    void outlines(const std::vector<uint8_t>& dark, uint32_t width, uint32_t height)
+    {
+        const int cell = static_cast<int>(width / 16), rows = static_cast<int>(kOutlines / 16);
+        if (outlined() || cell < 8 || height < width / 16 * rows || dark.size() < size_t(width) * height)
+        {
+            return;
+        }
+        const uint8_t darkest = *std::max_element(dark.begin(), dark.begin() + size_t(width) * cell * rows);
+        if (!darkest)
+        {
+            return;
+        }
+        // Twice as fine and smooth (a cubic B-spline): they are drawn many times as large. Nothing comes in from the outline beside.
+        constexpr int n = static_cast<int>(kOutline);
+        std::vector<uint8_t> out(size_t(16 * n) * rows * n);
+        const float step = static_cast<float>(cell) / n;
+        int from[kOutline][4];
+        float weight[kOutline][4];
+        for (int i = 0; i < n; ++i)
+        {
+            const float at = (i + 0.5f) * step - 0.5f, f = at - std::floor(at);
+            const float w[4] = {(1 - f) * (1 - f) * (1 - f) / 6, (4 - 6 * f * f + 3 * f * f * f) / 6, (1 + 3 * f + 3 * f * f - 3 * f * f * f) / 6, f * f * f / 6};
+            for (int k = 0; k < 4; ++k)
+            {
+                from[i][k] = std::clamp(static_cast<int>(std::floor(at)) - 1 + k, 0, cell - 1);
+                weight[i][k] = w[k];
+            }
+        }
+        for (int c = 0; c < 16 * rows; ++c)
+        {
+            const uint8_t* in = dark.data() + size_t(c / 16 * cell) * width + size_t(c % 16 * cell);
+            uint8_t* to = out.data() + size_t(c / 16 * n) * 16 * n + size_t(c % 16 * n);
+            for (int y = 0; y < n; ++y)
+            {
+                for (int x = 0; x < n; ++x)
+                {
+                    float sum = 0.0f;
+                    for (int j = 0; j < 4; ++j)
+                    {
+                        const uint8_t* line = in + size_t(from[y][j]) * width;
+                        sum += weight[y][j] * (weight[x][0] * line[from[x][0]] + weight[x][1] * line[from[x][1]] + weight[x][2] * line[from[x][2]] + weight[x][3] * line[from[x][3]]);
+                    }
+                    // The twigs are pale in outlines this small: darker, up to what is black already.
+                    to[size_t(y) * 16 * n + x] = static_cast<uint8_t>(255.5f - 255.0f * std::pow(std::max(1.0f - sum / darkest, 0.0f), 1.8f));
+                }
+            }
+        }
+        g.outline = std::move(out);
+    }
+
     const float* jitter() { return g.jitter; }
+
+    const float* figureJitter() { return g.figures; }
 
     float free() { return g.reach; }
 
@@ -1060,6 +1364,18 @@ namespace DDrawRhi::Luce
 
     bool steady() { return g.steady; }
 
+    bool starved() { return g.starved; }
+
+    void forget(nvrhi::ITexture* color)
+    {
+        if (color && g.color == color)
+        {
+            g.color = nullptr;
+            g.steps.clear();
+            g.framebuffers.clear();
+        }
+    }
+
     nvrhi::ITexture* moving() { return g.together ? g.moving.Get() : nullptr; }
 
     void reach(float most)
@@ -1073,9 +1389,27 @@ namespace DDrawRhi::Luce
 
     nvrhi::ITexture* beyond() { return std::exchange(g.shines, false) ? g.beyond.Get() : nullptr; }
 
-    void sharpness(float amount) { g.sharpness = std::clamp(amount, 0.0f, 1.0f); }
+    void sharpness(float amount, float ground)
+    {
+        g.sharpness = std::clamp(amount, 0.0f, 1.0f);
+        g.groundSharpness = std::clamp(ground, 0.0f, 1.0f);
+    }
+
+    void bounce(float amount)
+    {
+        if ((amount > 0.0f) != (g.bounce > 0.0f))
+        {
+            g.color = nullptr;      // its passes again
+        }
+        g.bounce = std::max(amount, 0.0f);
+    }
+
+    void colours(float amount) { g.colours = std::clamp(amount, 0.0f, 1.0f); }
+
     void wind(const float (&v)[4]) { std::copy(std::begin(v), std::end(v), g.wind); }
     const float* wind() { return g.wind; }
+    void shore(const float (&v)[3]) { std::copy(std::begin(v), std::end(v), g.shore); }
+    const float* shore() { return g.shore; }
 
     nvrhi::IFramebuffer* framebuffer(nvrhi::ITexture* color, nvrhi::ITexture* depth)
     {
@@ -1093,9 +1427,44 @@ namespace DDrawRhi::Luce
         return fb;
     }
 
+    void addTargets(nvrhi::FramebufferInfo& info)
+    {
+        info.addColorFormat(kRelief).addColorFormat(kShape).addColorFormat(kFire);
+    }
+
     nvrhi::IShader* shader(Draw which)
     {
         return g.draws[static_cast<int>(which)];
+    }
+
+    bool expect()
+    {
+        if (!init())
+        {
+            return false;
+        }
+        if (g.color)
+        {
+            return true;    // it runs already
+        }
+        // prepare() itself says which there are and what they read, for a world of one block: its little textures go when the real ones come.
+        const nvrhi::TextureHandle tiny = Context::device()->createTexture(nvrhi::TextureDesc().setWidth(kBlock).setHeight(kBlock).setFormat(F::BGRA8_UNORM)
+            .setIsRenderTarget(true).setDebugName("luce block").setInitialState(nvrhi::ResourceStates::RenderTarget).setKeepInitialState(true));
+        if (!tiny)
+        {
+            return true;
+        }
+        const bool lighter = g.lighter;
+        g.listing = true;
+        for (const bool other : {false, true})
+        {
+            g.lighter = lighter != other;
+            prepare(tiny, {0, 0, kBlock, kBlock}, {kBlock, kBlock, 1.0f});
+        }
+        prepare(tiny, {0, 0, kBlock / 2, kBlock / 2}, {kBlock, kBlock, 0.5f});
+        g.listing = false;
+        g.lighter = lighter;
+        return true;
     }
 
     nvrhi::ITexture* apply(Context::Cmd* cmd, nvrhi::ITexture* color, const View& view, bool fire)
@@ -1106,20 +1475,24 @@ namespace DDrawRhi::Luce
         }
         Ora o = constants(view, fire);
         prints(o, view);
+        crowns(o, view);
+        roofs(o, view);
         const Clouds smoke = puffs(view);
         o.varia[1] = g.sharpness;
+        o.dettaglio[0] = g.groundSharpness;
+        o.dettaglio[2] = g.colours;
         o.varia[2] = g.most;
         g.shines = g.beyond && !g.look;
         g.together = g.steady;
-        if (g.steady)
         {
             // The view only moves and zooms over the flat world: where each pixel's place was in the last picture is known exactly.
             State::Before& b = g.before;
             const float passed = view.seconds >= b.seconds ? view.seconds - b.seconds : 1.0f;
             bool whole = false;
+            const float pixel = g.shown.pixel;
             if (b.known && view.placed && view.dungeon == b.dungeon && passed < 0.25f)
             {
-                double x = (view.cornerX - b.x) * b.art, y = (view.cornerY - b.y) * b.art;
+                double x = (view.cornerX - b.x) * b.art / pixel, y = (view.cornerY - b.y) * b.art / pixel;
                 whole = b.art == view.art && std::abs(x - std::round(x)) < 0.002 && std::abs(y - std::round(y)) < 0.002;
                 if (whole)
                 {
@@ -1132,17 +1505,40 @@ namespace DDrawRhi::Luce
                 o.prima[3] = 1.0f;
             }
             const float narrow = 0.47f * std::max(g.reach, 0.05f);
+            // A pixel shown that is one texel, at the closest zoom, as begin() has it for a world of full size.
+            o.dettaglio[1] = pixel < 1.0f ? 1.0f - std::clamp((2.0f * pixel / std::max(view.art, 0.01f) - 1.0f) * 5.0f, 0.0f, 1.0f) : 0.0f;
             o.unione[0] = g.jitter[0];
             o.unione[1] = g.jitter[1];
             o.unione[2] = 0.5f / (narrow * narrow);
             // Some 80 ms of frames; no more than one of each place when they have to be brought over by parts of a pixel (a zoom), which
             // softens them a little every time.
             o.unione[3] = 1.0f / std::clamp(0.08f / std::clamp(passed, 0.001f, 0.1f), 8.0f, whole ? 24.0f : 8.0f);
+            if (pixel < 1.0f)
+            {
+                // All the places the frames look in, or half of them when they are brought over by parts of a pixel.
+                const float all = static_cast<float>(places(pixel));
+                o.unione[3] = 1.0f / (whole ? std::max(1.0f / o.unione[3], all) : std::max(0.5f * all, 8.0f));
+            }
+            o.uscita[0] = static_cast<float>(g.shown.width);
+            o.uscita[1] = static_cast<float>(g.shown.height);
+            o.uscita[2] = pixel;
+            o.uscita[3] = (o.dettaglio[1] + (1.0f - o.dettaglio[1]) * 3.14159265f / o.unione[2]) * pixel * pixel;
             o.varia[0] = 5.588238f * static_cast<float>(g.frame % 64);
-            b = {view.placed, view.dungeon, view.cornerX, view.cornerY, view.art, view.seconds};
+            o.figura[0] = g.figures[0];
+            o.figura[1] = g.figures[1];
+            o.figura[2] = g.steady && Figures::on() ? 0.5f / (0.34f * 0.34f) : 0.0f;
+            o.figura[3] = 1.0f / 8.0f;
+            // The squares of the light that bounces keep their places in the world.
+            const auto begins = [](float at, float every) { return -(std::floor(at) - every * std::floor(std::floor(at) / every)); };
+            o.griglia[0] = begins(view.originX, float(kBounce));
+            o.griglia[1] = begins(view.originY, float(kBounce / 2));
+            o.griglia[2] = b.squares[0];
+            o.griglia[3] = b.squares[1];
+            o.varia[3] = o.prima[3] > 0.0f ? g.bounce : 0.0f;
+            b = {view.placed, view.dungeon, view.cornerX, view.cornerY, view.art, {o.griglia[0], o.griglia[1]}, view.seconds};
         }
         const Box& in = g.picture;
-        const Box world = drawn(in, view.art);
+        const Box world = drawn(in, view.art, g.shown.pixel);
         cmd->writeBuffer(g.constants, &o, sizeof(o));
         if (!g.lampsCleared)
         {
@@ -1156,6 +1552,8 @@ namespace DDrawRhi::Luce
             cmd->clearTextureFloat(g.rootMap, nvrhi::AllSubresources, nvrhi::Color(0.0f));
         }
         const bool sun = o.sole[0] + o.sole[1] + o.sole[2] > 0.001f;
+        const bool dry = !(o.pioggia > 0.0f || o.bagnato > 0.0f || o.neviga > 0.0f || o.manto > 0.0f || o.innevato > 0.0f);
+        const Sky sky = !dry ? Sky::Any : o.lampade > 0.0f || o.vetro > 0.0f ? Sky::Dry : Sky::DryDay;
         const uint32_t timer = g.timer;
         if (g.measure && !g.timers[timer])
         {
@@ -1167,6 +1565,36 @@ namespace DDrawRhi::Luce
             cmd->beginTimerQuery(g.timers[timer]);
         }
         const bool found = (o.lampade > 0 && o.nLamp) || (o.vetro > 0 && o.quanti[2]);        // what Posa looks for in the picture
+        // The dispatches of a level wait for one another; then they go together.
+        const auto go = [&](const Step& s, nvrhi::IComputePipeline* pipeline, const Passo& p, int x, int y, nvrhi::ITexture* after = nullptr) {
+            g.side.push_back({pipeline, s.set, p, uint32_t(x), uint32_t(y), after, s.name});
+        };
+        const auto level = [&] {
+            const bool several = g.side.size() > 1;
+            if (several)
+            {
+                g.sides.clear();
+                for (const State::Go& a : g.side)
+                {
+                    if (g.sides.empty() || g.sides.back() != a.set)
+                    {
+                        g.sides.push_back(a.set);
+                    }
+                }
+                cmd->together(g.sides.data(), uint32_t(g.sides.size()));
+            }
+            for (const State::Go& a : g.side)
+            {
+                cmd->mark(a.name);
+                cmd->dispatch(a.pipeline, a.set, &a.passo, sizeof(a.passo), a.x, a.y, 1, a.after);
+                cmd->mark(nullptr);
+            }
+            if (several)
+            {
+                cmd->together(nullptr, 0);
+            }
+            g.side.clear();
+        };
         const auto run = [&](const Step& s) {
             switch (s.when)
             {
@@ -1206,8 +1634,7 @@ namespace DDrawRhi::Luce
                     // One in every cell of the world the picture shows (luce.hlsl's CELLA, at 2x), and one around it: they stray that far.
                     const float unit = std::max(view.art * 0.5f, 0.1f);
                     const Passo none;
-                    cmd->dispatch(s.pipeline, s.set, &none, sizeof(none), uint32_t((in.right - in.left) / (286.0f * unit)) + 4,
-                        uint32_t((in.bottom - in.top) / (143.0f * unit)) + 4);
+                    go(s, s.pipeline, none, int((in.right - in.left) / (286.0f * unit)) + 4, int((in.bottom - in.top) / (143.0f * unit)) + 4);
                 }
                 return;
             case When::Butterfly:
@@ -1215,8 +1642,7 @@ namespace DDrawRhi::Luce
                 {
                     const float unit = std::max(view.art * 0.5f, 0.1f);     // luce.hlsl's PRATO
                     const Passo none;
-                    cmd->dispatch(s.pipeline, s.set, &none, sizeof(none), uint32_t((in.right - in.left) / (560.0f * unit)) + 4,
-                        uint32_t((in.bottom - in.top) / (280.0f * unit)) + 4);
+                    go(s, s.pipeline, none, int((in.right - in.left) / (560.0f * unit)) + 4, int((in.bottom - in.top) / (280.0f * unit)) + 4);
                 }
                 return;
             case When::CopySmoke:
@@ -1239,7 +1665,7 @@ namespace DDrawRhi::Luce
                         p.rett[1] = b.top;
                         p.rett[2] = smoke.first;
                         p.rett[3] = smoke.count;
-                        cmd->dispatch(s.pipeline, s.set, &p, sizeof(p), (b.right - b.left + 7) / 8, (b.bottom - b.top + 7) / 8);
+                        go(s, s.pipeline, p, (b.right - b.left + 7) / 8, (b.bottom - b.top + 7) / 8);
                     }
                 }
                 return;
@@ -1264,7 +1690,7 @@ namespace DDrawRhi::Luce
                         p.rett[1] = y0;
                         p.rett[2] = i;
                         p.par[0] = view.lamp[i].casts;
-                        cmd->dispatch(s.pipeline, s.set, &p, sizeof(p), (x1 - x0 + 7) / 8, (y1 - y0 + 7) / 8);
+                        go(s, s.pipeline, p, (x1 - x0 + 7) / 8, (y1 - y0 + 7) / 8);
                     }
                 }
                 return;
@@ -1290,7 +1716,7 @@ namespace DDrawRhi::Luce
                         });
                         count = meets ? 0 : count;
                         together[count++] = {x0, y0, x1, y1};
-                        cmd->dispatch(s.pipeline, s.set, &p, sizeof(p), (x1 - x0 + 7) / 8, (y1 - y0 + 7) / 8, 1, meets ? g.rootMap.Get() : nullptr);
+                        go(s, s.pipeline, p, (x1 - x0 + 7) / 8, (y1 - y0 + 7) / 8, meets ? g.rootMap.Get() : nullptr);
                         g.rootsDrawn = true;
                     }
                 }
@@ -1323,31 +1749,33 @@ namespace DDrawRhi::Luce
             }
             if (s.area.zone == Zone::Own)
             {
-                cmd->dispatch(s.pipeline, s.set, &p, sizeof(p), 1, 1);
+                go(s, s.pipeline, p, 1, 1);
                 return;
             }
             const Box b = place(s.area, in, world);
             const int rett[4] = {b.left, b.top, b.right, b.bottom};
             std::copy(rett, rett + 4, p.rett);
-            cmd->dispatch(s.pipeline, s.set, &p, sizeof(p), (b.right - b.left + 7) / 8, (b.bottom - b.top + 7) / 8);
+            go(s, s.pass->pipeline[int(sky)], p, (b.right - b.left + 7) / 8, (b.bottom - b.top + 7) / 8);
         };
-        const auto named = [&](const Step& s) {
-            cmd->mark(s.name);
-            run(s);
-            cmd->mark(nullptr);
-        };
-        for (int again = 1; again < Config::debug.slow; ++again)
+        for (int again = g.profile ? 1 : 0; again < std::max(Config::debug.slow, 1); ++again)
         {
-            for (const Step& s : g.steps)
+            for (size_t i = 0; i < g.steps.size(); i++)
             {
-                named(s);
+                run(g.steps[i]);
+                if (i + 1 == g.steps.size() || g.steps[i + 1].level != g.steps[i].level)
+                {
+                    level();
+                }
             }
         }
-        for (Step& s : g.steps)
+        // To time them, one at a time.
+        for (size_t i = 0; g.profile && i < g.steps.size(); i++)
         {
-            if (!g.profile || s.busy)
+            Step& s = g.steps[i];
+            if (s.busy)
             {
-                named(s);
+                run(s);
+                level();
                 continue;
             }
             if (!s.timer)
@@ -1355,7 +1783,8 @@ namespace DDrawRhi::Luce
                 s.timer = Context::device()->createTimerQuery();
             }
             cmd->beginTimerQuery(s.timer);
-            named(s);
+            run(s);
+            level();
             cmd->endTimerQuery(s.timer);
             s.busy = true;
         }

@@ -20,11 +20,11 @@ def main():
     sys.stdout.reconfigure(errors="replace"); a = argparse.ArgumentParser(); a.add_argument("--manifest", required=True); a.add_argument("--out", required=True)
     a.add_argument("--news"); a.add_argument("--mods"); a.add_argument("--version", default="0.0.0"); a.add_argument("--test", action="store_true")
     o = a.parse_args()
-    if not re.fullmatch(r"\d+\.\d+\.\d+", o.version):
-        sys.exit("--version: like 1.0.0")
+    if not re.fullmatch(r"\d+\.\d+\.\d+(\.\d+)?", o.version):
+        sys.exit("--version: like 1.0.0 or 0.9.4.1")
     out = os.path.abspath(o.out); info = out + ".version.cs"
     with open(info, "w") as f:
-        f.write('[assembly: System.Reflection.AssemblyVersion("%s.0")]\n[assembly: System.Reflection.AssemblyFileVersion("%s.0")]\n' % (o.version, o.version))
+        f.write('[assembly: System.Reflection.AssemblyVersion("{0}")]\n[assembly: System.Reflection.AssemblyFileVersion("{0}")]\n'.format(o.version + ".0" * (3 - o.version.count("."))))
     refs = ["System.dll", "System.Core.dll", "System.Xaml.dll", "System.Web.Extensions.dll", "System.IO.Compression.dll", r"WPF\PresentationFramework.dll", r"WPF\PresentationCore.dll", r"WPF\WindowsBase.dll"]
     art = os.path.join(HERE, "art")
     res = {"manifest.json": os.path.abspath(o.manifest), "Launcher.xaml": os.path.join(HERE, "src", "Launcher.xaml")}

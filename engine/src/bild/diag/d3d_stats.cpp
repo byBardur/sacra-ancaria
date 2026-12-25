@@ -497,8 +497,8 @@ void D3DStats::onFrame()
 
     if (c[CSkinDeferred] || c[CSkinCpu])
     {
-        LOG("skinning: {:.0f} deforms left to the GPU, {:.0f} drawn by the shader, {:.0f} skinned on the CPU after all",
-            c[CSkinDeferred] / frames, c[CSkinGpu] / frames, c[CSkinCpu] / frames);
+        LOG("skinning: {:.0f} deforms left to the GPU, {:.0f} drawn by the shader ({:.0f} followed from the last frame), {:.0f} skinned on the CPU after all",
+            c[CSkinDeferred] / frames, c[CSkinGpu] / frames, c[CSkinFollowed] / frames, c[CSkinCpu] / frames);
     }
 
     // Per pass: exclusive time, of that inside the device proxy (D3D included), game draws -> submitted draws. A

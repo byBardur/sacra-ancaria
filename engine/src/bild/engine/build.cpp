@@ -11,6 +11,7 @@
 #include "perf/read_cache.h"
 #include "perf/file_cache.h"
 #include "diag/file_io_stats.h"
+#include "diag/silence.h"
 #include "sacred_addr.h"
 #include "display/focus.h"
 #include "display/window_fit.h"
@@ -42,6 +43,7 @@
 #include "ui/ui_windows.h"
 #include "ui/ui_canvas.h"
 #include "game/area_sectors.h"
+#include "game/view_edge.h"
 #include "game/pets.h"
 #include "diag/world_passes.h"
 #include "net/connection.h"
@@ -170,6 +172,7 @@ void Sacred::installHooks()
     MapCache::install();
     StaticPlaceholders::install();   // after MapCache: hooks recordCache itself only without it
     SoundLock::install();
+    Silence::install();
     GroundQuads::install();
     SpriteQuads::install();
     WorldStatics::install();
@@ -184,6 +187,7 @@ void Sacred::installHooks()
         LOG("Game hooks installed");
     }
     AreaSectors::install();
+    ViewEdge::install();
     Pets::install();
     WorldLight::install();      // after the ground's, the static objects' and the water's
     TitlePage::install();

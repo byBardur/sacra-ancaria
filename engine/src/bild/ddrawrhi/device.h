@@ -13,6 +13,7 @@
 #include <cstring>
 #include <memory>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 namespace DDrawRhi::Luce { struct View; }
@@ -66,6 +67,8 @@ namespace DDrawRhi
         void endWorld(const Luce::View* view = nullptr);
         // The world is being drawn for the light (beginWorld's `lightArt`, where the GPU can).
         bool lit() const { return m_light; }
+        // It is not, although it was to be: there was no memory for the light's targets.
+        bool starved() const { return m_starved; }
         // The model drawn next: the height of the ground it stands on, in the game's model space, how much it glows (below 2; on it, twice, the
         // light along its outline: WorldLight's aura), and how far beside its place all of it is drawn (target pixels). `look`: what sets it apart from its like, ff.hlsl's `veste` (kPlainLook: nothing); on its
         // size four times how bright its eyes are, 0..31: they are lit where a texture has some (Surface::eyes).
@@ -226,6 +229,7 @@ namespace DDrawRhi
         DrawWords drawWords() const;
         uint32_t lightBits() const;
         nvrhi::IGraphicsPipeline* pipeline(DWORD fvf, nvrhi::PrimitiveType type, nvrhi::IFramebuffer* fb);
+        void expectPipelines();
         // The bound textures and samplers made ready for the next draw (texture_binding.h); with the bindless table also
         // their places, for drawWords().
         nvrhi::IBindingSet* textureBindings(bool model);    // model: a 3D model of the world (ModelMips)
@@ -268,8 +272,9 @@ namespace DDrawRhi
         bool m_inWorld = false;
         // Ancaria: the world is drawn for luce.h: its shaders and targets beside the color. m_lightFire: something was
         // added to the picture (spells, flames: light of its own). m_relief1: stage 1 is stage 0's relief texture.
-        bool m_light = false, m_lightFire = false, m_relief1 = false;
+        bool m_light = false, m_lightFire = false, m_relief1 = false, m_starved = false;
         float m_lightArt = 0.0f;
+        uint32_t m_lightFine = 0;
         float m_model[4] = {};                  // setModel's
         Look m_look = kPlainLook;
         float m_shift[2] = {};                  // shiftWorld's
@@ -286,6 +291,7 @@ namespace DDrawRhi
         uint32_t m_lastVs[348] = {};
         uint32_t m_lastVsBytes = 0, m_lastVsEpoch = 0;
         uint32_t m_textureFactor = 0, m_alphaState = 0;
+        bool m_moves = false;           // m_textureFactor is where a drawing between two of its pictures is written (moves.h)
         bool m_spriteMips0 = false;
         bool m_spriteArray0 = false;    // stage 0 is a SpriteArrays page: the array pixel shader, clamped     // stage 0 samples an atlas page through its levels (SpriteMips): coverage from level 0
         uint32_t m_stageState[3] = {};
@@ -295,6 +301,24 @@ namespace DDrawRhi
         uint32_t m_paletteId = 0;               // the palette at m_boneBase (0: none)
         uint32_t m_paletteEpoch = 0;
         std::vector<float> m_palette;
+        // Ancaria's light puts the last pictures of the characters together too (luce.hlsl's Accumula). For that every piece of one, by
+        // DDraw9::Skin::Draw::who, has the bones and the place it had one frame of the light ago (m_lightFrames) beside today's.
+        using Place = std::array<double, 8>;    // x and y in the frame, times the scale: four each, times a point of the model (x, y, z, 1)
+        struct Pose
+        {
+            uint32_t frame = 0;
+            Place place = {};
+            std::vector<float> palette;
+        };
+        struct Posed
+        {
+            Pose now, last;
+        };
+        std::unordered_map<uint64_t, Posed> m_posed;
+        Place m_palettePlace = {};              // where the bones at m_boneBase stand; zeros: nothing is known of that
+        uint32_t m_lightFrames = 1;
+        bool m_followed = false;                // the bones at m_boneBase have those of the last frame beside them
+        bool placeOfModels(Place& place) const;
         std::vector<uint8_t> m_scratch;
         std::vector<WORD> m_indexScratch;
         // Plain storage that grows without initialising what it adds (drawMerged writes every element it asks for).
@@ -326,18 +350,32 @@ namespace DDrawRhi
             std::unique_ptr<T[]> m_data;
             size_t m_size = 0, m_capacity = 0;
         };
+        // [Render] MergeDraws: pretransformed draws one after the other, held until something else is drawn or written. All of them share the
+        // buffers they are handed over in; those that read the same words in the shaders and have the same state are one part, and what
+        // changes from one part to the next is all that is said between them: mostly the words alone, which name the texture.
         struct Pending
         {
+            struct Part
+            {
+                DrawWords words;
+                uint32_t state;                         // in `states`
+                uint32_t firstVertex, firstIndex;
+            };
             bool active = false;
             DWORD fvf = 0, stride = 0;
-            DrawWords words = {};
+            std::vector<Part> parts;
+            std::vector<nvrhi::GraphicsState> states;   // without buffers until drawn; kept, as making one clears about a kilobyte
+            uint32_t stateCount = 0;                    // of them in use
             PodBuffer<uint8_t> vertices;
             PodBuffer<WORD> indices;
-            nvrhi::GraphicsState state;     // without buffers until drawn
             uint32_t epoch = 0;
-            // What the state was made from: while all of it holds, the next draw's state is the same.
-            uint32_t stateGen = 0, bindingGen = 0;
+            // What the last part was made from: while all of it holds the next draw belongs to it, and while only the textures changed
+            // (fixedGen) its state is good for the next one too.
+            uint32_t stateGen = 0, fixedGen = 0, bindingGen = 0;
             nvrhi::ITexture* textures[kShaderStages] = {};
+            size_t vertexCount() const { return vertices.size() / stride; }
+            // Of the last part: indices count from its first vertex.
+            size_t partVertices() const { return vertexCount() - parts.back().firstVertex; }
         };
         Pending m_pending;
         // [Render] BatchSkinned: GpuSkin's pieces held for one indirect draw (drawSkinned, flushSkinBatch).
@@ -382,6 +420,8 @@ namespace DDrawRhi
         // Counts the calls that change what a draw's state is made of (render and stage states, textures, transforms,
         // viewport, material, lights, targets, world view).
         uint32_t m_stateGen = 0;
+        uint32_t m_fixedGen = 0;        // ... all but the textures
+        void stateChanged() { ++m_stateGen; ++m_fixedGen; }
         // drawMerged's state, made again for every draw: kept, as making one clears about a kilobyte.
         nvrhi::GraphicsState m_mergeState;
         // The other draws' state (freshDrawState), kept for the same reason.

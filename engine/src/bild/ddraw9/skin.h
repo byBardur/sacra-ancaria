@@ -39,6 +39,7 @@ namespace DDraw9::Skin
         const DWORD* diffuse;
         uint32_t diffuseStride;
         DWORD color;
+        uint64_t who;           // the same piece of the same character in every frame; 0: not known
     };
 
     // True if `device` is the backend's and it can run the skinning shader.

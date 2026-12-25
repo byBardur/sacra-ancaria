@@ -2,6 +2,7 @@
 #include "game/film.h"
 #include "game/media_events.h"
 #include "ddrawrhi/apertura.h"
+#include "diag/silence.h"
 #include "render/device_proxy.h"
 #include "render/frame_hooks.h"
 #include "engine/sacred_addr.h"
@@ -267,9 +268,10 @@ namespace
             }
         }
 
-        // False if Media Foundation can't play the file.
-        bool open(const std::wstring& path)
+        // False if Media Foundation can't play the file. From `at` seconds on.
+        bool open(const std::wstring& path, double at)
         {
+            m_at = at;
             ComPtr<IMFMediaEngineClassFactory> factory;
             HRESULT hr = CoCreateInstance(CLSID_MFMediaEngineClassFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
             ComPtr<IMFAttributes> attributes;
@@ -289,6 +291,10 @@ namespace
                 BSTR url = SysAllocString(path.c_str());
                 hr = m_engine->SetSource(url);
                 SysFreeString(url);
+            }
+            if (SUCCEEDED(hr) && Silence::on())
+            {
+                hr = m_engine->SetMuted(TRUE);
             }
             if (SUCCEEDED(hr))
             {
@@ -327,7 +333,15 @@ namespace
 
         bool videoSize(DWORD& w, DWORD& h) override
         {
-            return SUCCEEDED(m_engine->GetNativeVideoSize(&w, &h)) && w && h;     // known once the metadata is loaded
+            if (FAILED(m_engine->GetNativeVideoSize(&w, &h)) || !w || !h)     // known once the metadata is loaded
+            {
+                return false;
+            }
+            if (m_at > 0.0)
+            {
+                m_engine->SetCurrentTime(std::exchange(m_at, 0.0));
+            }
+            return true;
         }
 
         float pixelAspect() override
@@ -406,6 +420,7 @@ namespace
         DWORD m_w = 0, m_h = 0;
         bool m_transferred = false;
         bool m_failed = false;
+        double m_at = 0.0;                  // still to be sought
     };
 
     // DirectShow's multimedia streams (amstream, as the game uses them), decoding into a system memory surface of
@@ -443,7 +458,7 @@ namespace
             {
                 hr = m_stream->AddMediaStream(m_ddraw.Get(), &kMspidPrimaryVideo, 0, nullptr);
             }
-            if (SUCCEEDED(hr) && FAILED(m_stream->AddMediaStream(nullptr, &kMspidPrimaryAudio, AMMSF_ADDDEFAULTRENDERER, nullptr)))
+            if (SUCCEEDED(hr) && !Silence::on() && FAILED(m_stream->AddMediaStream(nullptr, &kMspidPrimaryAudio, AMMSF_ADDDEFAULTRENDERER, nullptr)))
             {
                 LOG("Movie: no audio renderer, playing without sound");
             }
@@ -604,6 +619,8 @@ namespace
     {
         bool skipped = false;
         bool quit = false;      // WM_QUIT arrived
+        bool broken = false;    // Ancaria's film stopped before its end ...
+        double at = 0.0;        // ... that many seconds from its beginning
         int frames = 0;
     };
 
@@ -644,6 +661,12 @@ namespace
         double m_time = 0.0;
     };
 
+    // Nobody is at the mouse: the tours look at a film for four seconds and go on.
+    DWORD tourPatience()
+    {
+        return Config::debug.tourClicks.empty() && Config::debug.guide.empty() ? INFINITE : 4000;
+    }
+
     // Shows a Source's frames on the game's device until it ends or the player skips; of the opening logos Ancaria's own pictures
     // (ddrawrhi/apertura.h) at the moment the film is at.
     class Player
@@ -666,9 +689,10 @@ namespace
             SavedState saved(m_device);
             setupStates();
             const DWORD start = GetTickCount();
+            const DWORD patience = m_logo == Logo::None ? tourPatience() : INFINITE;
             while (!m_source.finished())
             {
-                if (skipPressed(window))
+                if (skipPressed(window) || GetTickCount() - start > patience)
                 {
                     outcome.skipped = true;
                     break;
@@ -875,7 +899,7 @@ namespace
         D3DVIEWPORT7 all = {0, 0, desc.dwWidth, desc.dwHeight, 0.0f, 1.0f};
         device->SetViewport(&all);
         const DWORD start = GetTickCount();
-        const DWORD patience = Config::debug.tourClicks.empty() ? INFINITE : 4000;      // nobody is at the mouse: the tour skips it
+        const DWORD patience = tourPatience();
         while (!Film::finished())
         {
             if (skipPressed(window) || GetTickCount() - start > patience)
@@ -886,6 +910,11 @@ namespace
             if (!pumpMessages())
             {
                 outcome.quit = true;
+                break;
+            }
+            if (Config::debug.filmBreak > 0 && Film::position() >= Config::debug.filmBreak)
+            {
+                outcome.broken = true;
                 break;
             }
             if (!Film::pictures() && GetTickCount() - start > 5000)
@@ -913,6 +942,8 @@ namespace
             }
         }
         outcome.frames = Film::pictures();
+        outcome.broken = outcome.broken || (!outcome.skipped && !outcome.quit && Film::broken());
+        outcome.at = Film::position();
         Film::close();
         return outcome;
     }
@@ -972,13 +1003,18 @@ namespace
         {
             LOG("Movie: {}: Ancaria's", file.name());
             outcome = playRemade(device, primary.Get(), target.Get(), window, own);
-            done = outcome.frames > 0 || outcome.skipped || outcome.quit;
+            done = (outcome.frames > 0 && !outcome.broken) || outcome.skipped || outcome.quit;
+            if (outcome.broken)
+            {
+                LOG("Movie: the game's own from {:.1f} s on, in the place of Ancaria's", outcome.at);
+            }
         }
+        const double from = outcome.broken && outcome.at > 1.0 ? outcome.at : 0.0;
         if (!done && !Config::debug.movieFallback && mediaEngineAvailable() && SUCCEEDED(MFStartup(MF_VERSION, MFSTARTUP_LITE)))
         {
             {
                 MediaEngineSource source;
-                if (source.open(file.path()))
+                if (source.open(file.path(), from))
                 {
                     LOG("Movie: {} through Media Foundation", file.name());
                     Player player(device, ddraw.Get(), primary.Get(), target.Get(), source, logo);

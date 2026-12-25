@@ -1,6 +1,7 @@
 #pragma once
 #include "ddraw9/d3d9_api.h"
 #include "ddrawrhi/ancaria_pack.h"
+#include "ddrawrhi/figures.h"
 
 #include <ddraw.h>
 
@@ -31,6 +32,7 @@ namespace DDrawRhi::TextureStream
         uint16_t width = 0, height = 0;
         uint32_t offset = 0;    // of the entry's header in the pak
         uint32_t size = 0;      // of the data after the header
+        uint8_t hints = Figures::kUnknown;      // what its name tells of what it is made of (figures.h)
         const AncariaPack::Picture* picture = nullptr;  // Ancaria's picture in the entry's place (it may be larger)
 
         uint32_t bytesPerPixel() const { return type == 6 ? 4 : 2; }
@@ -44,7 +46,7 @@ namespace DDrawRhi::TextureStream
             Loading,    // a thread has taken it
             Ready,      // `upload` holds the pixels
             Uploaded,
-            Failed,
+            Failed,     // three times: never asked for again
             Released,   // was Ready, but the pixels went into arrays only (Surface::releaseStreamPixels): read again if drawn
         };
 
@@ -58,6 +60,7 @@ namespace DDrawRhi::TextureStream
         int64_t queued = 0;             // QueryPerformanceCounter
         uint64_t ready = 0;             // when they were there (GetTickCount64)
         std::atomic<uint32_t> counted{0};       // of a picture's pixels, those the workers go by
+        int failures = 0;               // how often it could not be read
 
         // A picture with a relief (a sheet of the world's objects): it goes to the graphics card as soon as it is unpacked
         // (Surface::uploadReady), and is counted while it waits for that.

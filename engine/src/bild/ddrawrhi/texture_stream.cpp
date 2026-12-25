@@ -100,8 +100,13 @@ namespace DDrawRhi::TextureStream
             const uint32_t pitch = s.width * s.bytesPerPixel();
             if (s.picture ? !AncariaPack::read(*s.picture, job.upload, &job.relief) : !read(s, pixels))
             {
-                job.state.store(Job::Failed, std::memory_order_release);
-                LOG("Texture streaming: a {}x{} texture could not be read (pak {}, offset {})", s.width, s.height, s.slot, s.offset);
+                // A disk that was busy, a moment without memory: the next draws with it ask again, twice.
+                const bool again = ++job.failures < 3;
+                LOG("Texture streaming: a {}x{} texture could not be read (pak {}, offset {}{}{}){}", s.width, s.height, s.slot, s.offset,
+                    s.picture ? ", Ancaria's " : "", s.picture ? std::string_view(s.picture->name, strnlen(s.picture->name, sizeof(s.picture->name))) : std::string_view{},
+                    again ? "; once more when it is drawn" : "");
+                job.letGo();
+                job.state.store(again ? Job::Released : Job::Failed, std::memory_order_release);
                 return;
             }
             bool converted = true;

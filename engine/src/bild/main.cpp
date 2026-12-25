@@ -90,7 +90,7 @@ namespace
         }
         else
         {
-            LOG("Unsupported sacred.exe build: game hooks disabled, ddraw is passed through");
+            LOG("Unsupported sacred.exe build: the game's own world, menus and light stay as they are, only what it draws goes through this ddraw");
         }
         loadSacredGear(gameDir);
         return true;

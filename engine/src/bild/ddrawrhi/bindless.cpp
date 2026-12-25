@@ -38,7 +38,15 @@ namespace DDrawRhi::Bindless
             nvrhi::ITexture* last[2] = {};
             uint32_t lastSlot[2] = {};
             bool fullLogged = false;
+            // known(): each texture has one place, which the last one of those that share it holds.
+            static constexpr uint32_t kPlaces = 2048;
+            Known known[kPlaces];
+            Known& place(const nvrhi::ITexture* texture)
+            {
+                return known[(static_cast<uint32_t>(reinterpret_cast<size_t>(texture)) * 0x9E3779B1u) >> 21];
+            }
         };
+        static_assert(Table::kPlaces == 1u << (32 - 21));
 
         Table* g = nullptr;
 
@@ -182,6 +190,23 @@ namespace DDrawRhi::Bindless
         return slot;
     }
 
+    Known known(nvrhi::ITexture* texture)
+    {
+        Known& k = g->place(texture);
+        if (k.texture != texture)
+        {
+            const uint32_t slot = Bindless::texture(texture);
+            const nvrhi::TextureDesc& d = texture->getDesc();
+            const Known is = {texture, static_cast<uint16_t>(slot), d.mipLevels > 1, d.dimension == nvrhi::TextureDimension::Texture2DArray, d.isRenderTarget};
+            if (slot == kWhiteSlot && texture != Context::whiteTexture())
+            {
+                return is;      // there is no room for it yet
+            }
+            k = is;
+        }
+        return k;
+    }
+
     uint32_t sampler(nvrhi::ISampler* sampler)
     {
         for (size_t i = 0; i < g->samplers.size(); ++i)
@@ -204,6 +229,10 @@ namespace DDrawRhi::Bindless
     void forget(nvrhi::ITexture* texture)
     {
         g->last[0] = g->last[1] = nullptr;
+        if (Known& k = g->place(texture); k.texture == texture)
+        {
+            k = {};
+        }
         if (const auto it = g->slots.find(texture); it != g->slots.end())
         {
             // Context::forget drew what was held back: everything that reads the slot is recorded.

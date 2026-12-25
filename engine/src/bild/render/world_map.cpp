@@ -639,8 +639,15 @@ bool WorldMap::leavesOut(DWORD fvf, const void* verts, DWORD count, UINT stride,
         }
         return !g_last;
     }
-    if (g_last && !g_buttons && (fvf & D3DFVF_DIFFUSE) && *reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(verts) + 16) == kNameBox)
+    if (!g_buttons && (fvf & D3DFVF_DIFFUSE) && *reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(verts) + 16) == kNameBox)
     {
+        if (!g_last)
+        {
+            // Only the part with the pointer names it: in the others the pointer stands at the window's edge, where there may be a symbol too
+            // (the same one, seen from both parts, had its name twice). Nothing more of this part is drawn, it is the last thing on the map.
+            g_after = true;
+            return true;
+        }
         // The name of what the pointer is on, the last thing drawn on the map: over the parts' borders, and all of it on the screen.
         const UiCanvas::Bounds screen = UiCanvas::screenBounds();
         const UiCanvas::Frame now = UiCanvas::frame();

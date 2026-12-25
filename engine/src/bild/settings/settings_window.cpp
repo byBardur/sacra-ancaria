@@ -13,6 +13,7 @@
 #include "config/ui.h"
 #include "log.h"
 #include "form.h"
+#include "render/crowd.h"
 
 #include <algorithm>
 #include <array>
@@ -365,6 +366,7 @@ namespace
         living(L"Falling leaves", L"Leaves", Config::render.leaves, L"With Ancaria's light: a leaf falls from a tree in autumn now and then, more when it is windy.");
         living(L"Lightning in heavy rain", L"Storms", Config::render.storms, L"With Ancaria's light: in some heavy rains lightning lights the land for a moment, and the game's own thunder follows.");
         living(L"Eyes that shine in the dark", L"Eyes", Config::render.eyes, L"With Ancaria's light: wolves, goblins, the undead and demons have eyes that glow at night, as they are painted.");
+        living(L"Crowded towns", L"Crowd", Crowd::on(), L"With Ancaria's light: more people in the towns and villages, at the market, at the well, on the benches, on their way home. Only the picture: nobody can talk to them, hit them or be stopped by them.");
         living(L"No two beasts alike", L"Variety", Config::render.variety, L"With Ancaria's light: every creature has a size and a shade of its own. Only the picture.");
         living(L"A soft glow for resistances", L"Aura", Config::render.aura, L"With Ancaria's light: who wears enough against blows, fire, magic or poison shines faintly along the outline, in the element's color. Off: the game's own shimmer over the whole body.");
         ui.check(L"Bindless textures", {L"Render", L"Bindless"}, Config::render.bindless)

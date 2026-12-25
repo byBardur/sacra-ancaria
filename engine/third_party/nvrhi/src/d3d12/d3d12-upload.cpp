@@ -54,7 +54,8 @@ namespace nvrhi::d3d12
         size = align<size_t>(size, size_t(BufferChunk::c_sizeAlignment));   // sacred-bild: x86
 
         D3D12_HEAP_PROPERTIES heapProps = {};
-        heapProps.Type = m_IsScratchBuffer ? D3D12_HEAP_TYPE_DEFAULT : D3D12_HEAP_TYPE_UPLOAD;
+        const bool inVideoMemory = !m_IsScratchBuffer && m_Context.uploadsInVideoMemory;    // Ancaria
+        heapProps.Type = m_IsScratchBuffer ? D3D12_HEAP_TYPE_DEFAULT : inVideoMemory ? D3D12_HEAP_TYPE_GPU_UPLOAD : D3D12_HEAP_TYPE_UPLOAD;
 
         D3D12_RESOURCE_DESC bufferDesc = {};
         bufferDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
@@ -70,9 +71,17 @@ namespace nvrhi::d3d12
             &heapProps,
             D3D12_HEAP_FLAG_NONE,
             &bufferDesc,
-            m_IsScratchBuffer ? D3D12_RESOURCE_STATE_COMMON: D3D12_RESOURCE_STATE_GENERIC_READ,
+            m_IsScratchBuffer || inVideoMemory ? D3D12_RESOURCE_STATE_COMMON: D3D12_RESOURCE_STATE_GENERIC_READ,
             nullptr,
             IID_PPV_ARGS(&chunk->buffer));
+
+        if (FAILED(hr) && inVideoMemory)
+        {
+            // Ancaria: no room there: in the CPU's memory, as without it.
+            heapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
+            hr = m_Context.device->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &bufferDesc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                IID_PPV_ARGS(&chunk->buffer));
+        }
 
         if (FAILED(hr))
             return nullptr;

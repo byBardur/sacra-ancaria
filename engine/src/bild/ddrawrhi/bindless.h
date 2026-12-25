@@ -19,6 +19,17 @@ namespace DDrawRhi::Bindless
     nvrhi::IBindingSet* bindings();         // set 0, made again when a new sampler appeared
     // The texture's slot, given on first use; the white texture's if the table is full.
     uint32_t texture(nvrhi::ITexture* texture);
+    // What a draw wants to know of a texture. Remembered beside each other: asking a texture itself is a look at memory of its own, and a frame
+    // has thousands of draws with hundreds of textures.
+    struct Known
+    {
+        nvrhi::ITexture* texture = nullptr;
+        uint16_t slot = 0;
+        bool levels = false;    // it has smaller sizes of itself
+        bool array = false;
+        bool target = false;    // something is drawn into it: its state is asked for at every draw
+    };
+    Known known(nvrhi::ITexture* texture);
     // The sampler's place in the array. A new one draws what is held back first and changes bindings().
     uint32_t sampler(nvrhi::ISampler* sampler);
     void forget(nvrhi::ITexture* texture);

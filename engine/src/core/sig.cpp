@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <functional>
 #include <vector>
 
 namespace
@@ -193,6 +194,20 @@ size_t Sig::resolve(std::span<const Entry> entries)
     // the file's copy: also compare each hit with memory (a difference is another module's patch, logged)
     const auto* live = reinterpret_cast<const uint8_t*>(code.va);
     return resolveIn(entries, code.bytes, code.va, code.bytes.data() == live ? nullptr : live);
+}
+
+uint32_t Sig::unnamed(std::span<const uint32_t> offsets)
+{
+    const std::span<const uint8_t> code = codeSection().bytes;
+    for (const uint32_t offset : offsets)
+    {
+        const auto* bytes = reinterpret_cast<const uint8_t*>(&offset);
+        if (std::search(code.begin(), code.end(), std::boyer_moore_horspool_searcher(bytes, bytes + sizeof(offset))) == code.end())
+        {
+            return offset;
+        }
+    }
+    return 0;
 }
 
 size_t Sig::resolve(std::span<const Entry> entries, std::span<const uint8_t> code, uintptr_t codeVa)

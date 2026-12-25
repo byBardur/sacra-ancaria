@@ -6,6 +6,7 @@
 #include "display/window_mode.h"
 #include "display/zoom.h"
 #include "game/screenshot.h"
+#include "render/tour_guide.h"
 #include "render/world_light.h"
 #include "sacred/render.h"
 #include "sacred/ui.h"
@@ -262,6 +263,17 @@ namespace
         constexpr uint32_t kMenus = cUI_Manager::inMenus | cUI_Manager::menusCreated, kGame = cUI_Manager::inGame | cUI_Manager::windowsCreated, kLoading = 0x10000;
         const auto next = [](Load to) { g_load = to; g_time = 0; g_pictures = 0; };
         const auto pictureAt = [](double when) { if (!g_pictures && g_time > when) { g_pictures = 1; picture(); } };
+        if (TourGuide::on())
+        {
+            const uint32_t flags = manager ? manager->flags : 0u;
+            const bool world = (flags & (kGame | cUI_Manager::inMenus | kLoading)) == kGame, menus = (flags & kMenus) == kMenus;
+            if ((world || menus) && !TourGuide::onFrame(world, seconds < 0.25 ? seconds : 0.25))
+            {
+                LOG("Menu tour: over");
+                next(Load::Over);
+            }
+            return;
+        }
         if (g_load <= Load::List)
         {
             if (!manager || (manager->flags & kMenus) != kMenus || !manager->menus[0] || !manager->menus[cUI_Manager::savegameMenu])

@@ -3,6 +3,7 @@
 #include "ddrawrhi/apertura.h"
 #include "ddrawrhi/anc.h"
 #include "ddrawrhi/luce.h"
+#include "ddrawrhi/pipelines.h"
 #include "rhi/rhi.h"
 #include "log.h"
 
@@ -341,7 +342,7 @@ namespace DDrawRhi::Apertura
         nvrhi::ComputePipelineHandle pipeline(const char* entry, const void* dxil, size_t dxilSize, const void* spirv, size_t spirvSize, nvrhi::IBindingLayout* layout)
         {
             const nvrhi::ShaderHandle cs = Rhi::createShader(nvrhi::ShaderType::Compute, entry, dxil, dxilSize, spirv, spirvSize);
-            return cs && layout ? Context::device()->createComputePipeline(nvrhi::ComputePipelineDesc().setComputeShader(cs).addBindingLayout(layout)) : nullptr;
+            return cs && layout ? Pipelines::get(nvrhi::ComputePipelineDesc().setComputeShader(cs).addBindingLayout(layout)) : nullptr;
         }
 
         bool init()

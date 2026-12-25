@@ -4,6 +4,7 @@
 #include "ddrawrhi/anc.h"
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/device.h"
+#include "ddrawrhi/pipelines.h"
 #include "rhi/rhi.h"
 #include "log.h"
 
@@ -94,7 +95,7 @@ namespace DDrawRhi::Mappa
             g.layout = dev->createBindingLayout(layout);
             const nvrhi::ShaderHandle cs = Rhi::createShader(nvrhi::ShaderType::Compute, "MappaFoglio", kMappaFoglioDxil, sizeof(kMappaFoglioDxil),
                 kMappaFoglioSpirv, sizeof(kMappaFoglioSpirv));
-            g.pipeline = cs && g.layout ? dev->createComputePipeline(nvrhi::ComputePipelineDesc().setComputeShader(cs).addBindingLayout(g.layout)) : nullptr;
+            g.pipeline = cs && g.layout ? Pipelines::get(nvrhi::ComputePipelineDesc().setComputeShader(cs).addBindingLayout(g.layout)) : nullptr;
             // Stands for the fine pieces while there are none.
             g.nothing = dev->createTexture(nvrhi::TextureDesc().setWidth(4).setHeight(4).setArraySize(kPieces).setDimension(nvrhi::TextureDimension::Texture2DArray)
                 .setFormat(F::RGBA8_UNORM).setDebugName("world map, none").setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));

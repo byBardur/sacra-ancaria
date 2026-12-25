@@ -101,6 +101,7 @@ set(DDRAWRHI_SOURCES
   src/bild/ddrawrhi/device.cpp
   src/bild/ddrawrhi/directdraw.cpp
   src/bild/ddrawrhi/bc_encode.cpp
+  src/bild/ddrawrhi/pipelines.cpp
   src/bild/ddrawrhi/pixel_ops.cpp
   src/bild/ddrawrhi/ground.cpp
   src/bild/ddrawrhi/hdr.cpp
@@ -108,6 +109,8 @@ set(DDRAWRHI_SOURCES
   src/bild/ddrawrhi/anc.cpp
   src/bild/ddrawrhi/apertura.cpp
   src/bild/ddrawrhi/mappa.cpp
+  src/bild/ddrawrhi/figures.cpp
+  src/bild/ddrawrhi/moves.cpp
   src/bild/ddrawrhi/pagine.cpp
   src/bild/ddrawrhi/titolo.cpp
   src/bild/ddrawrhi/skin.cpp
@@ -155,6 +158,7 @@ set(DDRAW_SOURCES
   src/bild/diag/card_lost.cpp
   src/bild/diag/power.cpp
   src/bild/diag/profiler.cpp
+  src/bild/diag/silence.cpp
   src/bild/settings/settings_window.cpp
   src/bild/system_ddraw.cpp
   src/bild/engine/build.cpp
@@ -180,9 +184,12 @@ set(DDRAW_SOURCES
   src/bild/render/world_statics.cpp
   src/bild/render/snowfall.cpp
   src/bild/render/footprints.cpp
+  src/bild/render/crowd.cpp
+  src/bild/render/crowd_models.cpp
   src/bild/render/smoke.cpp
   src/bild/render/storm.cpp
   src/bild/render/shoal.cpp
+  src/bild/render/roofs.cpp
   src/bild/render/variety.cpp
   src/bild/render/panes.cpp
   src/bild/render/cliffs.cpp
@@ -190,6 +197,7 @@ set(DDRAW_SOURCES
   src/bild/render/menu_pages.cpp
   src/bild/render/world_map.cpp
   src/bild/render/menu_tour.cpp
+  src/bild/render/tour_guide.cpp
   src/bild/render/title_page.cpp
   src/bild/render/ground_mesh.cpp
   src/bild/render/ground_textures.cpp
@@ -202,6 +210,7 @@ set(DDRAW_SOURCES
   src/bild/controller/targeting.cpp
   src/bild/controller/radial.cpp
   src/bild/game/area_sectors.cpp
+  src/bild/game/view_edge.cpp
   src/bild/game/pets.cpp
   src/bild/controller/controller.cpp
   src/bild/controller/hero_move.cpp

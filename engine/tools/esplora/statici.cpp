@@ -8,7 +8,7 @@ namespace Finto
 {
     void* __fastcall staticObject(void*, void*, uint32_t id) { return const_cast<uint8_t*>(Dati::staticRecord(id)); }
     uint8_t* __fastcall sprite(void*, void*, int32_t id) { return Gioco::item(static_cast<uint32_t>(id)); }
-    void __fastcall footprint(void*, void*, IDirect3DDevice7*, void*, uint32_t, uint32_t) { ++Gioco::counts.shadows; }
+    void __fastcall footprint(void* view, void*, IDirect3DDevice7* device, void* desc, uint32_t x, uint32_t y);
     void __fastcall recordLight(void*, void*, int32_t x, int32_t y, uint32_t value) { Gioco::addLight(x, y, static_cast<int32_t>(value)); }
     uint8_t* __cdecl timer() { return Gioco::timer(); }
     void* __cdecl frames() { return Gioco::view(); }
@@ -53,6 +53,7 @@ namespace Finto
     uint32_t __fastcall lightFlags(void*, void*) { return Gioco::lightObject()[0x10]; }
 
     float half[2], size[2];
+    const float shadowCell = 1.0f / 16.0f;
     const float* pHalfW = &half[0];
     const float* pHalfH = &half[1];
     const float* pWidth = &size[0];
@@ -79,6 +80,28 @@ namespace Finto
 
     template <class T, class F>
     void set(T& to, F* from) { to = reinterpret_cast<T>(from); }
+
+    // The game's sheet of shadows and the corners of its cells, where the view keeps them: then the engine's own function draws them.
+    void __fastcall footprint(void* view, void*, IDirect3DDevice7* device, void* desc, uint32_t x, uint32_t y)
+    {
+        ++Gioco::counts.shadows;
+        uint8_t* v = static_cast<uint8_t*>(view);
+        static uint32_t s_sheet = 0;
+        if (!s_sheet)
+        {
+            s_sheet = Dati::texture("SHADOW_TREE00.TGA");
+            for (int i = 0; i < 256; ++i)
+            {
+                const float corner[2] = {(i & 15) / 16.0f, (i >> 4) / 16.0f};
+                std::memcpy(v + 0x30 + i * 8, corner, sizeof(corner));
+            }
+        }
+        std::memcpy(v + 0x97070, &s_sheet, sizeof(s_sheet));
+        if (s_sheet)
+        {
+            ::footprint(v, nullptr, device, static_cast<uint8_t*>(desc), x, y);
+        }
+    }
 }
 
 void Gioco::Statics::resize()
@@ -111,6 +134,10 @@ void Gioco::Statics::connect()
     g.worldFlags = &Finto::worldFlags;
     g.filter = nullptr;
     g.batcherOffset = 0x91AEC;
+    set(g.renderFlags, &Finto::renderFlags);
+    set(g.lightObject, &Finto::lightObject);
+    set(g.shadowColor, &Finto::shadowColor);
+    g.shadowCell = &Finto::shadowCell;
     g.halfW = g.shadowHalfW = &Finto::pHalfW;
     g.halfH = g.shadowHalfH = &Finto::pHalfH;
     g.width = &Finto::pWidth;
@@ -156,11 +183,32 @@ void Gioco::Statics::connect()
 
 void Gioco::Statics::sprite(const Entry& entry, bool liquid)
 {
+    if (!liquid)
+    {
+        Crowd::before(view(), &entry);
+    }
     ::draw(view(), reinterpret_cast<const ::Entry*>(&entry), device(), view(), Finto::stackFrame(), liquid ? kObjects1 : kObjects2);
+}
+
+void Gioco::Statics::shadow(const Entry& entry)
+{
+    const uint8_t* record = Dati::staticRecord(entry.id);
+    uint8_t* desc = record ? Gioco::item(*reinterpret_cast<const uint32_t*>(record + 4)) : nullptr;
+    if (desc)
+    {
+        uint32_t x, y;
+        std::memcpy(&x, &entry.x, 4);
+        std::memcpy(&y, &entry.y, 4);
+        Finto::footprint(Gioco::view(), nullptr, DeviceProxy::instance(), desc, x, y);
+    }
 }
 
 void Gioco::Statics::miniature(const Entry& entry, bool liquid)
 {
+    if (!liquid)
+    {
+        Crowd::before(view(), &entry);
+    }
     ::drawMiniature(view(), reinterpret_cast<const ::Entry*>(&entry), device(), view(), Finto::stackFrame(), liquid ? kObjects1 : kObjects2);
 }
 

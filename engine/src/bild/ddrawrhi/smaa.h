@@ -1,5 +1,7 @@
 #pragma once
 
+#include <nvrhi/nvrhi.h>
+
 struct IDirect3DDevice7;
 
 // [Render] SMAA on the NVRHI backend: SMAA 1x (shaders/smaa.hlsl) over what the device has drawn into its render target so
@@ -10,4 +12,6 @@ namespace DDrawRhi::Smaa
 {
     // `preset` 0 low, 1 medium, 2 high. False if nothing was done (not this backend's device, a resource failed).
     bool apply(IDirect3DDevice7* device, int preset);
+    // Its pipelines for a render target of that format, to be made ahead (pipelines.h).
+    void expect(nvrhi::Format target);
 }

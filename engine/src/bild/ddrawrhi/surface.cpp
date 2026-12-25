@@ -233,7 +233,7 @@ namespace DDrawRhi
         {
             Context::forget(m_gpu);
         }
-        for (nvrhi::ITexture* t : {m_relief.Get(), m_mipped.Get(), m_stale[0].Get(), m_stale[1].Get()})
+        for (nvrhi::ITexture* t : {m_relief.Get(), m_mipped.Get(), m_wears.Get(), m_stale[0].Get(), m_stale[1].Get()})
         {
             if (t)
             {
@@ -1800,6 +1800,7 @@ namespace DDrawRhi
         }
         m_stream = std::make_shared<TextureStream::Job>();
         m_stream->source = source;
+        m_hints = source.hints;
         m_stream->format = m_format;
         m_stream->pixelFormat = m_desc.ddpfPixelFormat;
         m_ownFormat = m_gpu->getDesc().format;
@@ -2067,6 +2068,21 @@ namespace DDrawRhi
             m_streamUploaded.store(true, std::memory_order_release);
             return true;
         }
+        case TextureStream::Job::Failed:
+            if (!m_stream->source.picture)
+            {
+                return false;
+            }
+            // Ancaria's picture is damaged: the game's own from now on, as if there were none.
+            LOG("Texture streaming: the game's own picture takes its place");
+            m_stream->source.picture = nullptr;
+            m_stream->native = m_ownFormat == nvrhi::Format::BGRA4_UNORM;
+            m_stream->failures = 0;
+            m_stale[0] = std::move(m_gpu);
+            m_stale[1] = std::move(m_relief);
+            m_deferredDesc.setWidth(width()).setHeight(height()).setMipLevels(1).setFormat(m_ownFormat);
+            m_gpuDeferred = true;
+            [[fallthrough]];
         case TextureStream::Job::Released:
             // Drawn with after all: loaded again (transparent until then, as when it first came).
             m_stream->state.store(TextureStream::Job::Queued, std::memory_order_release);
@@ -2206,6 +2222,45 @@ namespace DDrawRhi
         m_mippedFrom = full;
         m_mippedOf = content;
         return m_mipped;
+    }
+
+    nvrhi::ITexture* Surface::wears()
+    {
+        const DWORD content = m_uniqueness.load(std::memory_order_relaxed);
+        if (m_wearsMade && m_wearsOf == content)
+        {
+            return m_wears;
+        }
+        nvrhi::ITexture* const from = mipped();
+        // Not loaded yet, or too small to show anything: nothing to be read from it.
+        if (!from || from->getDesc().mipLevels < 4 || (m_stream && !m_streamUploaded.load(std::memory_order_relaxed)))
+        {
+            return nullptr;
+        }
+        if (!m_wears)
+        {
+            uint32_t w = width(), h = height();
+            while (std::max(w, h) > Figures::kSide)
+            {
+                w = (w + 1) / 2;
+                h = (h + 1) / 2;
+            }
+            m_wears = Context::device()->createTexture(nvrhi::TextureDesc().setWidth(w).setHeight(h)
+                .setMipLevels(static_cast<uint32_t>(std::bit_width(std::max(w, h)))).setFormat(nvrhi::Format::BGRA8_UNORM)
+                .setIsRenderTarget(true).setDebugName("what a model wears").setInitialState(nvrhi::ResourceStates::ShaderResource)
+                .setKeepInitialState(true));
+            if (!m_wears)
+            {
+                return nullptr;
+            }
+        }
+        if (!Figures::make(from, m_hints, m_wears))
+        {
+            return nullptr;
+        }
+        m_wearsMade = true;
+        m_wearsOf = content;
+        return m_wears;
     }
 
     // ------------------------------------------------------------------------------------------------------------

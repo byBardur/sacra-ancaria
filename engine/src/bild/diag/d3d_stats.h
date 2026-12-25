@@ -55,6 +55,7 @@ namespace D3DStats
         CSkinDeferred,  // GpuSkinning: Granny deforms left to the GPU (bone matrices only)
         CSkinGpu,       // ... drawn by the skinning shader
         CSkinCpu,       // ... skinned on the CPU after all (state the shader doesn't do, UI)
+        CSkinFollowed,  // ... by the shader, their pose of the last frame known (ddrawrhi/device.cpp, drawSkinned)
         CTextureKB,     // texture memory the game's texture manager loaded
         CounterCount
     };

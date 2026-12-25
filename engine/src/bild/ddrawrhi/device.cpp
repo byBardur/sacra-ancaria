@@ -3,7 +3,10 @@
 #include "ddrawrhi/apertura.h"
 #include "ddrawrhi/bindless.h"
 #include "ddrawrhi/hdr.h"
+#include "ddrawrhi/moves.h"
 #include "ddrawrhi/pagine.h"
+#include "ddrawrhi/pipelines.h"
+#include "ddrawrhi/smaa.h"
 #include "ddrawrhi/titolo.h"
 #include "ddrawrhi/texture_binding.h"
 #include "settings/config/debug.h"
@@ -13,6 +16,7 @@
 #include "ddrawrhi/surface.h"
 #include "ddrawrhi/vertex_buffer.h"
 #include "ddrawrhi/world.h"
+#include "diag/d3d_stats.h"
 #include "ddraw9/format.h"
 #include "ddraw9/skin.h"
 #include "rhi/rhi.h"
@@ -125,6 +129,7 @@ namespace DDrawRhi
         // ... and its batches (drawSkinned): the pieces' DrawConstants from an instance stream in slot 3.
         constexpr DWORD kSkinStreamFvf = 0x7FFC0000;
         constexpr UINT kSkinStride = 52;
+        constexpr uint32_t kPoseHead = 5;       // 16-byte elements before a palette (ff.hlsl's `went`)
         constexpr uint32_t kSkinBatchMax = 4096;
         bool skinKey(DWORD fvf) { return fvf == kSkinFvf || fvf == kSkinDiffuseFvf || fvf == kSkinStreamFvf; }
 
@@ -640,6 +645,9 @@ namespace DDrawRhi
         {
             m_target->Release();
         }
+        Luce::forget(m_worldColor);
+        Context::forget(m_worldColor);
+        Context::forget(m_worldDepth);
         m_ddraw->Release();
     }
 
@@ -701,7 +709,7 @@ namespace DDrawRhi
         {
             return DDERR_INVALIDPARAMS;
         }
-        ++m_stateGen;
+        stateChanged();
         target->AddRef();
         if (m_target)
         {
@@ -849,7 +857,7 @@ namespace DDrawRhi
     void Device::setWorldView(bool on)
     {
         std::scoped_lock lock(m_lock);
-        ++m_stateGen;
+        stateChanged();
         m_worldView = on;
         m_band = 0;
         m_bandUsed = false;
@@ -862,7 +870,7 @@ namespace DDrawRhi
     void Device::shiftWorld(float x, float y)
     {
         std::scoped_lock lock(m_lock);
-        ++m_stateGen;
+        stateChanged();
         m_shift[0] = x;
         m_shift[1] = y;
         m_vsDirty = true;
@@ -875,7 +883,7 @@ namespace DDrawRhi
         {
             return;
         }
-        ++m_stateGen;
+        stateChanged();
         m_model[0] = ground;
         m_model[1] = glow;
         m_model[2] = x;
@@ -899,7 +907,7 @@ namespace DDrawRhi
 
     Device::DrawWords Device::drawWords() const
     {
-        const DrawConstants c = {m_vsBase, m_boneBase, m_textureFactor, m_alphaState | (m_spriteMips0 ? 64u : 0u), m_stageState[0],
+        const DrawConstants c = {m_vsBase, m_boneBase, m_textureFactor, m_alphaState | (m_spriteMips0 ? 64u : 0u) | (m_light ? m_lightFine : 0u), m_stageState[0],
             m_stageState[1],
             m_stageState[2] | (m_light ? lightBits() : 0u), m_textureSlots, m_samplerSlots};
         static_assert(sizeof(c) == sizeof(DrawWords));
@@ -1064,6 +1072,10 @@ namespace DDrawRhi
                 if (rhw && !ground)
                 {
                     std::memcpy(c.groundTransform, Luce::wind(), sizeof(c.groundTransform));    // ff.hlsl's `vento`
+                    const float* shore = Luce::shore();                                         // ... and its `riva`
+                    c.skinColor[0] = shore[0] - static_cast<float>(m_worldFrame.left);
+                    c.skinColor[1] = shore[1] - static_cast<float>(m_worldFrame.top);
+                    c.skinColor[2] = shore[2];
                 }
             }
             c.flags = flags;
@@ -1142,11 +1154,196 @@ namespace DDrawRhi
             m_stageState[0] = ops(s0[D3DTSS_COLOROP], s0);
             m_stageState[1] = ops(s0[D3DTSS_COLOROP] == D3DTOP_DISABLE ? D3DTOP_DISABLE : s1[D3DTSS_COLOROP], s1);
             m_stageState[2] = args(s0, m_textures[0]) | args(s1, m_textures[1]) << 16;
-            m_textureFactor = m_rs[D3DRENDERSTATE_TEXTUREFACTOR];
+            // A drawing between two of its pictures: where they are written in the ring, in the factor's place.
+            const uint32_t between = m_light && rhw && !ground ? Moves::place(m_rs[Moves::kState]) : 0;
+            m_moves = between != 0;
+            m_textureFactor = m_moves ? between : m_rs[D3DRENDERSTATE_TEXTUREFACTOR];
             m_alphaState = (m_rs[D3DRENDERSTATE_ALPHATESTENABLE] ? m_rs[D3DRENDERSTATE_ALPHAFUNC] & 15 : 0) |
                 (m_rs[D3DRENDERSTATE_SPECULARENABLE] ? 16u : 0u) | (m_psFilter ? 32u : 0u) |
                 (m_rs[D3DRENDERSTATE_ALPHAREF] & 0xFF) << 8;
         }
+    }
+
+    namespace
+    {
+        // The bits of a pipeline's key (Shared::PipelineKey).
+        constexpr uint32_t kBlendTargetAlpha = 1u << 11;                                    // blend: the target has an alpha of its own
+        constexpr uint32_t kRasterWireframe = 4, kRasterSpriteArray = 8, kRasterLight = 16, kRasterMoves = 32;  // raster, beside the cull mode
+
+        // What a pipeline is, all of it from its key.
+        nvrhi::GraphicsPipelineDesc describe(const Shared::PipelineKey& key)
+        {
+            const DWORD fvf = key.fvf;
+            const bool spriteArray = (key.raster & kRasterSpriteArray) != 0;
+            nvrhi::GraphicsPipelineDesc desc;
+            desc.VS = fvf == kSkinStreamFvf ? g_shared->binding->skinStreamShader(false) : groundOneKey(fvf)
+                ? g_shared->binding->groundOnePassShader(false) : g_shared->binding->vertexShader(fvf == kGroundFvf || fvf == kGroundArrFvf);
+            desc.PS = fvf == kSkinStreamFvf ? g_shared->binding->skinStreamShader(true) : spriteArray
+                ? g_shared->binding->groundArrayShader(false) : groundArrKey(fvf)
+                ? g_shared->binding->groundArrayShader(fvf == kGroundOneArrFvf) : fvf == kGroundOneFvf
+                ? g_shared->binding->groundOnePassShader(true) : g_shared->binding->pixelShader(fvf == kGroundFvf);
+            if (key.raster & kRasterLight)
+            {
+                // The targets beside the color, written with each output's alpha as its coverage: the ground says only what shape it shows and
+                // how steep that is (ff.hlsl's psGround; the ways of drawing it without sheet arrays leave them as they were cleared).
+                const bool ground = groundKey(fvf), steep = groundArrKey(fvf);
+                // What isn't placed in the frame's pixels already moves: the models, the particles of spells and smoke. The shape's alpha says
+                // how much of a pixel they are (luce.hlsl's Accumula); a drawing in front of them takes it away again.
+                const bool moves = !ground && !Fvf::pretransformed(fvf), model = fvf == kSkinStreamFvf || skinKey(fvf) || (fvf & D3DFVF_NORMAL) != 0;
+                if (steep)
+                {
+                    const bool one = fvf == kGroundOneArrFvf;
+                    desc.VS = Luce::shader(one ? Luce::Draw::GroundVertex : Luce::Draw::GroundLayerVertex);
+                    desc.PS = Luce::shader(one ? Luce::Draw::GroundPixel : Luce::Draw::GroundLayerPixel);
+                }
+                else if (!ground)
+                {
+                    const bool stream = fvf == kSkinStreamFvf;
+                    desc.VS = Luce::shader(stream ? Luce::Draw::SkinVertex : Luce::Draw::Vertex);
+                    desc.PS = Luce::shader(stream ? Luce::Draw::SkinPixel : spriteArray ? Luce::Draw::ArrayPixel : key.raster & kRasterMoves ? Luce::Draw::MovesPixel
+                        : Luce::Draw::Pixel);
+                }
+                for (uint32_t i = 1; i <= Luce::kTargets; ++i)
+                {
+                    nvrhi::BlendState::RenderTarget& extra = desc.renderState.blendState.targets[i];
+                    if (ground)
+                    {
+                        extra.setColorWriteMask(steep && i == 1 ? nvrhi::ColorMask::Red | nvrhi::ColorMask::Green | nvrhi::ColorMask::Blue
+                            : nvrhi::ColorMask(0));
+                    }
+                    extra.setBlendEnable(true).setSrcBlend(i == Luce::kTargets ? nvrhi::BlendFactor::One : nvrhi::BlendFactor::SrcAlpha)
+                        .setDestBlend(nvrhi::BlendFactor::InvSrcAlpha).setSrcBlendAlpha(moves ? nvrhi::BlendFactor::One : nvrhi::BlendFactor::Zero)
+                        .setDestBlendAlpha(nvrhi::BlendFactor::InvSrcAlpha);
+                    if (i == 2 && moves && !model)
+                    {
+                        extra.setColorWriteMask(nvrhi::ColorMask::Alpha);
+                    }
+                }
+            }
+            desc.inputLayout = inputLayout(fvf);
+            desc.primType = static_cast<nvrhi::PrimitiveType>(key.prim);
+            g_shared->binding->addLayouts(desc);
+            if (key.blend)
+            {
+                const bool targetAlpha = (key.blend & kBlendTargetAlpha) != 0;
+                DWORD src = key.blend >> 1 & 31, dst = key.blend >> 6 & 31;
+                if (src == D3DBLEND_BOTHSRCALPHA)
+                {
+                    src = D3DBLEND_SRCALPHA;
+                    dst = D3DBLEND_INVSRCALPHA;
+                }
+                else if (src == D3DBLEND_BOTHINVSRCALPHA)
+                {
+                    src = D3DBLEND_INVSRCALPHA;
+                    dst = D3DBLEND_SRCALPHA;
+                }
+                desc.renderState.blendState.targets[0].setBlendEnable(true).setSrcBlend(blendFactor(src, targetAlpha)).setDestBlend(blendFactor(dst, targetAlpha))
+                    .setSrcBlendAlpha(blendFactor(src, targetAlpha)).setDestBlendAlpha(blendFactor(dst, targetAlpha));
+            }
+            nvrhi::DepthStencilState& ds = desc.renderState.depthStencilState;
+            ds.setDepthTestEnable(key.depth != 0).setDepthWriteEnable((key.depth & 2) != 0).setDepthFunc(compare(key.depth >> 2)).setStencilEnable(key.stencil[0] != 0);
+            if (key.stencil[0])
+            {
+                nvrhi::DepthStencilState::StencilOpDesc op;
+                op.setFailOp(stencilOp(key.stencil[0] >> 5 & 15)).setDepthFailOp(stencilOp(key.stencil[0] >> 9 & 15))
+                    .setPassOp(stencilOp(key.stencil[0] >> 13 & 15)).setStencilFunc(compare(key.stencil[0] >> 1 & 15));
+                ds.setFrontFaceStencil(op).setBackFaceStencil(op).setStencilRefValue(static_cast<uint8_t>(key.stencil[1]))
+                    .setStencilReadMask(static_cast<uint8_t>(key.stencil[2])).setStencilWriteMask(static_cast<uint8_t>(key.stencil[2] >> 16));
+            }
+            nvrhi::RasterState& raster = desc.renderState.rasterState;
+            switch (key.raster & 3)
+            {
+            case D3DCULL_CW: raster.setCullFront(); break;
+            case D3DCULL_CCW: raster.setCullBack(); break;
+            default: raster.setCullNone(); break;
+            }
+            // The scissor is Direct3D 7's viewport (setup): NVRHI applies it only with scissorEnable, else the draws are
+            // clipped to the NVRHI viewport, which is the whole target for pretransformed vertices (the overview map's
+            // tiles reach far past its window).
+            raster.setFrontCounterClockwise(false).setDepthClipEnable(true).setScissorEnable(true);
+            if (key.raster & kRasterWireframe)
+            {
+                raster.setFillWireframe();
+            }
+            return desc;
+        }
+    }
+
+    // The pipelines the world will want, to be made ahead (pipelines.h). They are what the logs of its first minutes say ([Debug] D3DStats); one that
+    // is missing here is made when it is wanted, and one that is off by a state the shaders don't know costs next to nothing then.
+    void Device::expectPipelines()
+    {
+        struct Used
+        {
+            DWORD fvf;
+            uint32_t blend, depth;
+        };
+        static constexpr uint32_t kOver = 0x18B, kLayered = 0x185, kAdd = 0x85, kGlow = 0x8B;   // blend: alpha over the rest; the same, multiplied already; added; added by alpha
+        static constexpr uint32_t kSeen = 0x11, kPlaced = 0x13;                                 // depth: tested; tested and written
+        static constexpr Used kWorld[] = {
+            {kGroundOneArrFvf, kLayered, 0}, {kGroundArrFvf, kOver, 0}, {0x1C4, kOver, 0}, {0x1C4, kOver, kSeen}, {kSkinStreamFvf, kOver, kPlaced},
+            {kSkinDiffuseFvf, kOver, kPlaced}, {0x1C2, kOver, kSeen}, {0x1C2, kAdd, kSeen}, {0x1C2, kGlow, kSeen}, {0x1C4, kGlow, kSeen}, {0x112, kOver, kPlaced},
+            {0x1E2, kOver, kPlaced}, {0x1E2, kGlow, kSeen}, {0x1E2, kOver, kSeen}, {0x1C2, kOver, 0}, {0x1C2, kGlow, 0}, {kSkinStreamFvf, kGlow, kSeen}, {0x244, kOver, 0},
+            {kGroundFvf, kOver, 0},
+        };
+        static constexpr Used kFrame[] = {
+            {0x244, kOver, 0}, {0x244, kGlow, 0}, {0x1C4, kOver, 0}, {0x1C4, kGlow, 0}, {0x1C4, kOver, kPlaced}, {0x112, kOver, kPlaced}, {0x112, kAdd, kSeen},
+            {0x152, kOver, kSeen},
+        };
+        // Without the light the game's own shadows are there too.
+        static constexpr Used kUnlit[] = {{0x1C4, kAdd, 0}, {kSkinStreamFvf, kOver, kSeen}};
+
+        const bool light = Config::render.luce && bindlessTextures() && (Luce::reach(Hdr::most()), Luce::expect());
+        const nvrhi::Format depth = gpuFormat(d9::D3DFMT_D24S8);
+        const auto expect = [&](const Used& u, const nvrhi::FramebufferInfo& info, uint32_t raster) {
+            Shared::PipelineKey key = {};
+            key.fvf = u.fvf;
+            key.prim = static_cast<uint32_t>(nvrhi::PrimitiveType::TriangleList);
+            key.blend = u.blend | (m_target->format() == d9::D3DFMT_A8R8G8B8 ? kBlendTargetAlpha : 0u);
+            key.depth = u.depth;
+            key.raster = D3DCULL_NONE | raster;
+            Pipelines::expect(describe(key), info);
+        };
+        nvrhi::FramebufferInfo world, lit;
+        world.addColorFormat(nvrhi::Format::BGRA8_UNORM).setDepthFormat(depth);
+        lit.addColorFormat(nvrhi::Format::BGRA8_UNORM).setDepthFormat(depth);
+        Luce::addTargets(lit);
+        if (light)
+        {
+            for (const Used& u : kWorld)
+            {
+                expect(u, lit, kRasterLight);
+            }
+            if (Config::render.smoothPictures)
+            {
+                Moves::prepare();
+                expect({0x1C4, kOver, 0}, lit, kRasterLight | kRasterMoves);
+            }
+        }
+        const nvrhi::Format color = m_target->gpu()->getDesc().format;
+        if (Config::render.smaa > 0)
+        {
+            Smaa::expect(color);
+        }
+        nvrhi::FramebufferInfo frame;
+        frame.addColorFormat(color);
+        if (Surface* z = depthSurface())
+        {
+            frame.setDepthFormat(z->gpu()->getDesc().format);
+        }
+        for (const Used& u : kFrame)
+        {
+            expect(u, frame, 0);
+        }
+        for (const Used& u : kWorld)
+        {
+            expect(u, world, 0);
+        }
+        for (const Used& u : kUnlit)
+        {
+            expect(u, world, 0);
+        }
+        Pipelines::makeExpected();
     }
 
     nvrhi::IGraphicsPipeline* Device::pipeline(DWORD fvf, nvrhi::PrimitiveType type, nvrhi::IFramebuffer* fb)
@@ -1159,11 +1356,11 @@ namespace DDrawRhi
         key.fvf = fvf;
         key.prim = static_cast<uint32_t>(type);
         key.blend = m_rs[D3DRENDERSTATE_ALPHABLENDENABLE] ? 1u | (m_rs[D3DRENDERSTATE_SRCBLEND] & 31) << 1 |
-            (m_rs[D3DRENDERSTATE_DESTBLEND] & 31) << 6 : 0u;
+            (m_rs[D3DRENDERSTATE_DESTBLEND] & 31) << 6 | (m_target->format() == d9::D3DFMT_A8R8G8B8 ? kBlendTargetAlpha : 0u) : 0u;
         key.depth = zOn ? 1u | (m_rs[D3DRENDERSTATE_ZWRITEENABLE] ? 2u : 0u) | (m_rs[D3DRENDERSTATE_ZFUNC] & 15) << 2 : 0u;
         const bool spriteArray = m_spriteArray0 && !groundKey(fvf) && fvf != kSkinStreamFvf;
-        key.raster = (m_rs[D3DRENDERSTATE_CULLMODE] & 3) | (m_rs[D3DRENDERSTATE_FILLMODE] == D3DFILL_WIREFRAME ? 4u : 0u) |
-            (spriteArray ? 8u : 0u) | (m_light ? 16u : 0u);
+        key.raster = (m_rs[D3DRENDERSTATE_CULLMODE] & 3) | (m_rs[D3DRENDERSTATE_FILLMODE] == D3DFILL_WIREFRAME ? kRasterWireframe : 0u) |
+            (spriteArray ? kRasterSpriteArray : 0u) | (m_light ? kRasterLight : 0u) | (m_moves ? kRasterMoves : 0u);
         if (stencilOn)
         {
             key.stencil[0] = 1u | (m_rs[D3DRENDERSTATE_STENCILFUNC] & 15) << 1 | (m_rs[D3DRENDERSTATE_STENCILFAIL] & 15) << 5 |
@@ -1187,110 +1384,25 @@ namespace DDrawRhi
             return g_shared->lastPipeline;
         }
 
-        nvrhi::GraphicsPipelineDesc desc;
-        desc.VS = fvf == kSkinStreamFvf ? g_shared->binding->skinStreamShader(false) : groundOneKey(fvf)
-            ? g_shared->binding->groundOnePassShader(false) : g_shared->binding->vertexShader(fvf == kGroundFvf || fvf == kGroundArrFvf);
-        desc.PS = fvf == kSkinStreamFvf ? g_shared->binding->skinStreamShader(true) : spriteArray
-            ? g_shared->binding->groundArrayShader(false) : groundArrKey(fvf)
-            ? g_shared->binding->groundArrayShader(fvf == kGroundOneArrFvf) : fvf == kGroundOneFvf
-            ? g_shared->binding->groundOnePassShader(true) : g_shared->binding->pixelShader(fvf == kGroundFvf);
-        if (m_light)
+        // The game draws its first picture itself, the films are over: time to make the world's.
+        if (g_shared->pipelines.empty())
         {
-            // The targets beside the color, written with each output's alpha as its coverage: the ground says only what shape it shows and
-            // how steep that is (ff.hlsl's psGround; the ways of drawing it without sheet arrays leave them as they were cleared).
-            const bool ground = groundKey(fvf), steep = groundArrKey(fvf);
-            // What isn't placed in the frame's pixels already moves: the models, the particles of spells and smoke. The shape's alpha says
-            // how much of a pixel they are (luce.hlsl's Accumula); a drawing in front of them takes it away again.
-            const bool moves = !ground && !Fvf::pretransformed(fvf), model = fvf == kSkinStreamFvf || skinKey(fvf) || (fvf & D3DFVF_NORMAL) != 0;
-            if (steep)
-            {
-                const bool one = fvf == kGroundOneArrFvf;
-                desc.VS = Luce::shader(one ? Luce::Draw::GroundVertex : Luce::Draw::GroundLayerVertex);
-                desc.PS = Luce::shader(one ? Luce::Draw::GroundPixel : Luce::Draw::GroundLayerPixel);
-            }
-            else if (!ground)
-            {
-                const bool stream = fvf == kSkinStreamFvf;
-                desc.VS = Luce::shader(stream ? Luce::Draw::SkinVertex : Luce::Draw::Vertex);
-                desc.PS = Luce::shader(stream ? Luce::Draw::SkinPixel : spriteArray ? Luce::Draw::ArrayPixel : Luce::Draw::Pixel);
-            }
-            for (uint32_t i = 1; i <= Luce::kTargets; ++i)
-            {
-                nvrhi::BlendState::RenderTarget& extra = desc.renderState.blendState.targets[i];
-                if (ground)
-                {
-                    extra.setColorWriteMask(steep && i == 1 ? nvrhi::ColorMask::Red | nvrhi::ColorMask::Green | nvrhi::ColorMask::Blue
-                        : nvrhi::ColorMask(0));
-                }
-                extra.setBlendEnable(true).setSrcBlend(i == Luce::kTargets ? nvrhi::BlendFactor::One : nvrhi::BlendFactor::SrcAlpha)
-                    .setDestBlend(nvrhi::BlendFactor::InvSrcAlpha).setSrcBlendAlpha(moves ? nvrhi::BlendFactor::One : nvrhi::BlendFactor::Zero)
-                    .setDestBlendAlpha(nvrhi::BlendFactor::InvSrcAlpha);
-                if (i == 2 && moves && !model)
-                {
-                    extra.setColorWriteMask(nvrhi::ColorMask::Alpha);
-                }
-            }
-        }
-        desc.inputLayout = inputLayout(fvf);
-        desc.primType = type;
-        g_shared->binding->addLayouts(desc);
-        nvrhi::BlendState::RenderTarget& blend = desc.renderState.blendState.targets[0];
-        if (key.blend)
-        {
-            const bool targetAlpha = m_target->format() == d9::D3DFMT_A8R8G8B8;
-            DWORD src = m_rs[D3DRENDERSTATE_SRCBLEND], dst = m_rs[D3DRENDERSTATE_DESTBLEND];
-            if (src == D3DBLEND_BOTHSRCALPHA)
-            {
-                src = D3DBLEND_SRCALPHA;
-                dst = D3DBLEND_INVSRCALPHA;
-            }
-            else if (src == D3DBLEND_BOTHINVSRCALPHA)
-            {
-                src = D3DBLEND_INVSRCALPHA;
-                dst = D3DBLEND_SRCALPHA;
-            }
-            blend.setBlendEnable(true).setSrcBlend(blendFactor(src, targetAlpha)).setDestBlend(blendFactor(dst, targetAlpha))
-                .setSrcBlendAlpha(blendFactor(src, targetAlpha)).setDestBlendAlpha(blendFactor(dst, targetAlpha));
-        }
-        nvrhi::DepthStencilState& ds = desc.renderState.depthStencilState;
-        ds.setDepthTestEnable(zOn).setDepthWriteEnable(zOn && m_rs[D3DRENDERSTATE_ZWRITEENABLE])
-            .setDepthFunc(compare(m_rs[D3DRENDERSTATE_ZFUNC])).setStencilEnable(stencilOn);
-        if (stencilOn)
-        {
-            nvrhi::DepthStencilState::StencilOpDesc op;
-            op.setFailOp(stencilOp(m_rs[D3DRENDERSTATE_STENCILFAIL])).setDepthFailOp(stencilOp(m_rs[D3DRENDERSTATE_STENCILZFAIL]))
-                .setPassOp(stencilOp(m_rs[D3DRENDERSTATE_STENCILPASS])).setStencilFunc(compare(m_rs[D3DRENDERSTATE_STENCILFUNC]));
-            ds.setFrontFaceStencil(op).setBackFaceStencil(op).setStencilRefValue(static_cast<uint8_t>(key.stencil[1]))
-                .setStencilReadMask(static_cast<uint8_t>(m_rs[D3DRENDERSTATE_STENCILMASK]))
-                .setStencilWriteMask(static_cast<uint8_t>(m_rs[D3DRENDERSTATE_STENCILWRITEMASK]));
-        }
-        nvrhi::RasterState& raster = desc.renderState.rasterState;
-        switch (m_rs[D3DRENDERSTATE_CULLMODE])
-        {
-        case D3DCULL_CW: raster.setCullFront(); break;
-        case D3DCULL_CCW: raster.setCullBack(); break;
-        default: raster.setCullNone(); break;
-        }
-        // The scissor is Direct3D 7's viewport (setup): NVRHI applies it only with scissorEnable, else the draws are
-        // clipped to the NVRHI viewport, which is the whole target for pretransformed vertices (the overview map's
-        // tiles reach far past its window).
-        raster.setFrontCounterClockwise(false).setDepthClipEnable(true).setScissorEnable(true);
-        if (m_rs[D3DRENDERSTATE_FILLMODE] == D3DFILL_WIREFRAME)
-        {
-            raster.setFillWireframe();
+            expectPipelines();
         }
         LARGE_INTEGER before, after, frequency;
         QueryPerformanceCounter(&before);
-        nvrhi::GraphicsPipelineHandle pipeline = Context::device()->createGraphicsPipeline(desc, info);
+        nvrhi::GraphicsPipelineHandle pipeline = Pipelines::get(describe(key), info);
         QueryPerformanceCounter(&after);
         if (Config::debug.d3dStats && QueryPerformanceFrequency(&frequency))
         {
-            LOG("NVRHI backend: pipeline {}: FVF {:x}, primitive type {}, blend {:x}, depth {:x}{}{}, {:.1f} ms", g_shared->pipelines.size() + 1, fvf, static_cast<int>(type), key.blend,
-                key.depth, m_light ? ", light" : "", m_worldView ? ", world" : "", static_cast<double>(after.QuadPart - before.QuadPart) * 1000.0 / static_cast<double>(frequency.QuadPart));
+            LOG("NVRHI backend: pipeline {}: FVF {:x}, primitive type {}, blend {:x}, depth {:x}, raster {:x}, stencil {:x} {:x} {:x}, formats {} {}{}, {:.1f} ms",
+                g_shared->pipelines.size() + 1, fvf, key.prim, key.blend, key.depth, key.raster, key.stencil[0], key.stencil[1], key.stencil[2],
+                static_cast<int>(key.color), static_cast<int>(key.depthFormat), m_light ? ", light" : m_worldView ? ", world" : "",
+                static_cast<double>(after.QuadPart - before.QuadPart) * 1000.0 / static_cast<double>(frequency.QuadPart));
         }
         if (!pipeline)
         {
-            LOG("NVRHI backend: pipeline for FVF {:x}, primitive type {}, blend {:x}, depth {:x} could not be created", fvf, static_cast<int>(type), key.blend, key.depth);
+            LOG("NVRHI backend: pipeline for FVF {:x}, primitive type {}, blend {:x}, depth {:x} could not be created", fvf, key.prim, key.blend, key.depth);
         }
         g_shared->pipelines.emplace(key, pipeline);
         g_shared->lastPipelineKey = key;
@@ -1307,12 +1419,29 @@ namespace DDrawRhi
     nvrhi::IBindingSet* Device::textureBindings(bool model)
     {
         TextureBinding::Stages stages;
+        // Whether a texture has smaller sizes of itself, and whether it is an array.
+        const bool bindless = g_shared->binding->bindless();
+        const auto kind = [bindless](nvrhi::ITexture* texture) {
+            struct { bool levels, array; } is = {false, false};
+            if (texture && bindless)
+            {
+                const Bindless::Known k = Bindless::known(texture);
+                is = {k.levels, k.array};
+            }
+            else if (texture)
+            {
+                const nvrhi::TextureDesc& d = texture->getDesc();
+                is = {d.mipLevels > 1, d.dimension == nvrhi::TextureDimension::Texture2DArray};
+            }
+            return is;
+        };
         for (DWORD s = 0; s < kShaderStages; ++s)
         {
             const bool modelMips = model && s == 0 && m_textures[s] && !m_groundArrays[s];
             nvrhi::ITexture* texture = s < 2 && m_groundArrays[s] ? m_groundArrays[s] : modelMips ? m_textures[s]->mipped()
                 : m_textures[s] ? m_textures[s]->texture() : nullptr;    // uploads CPU changes
             stages.textures[s] = texture ? texture : Context::whiteTexture();
+            const auto is = kind(texture);
             const DWORD* t = m_tss[s];
             // GroundMips: the ground's sheet arrays are sampled through their mips (the game asks for none: it has none).
             // SpriteMips: the batcher's atlas pages have levels too; in the world view they're used (zoomed out; zoomed in
@@ -1320,22 +1449,21 @@ namespace DDrawRhi
             // One of Ancaria's sheets drawn without her light: its pieces lie edge to edge, so nothing is blended across them,
             // neither texels nor sizes; the size nearest to the screen's is picked.
             const bool sheet = !m_light && m_textures[s] && m_textures[s]->relief() && !(s < 2 && m_groundArrays[s]);
-            const bool spriteMips = (m_inWorld || m_worldView) && texture && !(s < 2 && m_groundArrays[s]) && texture->getDesc().mipLevels > 1 && !sheet && !modelMips;
+            const bool spriteMips = (m_inWorld || m_worldView) && texture && !(s < 2 && m_groundArrays[s]) && is.levels && !sheet && !modelMips;
             // [Render] SpriteArrays: the slice rides in u; clamped to it (its rest repeats the piece's edges).
-            const bool spriteArray = s == 0 && texture && !m_groundArrays[0] &&
-                texture->getDesc().dimension == nvrhi::TextureDimension::Texture2DArray;
+            const bool spriteArray = s == 0 && !m_groundArrays[0] && is.array;
             const DWORD addressU = spriteArray ? DWORD(D3DTADDRESS_CLAMP) : t[D3DTSS_ADDRESSU];
             const DWORD addressV = spriteArray ? DWORD(D3DTADDRESS_CLAMP) : t[D3DTSS_ADDRESSV];
             // A picture of Ancaria's in the interface (a pointer): drawn at whatever size the interface has, from the levels around it.
             const bool drawn = !m_inWorld && !m_worldView && m_textures[s] && m_textures[s]->ancaria() && !m_textures[s]->relief() &&
-                !(s < 2 && m_groundArrays[s]) && texture && texture->getDesc().mipLevels > 1;
+                !(s < 2 && m_groundArrays[s]) && is.levels;
             const bool mips = spriteMips || drawn || (s < 2 && m_groundArrays[s] && m_groundMipAnisotropy > 0);
             if (s == 0)
             {
                 m_spriteMips0 = spriteMips;
                 m_spriteArray0 = spriteArray;
             }
-            if (modelMips && texture && texture->getDesc().mipLevels > 1)
+            if (modelMips && is.levels)
             {
                 stages.samplers[s] = Context::sampler(addressU, addressV, true, true, D3DTFP_LINEAR, 0, 8);
                 continue;
@@ -1357,6 +1485,20 @@ namespace DDrawRhi
                 stages.textures[1] = relief;
                 stages.samplers[1] = Context::sampler(D3DTADDRESS_CLAMP, D3DTADDRESS_CLAMP, true, true, D3DTFP_LINEAR, 0);
             }
+            else if (model && Figures::on())
+            {
+                // What a character wears: what its texture shows as a shape, and how it shines (figures.h).
+                if (nvrhi::ITexture* wears = m_textures[0]->wears())
+                {
+                    m_relief1 = true;
+                    stages.textures[1] = wears;
+                    stages.samplers[1] = stages.samplers[0];
+                }
+            }
+        }
+        if (m_light && m_rs[Moves::kState])
+        {
+            stages.samplers[1] = Context::sampler(D3DTADDRESS_CLAMP, D3DTADDRESS_CLAMP, true, true, D3DTFP_LINEAR, 0);
         }
         m_stages = stages;
         const TextureBinding::Prepared p = g_shared->binding->prepare(this, stages);
@@ -1391,6 +1533,10 @@ namespace DDrawRhi
                 g_pendingDevice->flushPending();
             }
         }
+
+        // drawMerged hands over what it holds when it is that much, and when so many states are among it.
+        constexpr size_t kHeldBytes = 1u << 20;
+        constexpr uint32_t kHeldStates = 64;
 
         bool sameState(const nvrhi::GraphicsState& a, const nvrhi::GraphicsState& b)
         {
@@ -1618,20 +1764,37 @@ namespace DDrawRhi
         Context::Cmd* cmd = Context::commandsKeepPending();
         Context::Upload vertices{}, idx{};
         const uint32_t vertexBytes = static_cast<uint32_t>(m_pending.vertices.size());
-        const uint32_t indexBytes = static_cast<uint32_t>((m_pending.indices.size() * sizeof(WORD) + 3) & ~size_t(3));
-        if (m_pending.epoch == Context::epoch() && Context::upload(vertexBytes, vertices, m_pending.stride) &&
-            Context::upload(indexBytes, idx, sizeof(WORD)))
+        const uint32_t indexCount = static_cast<uint32_t>(m_pending.indices.size());
+        if (indexCount && m_pending.epoch == Context::epoch() && Context::upload(vertexBytes, vertices, m_pending.stride) &&
+            Context::upload((indexCount * static_cast<uint32_t>(sizeof(WORD)) + 3) & ~3u, idx, sizeof(WORD)))
         {
             std::memcpy(vertices.data, m_pending.vertices.data(), vertexBytes);
-            std::memcpy(idx.data, m_pending.indices.data(), m_pending.indices.size() * sizeof(WORD));
-            // The held state gets its buffers (it is made again when the next draws are held).
-            nvrhi::GraphicsState& state = m_pending.state;
-            bindBuffers(state, vertices.buffer, idx.buffer);
-            cmd->setGraphicsState(state);
-            cmd->setPushConstants(m_pending.words.data(), sizeof(DrawWords));
-            cmd->drawIndexed(nvrhi::DrawArguments().setVertexCount(static_cast<uint32_t>(m_pending.indices.size()))
-                .setStartIndexLocation(idx.offset / sizeof(WORD)).setStartVertexLocation(vertices.offset / m_pending.stride));
+            std::memcpy(idx.data, m_pending.indices.data(), indexCount * sizeof(WORD));
+            const uint32_t firstIndex = idx.offset / sizeof(WORD), firstVertex = vertices.offset / m_pending.stride;
+            uint32_t set = ~0u;
+            for (size_t i = 0; i < m_pending.parts.size(); ++i)
+            {
+                const Pending::Part& part = m_pending.parts[i];
+                const uint32_t end = i + 1 < m_pending.parts.size() ? m_pending.parts[i + 1].firstIndex : indexCount;
+                if (end == part.firstIndex)
+                {
+                    continue;       // nothing of it is visible (trimSprite)
+                }
+                if (part.state != set)
+                {
+                    // The held state gets its buffers.
+                    set = part.state;
+                    nvrhi::GraphicsState& state = m_pending.states[set];
+                    bindBuffers(state, vertices.buffer, idx.buffer);
+                    cmd->setGraphicsState(state);
+                }
+                cmd->setPushConstants(part.words.data(), sizeof(DrawWords));
+                cmd->drawIndexed(nvrhi::DrawArguments().setVertexCount(end - part.firstIndex).setStartIndexLocation(firstIndex + part.firstIndex)
+                    .setStartVertexLocation(firstVertex + part.firstVertex));
+            }
         }
+        m_pending.parts.clear();
+        m_pending.stateCount = 0;
         m_pending.vertices.clear();
         m_pending.indices.clear();
     }
@@ -1916,7 +2079,7 @@ namespace DDrawRhi
         {
             return true;
         }
-        if (o.kind == Outline::Whole || m_pending.vertices.size() / source.stride + o.count * 4u > 0xFFFF)
+        if (o.kind == Outline::Whole || m_pending.partVertices() + o.count * 4u > 0xFFFF)
         {
             return false;
         }
@@ -1938,7 +2101,7 @@ namespace DDrawRhi
             const float r0 = (float(band.y0) / texH - v0) / (v1 - v0), r1 = (float(band.y1) / texH - v0) / (v1 - v0);
             const float ss[2] = {std::clamp(s0, 0.0f, 1.0f), std::clamp(s1, 0.0f, 1.0f)};
             const float rr[2] = {std::clamp(r0, 0.0f, 1.0f), std::clamp(r1, 0.0f, 1.0f)};
-            const size_t base = m_pending.vertices.size() / source.stride;
+            const size_t base = m_pending.partVertices();
             for (int cy = 0; cy < 2; ++cy)
             {
                 for (int cx = 0; cx < 2; ++cx)
@@ -2008,7 +2171,41 @@ namespace DDrawRhi
             }
             same = m_pending.active && (texture ? texture : Context::whiteTexture()) == m_pending.textures[s];
         }
-        if (!same || m_pending.vertices.size() / source.stride + source.count > 0xFFFF)
+        const auto next = [&](const DrawWords& words, uint32_t state) {
+            m_pending.parts.push_back({words, state, static_cast<uint32_t>(m_pending.vertexCount()), static_cast<uint32_t>(m_pending.indices.size())});
+        };
+        const auto made = [&] {
+            m_pending.stateGen = m_stateGen;
+            m_pending.fixedGen = m_fixedGen;
+            m_pending.bindingGen = g_shared->binding->generation();
+            for (DWORD s = 0; s < kShaderStages; ++s)
+            {
+                m_pending.textures[s] = m_stages.textures[s];
+            }
+        };
+        if (!same && m_pending.active && m_pending.fixedGen == m_fixedGen && !m_vsDirty && !m_psDirty && m_constantsFvf == source.fvf &&
+            m_pending.fvf == source.fvf && m_pending.stride == source.stride && g_shared->binding->bindless())
+        {
+            // Only the textures changed since the last draw held, and those are words here. Asked for, a texture may be written first, which
+            // draws what is held: then nothing is, and all is made anew below.
+            const bool array = m_spriteArray0;
+            nvrhi::IBindingSet* set = textureBindings(false);
+            if (m_pending.active && m_pending.epoch == Context::epoch() && array == m_spriteArray0 &&
+                m_pending.states[m_pending.parts.back().state].bindings[0] == set)
+            {
+                if (const DrawWords words = drawWords(); m_pending.parts.back().words != words)
+                {
+                    next(words, m_pending.parts.back().state);
+                }
+                made();
+                same = true;
+            }
+        }
+        if (same && m_pending.partVertices() + source.count > 0xFFFF)
+        {
+            next(m_pending.parts.back().words, m_pending.parts.back().state);
+        }
+        if (!same)
         {
             // Texture uploads in bindings() go through Context::commands(), which draws what is held first.
             nvrhi::GraphicsState& state = m_mergeState;
@@ -2021,9 +2218,8 @@ namespace DDrawRhi
                 return true;
             }
             const DrawWords words = drawWords();
-            if (m_pending.active && (m_pending.fvf != source.fvf || m_pending.stride != source.stride || m_pending.words != words ||
-                m_pending.epoch != Context::epoch() || !sameState(m_pending.state, state) ||
-                m_pending.vertices.size() / source.stride + source.count > 0xFFFF))
+            if (m_pending.active && (m_pending.fvf != source.fvf || m_pending.stride != source.stride || m_pending.epoch != Context::epoch() ||
+                m_pending.vertices.size() > kHeldBytes || m_pending.stateCount == kHeldStates))
             {
                 flushMerged();
             }
@@ -2033,24 +2229,30 @@ namespace DDrawRhi
                 m_pending.active = true;
                 m_pending.fvf = source.fvf;
                 m_pending.stride = source.stride;
-                m_pending.words = words;
-                m_pending.state = state;
                 m_pending.epoch = Context::epoch();
                 g_pendingDevice = this;
                 Context::setPendingFlush(&flushPendingDevice);
             }
-            m_pending.stateGen = m_stateGen;
-            m_pending.bindingGen = g_shared->binding->generation();
-            for (DWORD s = 0; s < kShaderStages; ++s)
+            const bool more = !m_pending.stateCount || !sameState(m_pending.states[m_pending.stateCount - 1], state);
+            if (more)
             {
-                m_pending.textures[s] = m_stages.textures[s];
+                if (m_pending.stateCount == m_pending.states.size())
+                {
+                    m_pending.states.emplace_back();
+                }
+                m_pending.states[m_pending.stateCount++] = state;
             }
+            if (more || m_pending.parts.back().words != words || m_pending.partVertices() + source.count > 0xFFFF)
+            {
+                next(words, m_pending.stateCount - 1);
+            }
+            made();
         }
         if (trimSprite(type, source, indices, indexCount))
         {
             return true;
         }
-        const size_t base = m_pending.vertices.size() / source.stride;
+        const size_t base = m_pending.partVertices();
         const size_t bytes = size_t(source.count) * source.stride;
         std::memcpy(m_pending.vertices.grow(bytes), source.data, bytes);
         const auto at = [&](DWORD i) { return static_cast<WORD>(base + (indices ? indices[i] : i)); };
@@ -2215,6 +2417,7 @@ namespace DDrawRhi
                         else
                         {
                             // Out of bands: what is held is drawn now, in front of this sprite's earlier ones.
+                            flushMerged();
                             flushHeld();
                         }
                         m_bandUsed = false;
@@ -2267,6 +2470,10 @@ namespace DDrawRhi
         nvrhi::IBindingSet* set = textureBindings(Config::render.modelMips && (m_inWorld || m_worldView) && !groundKey(fvf) &&
             (skinKey(fvf) || (!Fvf::pretransformed(fvf) && (fvf & D3DFVF_NORMAL))));
         updateConstants(fvf);
+        if (m_rs[Moves::kState] && !m_moves)
+        {
+            return false;       // its coordinates mean nothing without them
+        }
         Surface* depth = depthSurface();
         nvrhi::IFramebuffer* fb = m_light ? Luce::framebuffer(m_worldColor, depth ? m_worldDepth.Get() : nullptr)
             : m_inWorld ? Context::framebuffer(m_worldColor, depth ? m_worldDepth.Get() : nullptr)
@@ -2524,6 +2731,56 @@ namespace DDrawRhi
         return true;
     }
 
+    // What the draws' matrices, their viewport and ff.hlsl's `veste` make of a point, from the frame's corner on. False: the camera of the models isn't
+    // one that looks straight along one direction.
+    bool Device::placeOfModels(Place& place) const
+    {
+        const auto at = [this](D3DTRANSFORMSTATETYPE which) { return reinterpret_cast<const float (*)[4]>(&m_transforms[which]); };
+        const float (*const world)[4] = at(D3DTRANSFORMSTATE_WORLD);
+        const float (*const view)[4] = at(D3DTRANSFORMSTATE_VIEW);
+        const float (*const projection)[4] = at(D3DTRANSFORMSTATE_PROJECTION);
+        double seen[4][3] = {};                 // of x, y, z and 1: x, y and w of the clip space
+        for (int row = 0; row < 4; ++row)
+        {
+            double eye[4] = {};
+            for (int k = 0; k < 4; ++k)
+            {
+                for (int i = 0; i < 4; ++i)
+                {
+                    eye[k] += static_cast<double>(world[row][i]) * view[i][k];
+                }
+            }
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                for (int k = 0; k < 4; ++k)
+                {
+                    seen[row][axis] += eye[k] * projection[k][axis == 2 ? 3 : axis];
+                }
+            }
+        }
+        const double w = seen[3][2], s = m_worldScale;
+        if (!(std::abs(w) > 1e-6) || std::abs(seen[0][2]) + std::abs(seen[1][2]) + std::abs(seen[2][2]) > 1e-9 * std::abs(w))
+        {
+            return false;
+        }
+        const double half[2] = {0.5 * m_viewport.dwWidth * s, -0.5 * m_viewport.dwHeight * s};
+        const double middle[2] = {m_shift[0] + m_model[2] + (m_viewport.dwX + 0.5 * m_viewport.dwWidth) * s,
+            m_shift[1] + m_model[3] + (m_viewport.dwY + 0.5 * m_viewport.dwHeight) * s};
+        const double size = m_look[1] > 0.0f ? std::fmod(m_look[1], 4.0f) : 1.0, stands[3] = {m_look[2], m_look[3], m_model[0]};
+        for (int axis = 0; axis < 2; ++axis)
+        {
+            double* const row = place.data() + axis * 4;
+            row[3] = seen[3][axis] / w * half[axis] + middle[axis];
+            for (int k = 0; k < 3; ++k)
+            {
+                const double x = seen[k][axis] / w * half[axis];
+                row[k] = x * size;
+                row[3] += (1.0 - size) * x * stands[k];
+            }
+        }
+        return true;
+    }
+
     bool Device::drawSkinned(nvrhi::IBuffer* vertices, uint32_t firstVertex, uint32_t vertexCount, nvrhi::IBuffer* indices,
         uint32_t firstIndex, uint32_t indexCount, const DDraw9::Skin::Draw& draw)
     {
@@ -2611,29 +2868,69 @@ namespace DDrawRhi
         {
             m_paletteId = draw.paletteId;
         }
-        if (draw.paletteId != m_paletteId || m_paletteEpoch != m_epoch)
+        Place place = {};
+        const bool follows = m_light && draw.who && draw.normals && Luce::steady() && Figures::on() && placeOfModels(place);
+        place = follows ? place : Place{};
+        if (draw.paletteId != m_paletteId || m_paletteEpoch != m_epoch || place != m_palettePlace)
         {
             m_palette.assign(draw.palette, draw.palette + paletteFloats);
+            const Pose* last = nullptr;
+            if (follows)
+            {
+                Posed& p = m_posed[draw.who];
+                if (p.now.frame != m_lightFrames)
+                {
+                    std::swap(p.now, p.last);
+                    p.now.frame = m_lightFrames;
+                }
+                p.now.place = place;
+                p.now.palette = m_palette;
+                last = p.last.frame + 1 == m_lightFrames && p.last.palette.size() == paletteFloats ? &p.last : nullptr;
+            }
             Context::Upload block;
-            if (!Context::upload(static_cast<uint32_t>(paletteFloats * sizeof(float)), block))
+            if (!Context::upload(static_cast<uint32_t>(kPoseHead * 16 + (last ? 2 : 1) * paletteFloats * sizeof(float)), block))
             {
                 return false;
             }
             auto* rows = reinterpret_cast<float*>(block.data);     // write-combined: only written, in order
-            for (uint32_t i = 0; i < draw.bones; ++i)
-            {
-                const float* m = draw.palette + size_t(i) * 12;
-                for (int r = 0; r < 3; ++r)
+            // ff.hlsl's `went`: where the point of a model lies in the frame, by how much that is not where it lay in the last one, whether the
+            // bones it had there follow, where, and by what part of a pixel it is drawn beside its place.
+            const Place& before = last ? last->place : place;
+            const float* const beside = Luce::figureJitter();
+            const auto put = [&rows](double a, double b, double c, double d) {
+                for (const double x : {a, b, c, d})
                 {
-                    *rows++ = m[r * 3];
-                    *rows++ = m[r * 3 + 1];
-                    *rows++ = m[r * 3 + 2];
-                    *rows++ = m[9 + r];
+                    *rows++ = static_cast<float>(x);
+                }
+            };
+            put(place[0], place[1], place[2], place[3] - before[3]);
+            put(place[4], place[5], place[6], place[7] - before[7]);
+            put(place[0] - before[0], place[1] - before[1], place[2] - before[2], 0.0);
+            put(place[4] - before[4], place[5] - before[5], place[6] - before[6], 0.0);
+            put(last ? 1.0 : 0.0, draw.bones * 3.0, last ? beside[0] : 0.0, last ? beside[1] : 0.0);
+            for (const float* palette : {draw.palette, last ? last->palette.data() : nullptr})
+            {
+                for (uint32_t i = 0; palette && i < draw.bones; ++i)
+                {
+                    const float* m = palette + size_t(i) * 12;
+                    for (int r = 0; r < 3; ++r)
+                    {
+                        *rows++ = m[r * 3];
+                        *rows++ = m[r * 3 + 1];
+                        *rows++ = m[r * 3 + 2];
+                        *rows++ = m[9 + r];
+                    }
                 }
             }
-            m_boneBase = block.offset / 16;
+            m_boneBase = block.offset / 16 + kPoseHead;
+            m_palettePlace = place;
+            m_followed = last != nullptr;
             m_paletteId = draw.paletteId;
             m_paletteEpoch = m_epoch;
+        }
+        if (m_followed)
+        {
+            D3DStats::count(D3DStats::CSkinFollowed);
         }
         const DWORD key = stream ? kSkinDiffuseFvf : batch ? kSkinStreamFvf : kSkinFvf;
         m_skin = &draw;
@@ -2721,20 +3018,32 @@ namespace DDrawRhi
     void Device::beginWorld(float scale, float lightArt)
     {
         std::scoped_lock lock(m_lock);
-        ++m_stateGen;
+        stateChanged();
+        Moves::newFrame();
+        Figures::newFrame();
+        if (++m_lightFrames % 512 == 0)
+        {
+            std::erase_if(m_posed, [this](const auto& one) { return m_lightFrames - one.second.now.frame > 256; });
+        }
         const bool light = lightArt > 0.0f && bindlessTextures();
+        m_starved = false;
         if (!m_target || m_inWorld || (scale <= 1.0f && !light))
         {
             return;
         }
-        const int wide = static_cast<int>(std::lround(m_target->width() * scale)), high = static_cast<int>(std::lround(m_target->height() * scale));
-        const Luce::Edges room = light ? Luce::room() : Luce::Edges{};
+        // Smaller than it is shown only for the light, which brings it back to size.
+        const bool smaller = scale < 1.0f && light && Luce::steady();
+        scale = smaller ? scale : std::max(scale, 1.0f);
+        const auto side = [&](LONG shown) { return smaller ? Luce::inner(static_cast<int>(shown), scale) : static_cast<int>(std::lround(shown * scale)); };
+        const int wide = side(m_target->width()), high = side(m_target->height());
+        const Luce::Edges room = light ? Luce::room(smaller ? scale : 1.0f) : Luce::Edges{};
         const auto whole = [light](int x) { return static_cast<uint32_t>(light ? (x + Luce::kBlock - 1) / Luce::kBlock * Luce::kBlock : x); };
         const uint32_t w = whole(room.left + wide + room.right), h = whole(room.top + high + room.bottom);
         if (!m_worldColor || m_worldColor->getDesc().width != w || m_worldColor->getDesc().height != h)
         {
             if (m_worldColor)
             {
+                Luce::forget(m_worldColor);
                 Context::forget(m_worldColor);
                 Context::forget(m_worldDepth);
             }
@@ -2749,6 +3058,7 @@ namespace DDrawRhi
             {
                 LOG("NVRHI backend: the world's {}x{} target could not be created", w, h);
                 m_worldColor = m_worldDepth = nullptr;
+                m_starved = light;
                 return;
             }
             LOG("NVRHI backend: the world view drawn at {}x{} ({:.2f} x the frame)", w, h, scale);
@@ -2758,11 +3068,14 @@ namespace DDrawRhi
         m_inWorld = true;
         m_worldFrame = {room.left, room.top, room.left + wide, room.top + high};
         Luce::reach(Hdr::most());
-        m_light = light && Luce::begin(Context::commands(), m_worldColor, m_worldFrame, lightArt);
+        const Luce::Shown shown = smaller ? Luce::Shown{m_target->width(), m_target->height(), scale} : Luce::Shown{static_cast<uint32_t>(wide), static_cast<uint32_t>(high), 1.0f};
+        m_light = light && Luce::begin(Context::commands(), m_worldColor, m_worldFrame, lightArt, shown);
+        m_starved = light && !m_light && Luce::starved();
         m_worldFrame = m_light ? m_worldFrame : Luce::Box{0, 0, wide, high};
-        m_worldDrawn = m_light ? Luce::drawn(m_worldFrame, lightArt) : m_worldFrame;
+        m_worldDrawn = m_light ? Luce::drawn(m_worldFrame, lightArt, shown.pixel) : m_worldFrame;
         m_lightFire = false;
         m_lightArt = lightArt;
+        m_lightFine = smaller ? static_cast<uint32_t>(std::lround(256.0f * (1.0f - scale))) << 16 : 0u;       // ff.hlsl's FINE
         m_vsDirty = m_psDirty = true;
         // What the frame had before the world (the game cleared it) and an empty depth: the world starts from there.
         Context::Cmd* cmd = Context::commands();
@@ -2789,7 +3102,7 @@ namespace DDrawRhi
         {
             Pagine::ahead(cmd, h);
         }
-        ++m_stateGen;
+        stateChanged();
         m_vsDirty = m_psDirty = true;
         if (!picture)
         {
@@ -2809,7 +3122,7 @@ namespace DDrawRhi
         Context::Cmd* cmd = Context::commands();
         const LONG w = static_cast<LONG>(m_target->width()), h = static_cast<LONG>(m_target->height());
         nvrhi::ITexture* picture = Pagine::render(cmd, w, h, page, view, m_target->gpu());
-        ++m_stateGen;
+        stateChanged();
         m_vsDirty = m_psDirty = true;
         if (!picture)
         {
@@ -2829,7 +3142,7 @@ namespace DDrawRhi
         Context::Cmd* cmd = Context::commands();
         const LONG w = static_cast<LONG>(m_target->width()), h = static_cast<LONG>(m_target->height());
         nvrhi::ITexture* picture = Pagine::unveil(cmd, m_target->gpu(), t);
-        ++m_stateGen;
+        stateChanged();
         m_vsDirty = m_psDirty = true;
         if (!picture)
         {
@@ -2849,7 +3162,7 @@ namespace DDrawRhi
         Context::Cmd* cmd = Context::commands();
         const LONG w = static_cast<LONG>(m_target->width()), h = static_cast<LONG>(m_target->height());
         nvrhi::ITexture* picture = Apertura::render(cmd, w, h, logo, seconds);
-        ++m_stateGen;
+        stateChanged();
         m_vsDirty = m_psDirty = true;
         if (!picture)
         {
@@ -2877,7 +3190,7 @@ namespace DDrawRhi
         }
         const nvrhi::TextureDesc& desc = picture->getDesc();
         Context::copy(picture, {0, 0, static_cast<LONG>(desc.width), static_cast<LONG>(desc.height)}, m_target->gpu(), to, true);
-        ++m_stateGen;
+        stateChanged();
         m_vsDirty = m_psDirty = true;
         return true;
     }
@@ -2890,7 +3203,7 @@ namespace DDrawRhi
             return false;
         }
         Context::commands();
-        ++m_stateGen;
+        stateChanged();
         m_vsDirty = m_psDirty = true;
         draw(m_target->gpu());
         return true;
@@ -2910,7 +3223,7 @@ namespace DDrawRhi
             const RECT r = {part.left, part.top, part.right, part.bottom};
             Context::copy(picture, r, m_target->gpu(), r, false);
         }
-        ++m_stateGen;
+        stateChanged();
         m_vsDirty = m_psDirty = true;
     }
 
@@ -2928,7 +3241,7 @@ namespace DDrawRhi
     void Device::endWorld(const Luce::View* view)
     {
         std::scoped_lock lock(m_lock);
-        ++m_stateGen;
+        stateChanged();
         if (!m_inWorld)
         {
             return;
@@ -2946,9 +3259,9 @@ namespace DDrawRhi
         }
         m_inWorld = false;
         const Luce::Box& f = m_worldFrame;
-        const LONG wide = f.right - f.left, high = f.bottom - f.top;
-        const bool same = wide == static_cast<LONG>(m_target->width()) && high == static_cast<LONG>(m_target->height());
-        const RECT from = picture == m_worldColor ? RECT{f.left, f.top, f.right, f.bottom} : RECT{0, 0, wide, high};
+        const nvrhi::TextureDesc& finished = picture->getDesc();
+        const RECT from = picture == m_worldColor ? RECT{f.left, f.top, f.right, f.bottom} : RECT{0, 0, static_cast<LONG>(finished.width), static_cast<LONG>(finished.height)};
+        const bool same = from.right - from.left == static_cast<LONG>(m_target->width()) && from.bottom - from.top == static_cast<LONG>(m_target->height());
         Context::copy(picture, from, m_target->gpu(), {0, 0, static_cast<LONG>(m_target->width()), static_cast<LONG>(m_target->height())}, !same);
     }
 
@@ -3214,7 +3527,7 @@ namespace DDrawRhi
             return DDERR_INVALIDPARAMS;
         }
         std::scoped_lock lock(m_lock);
-        ++m_stateGen;
+        stateChanged();
         if (m_recording)
         {
             m_recording->transforms.emplace_back(i, *m);
@@ -3256,7 +3569,7 @@ namespace DDrawRhi
             return DDERR_INVALIDPARAMS;
         }
         std::scoped_lock lock(m_lock);
-        ++m_stateGen;
+        stateChanged();
         if (m_recording)
         {
             m_recording->viewport = *vp;
@@ -3285,7 +3598,7 @@ namespace DDrawRhi
             return DDERR_INVALIDPARAMS;
         }
         std::scoped_lock lock(m_lock);
-        ++m_stateGen;
+        stateChanged();
         if (m_recording)
         {
             m_recording->material = *material;
@@ -3314,7 +3627,7 @@ namespace DDrawRhi
             return DDERR_INVALIDPARAMS;
         }
         std::scoped_lock lock(m_lock);
-        ++m_stateGen;
+        stateChanged();
         if (m_recording)
         {
             m_recording->lights.emplace_back(index, *light);
@@ -3352,7 +3665,7 @@ namespace DDrawRhi
             return DDERR_INVALIDPARAMS;
         }
         std::scoped_lock lock(m_lock);
-        ++m_stateGen;
+        stateChanged();
         if (m_recording)
         {
             m_recording->lightEnables.emplace_back(index, enable);
@@ -3400,7 +3713,7 @@ namespace DDrawRhi
             return DDERR_INVALIDPARAMS;
         }
         std::scoped_lock lock(m_lock);
-        ++m_stateGen;
+        stateChanged();
         if (m_recording)
         {
             m_recording->renderStates.emplace_back(i, value);
@@ -3655,7 +3968,7 @@ namespace DDrawRhi
             return DDERR_INVALIDPARAMS;
         }
         std::scoped_lock lock(m_lock);
-        ++m_stateGen;
+        stateChanged();
         if (m_recording)
         {
             m_recording->stageStates.push_back({stage, t, value});

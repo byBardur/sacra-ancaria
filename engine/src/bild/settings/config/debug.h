@@ -25,6 +25,7 @@ namespace Config
         int zooms = 0;                 // and with 1 each of them three times: from the farthest zoom, from the closest, from between
         int closer = 0;                // the tour's world: so many notches of the wheel closer, once it is shown
         std::string walk;              // the tour's world: where the hero is sent, "0.64,0.63,5;0.5,0.62,4": places on the screen (0..1) and seconds (below 0: only the cursor goes there, for a picture; "0.6,0.5,2r": the right button, a combat art; "-1,0,...": at the nearest enemy)
+        std::string guide;             // instead of the tour's own ways: what this file says, line by line, is played (render/tour_guide.h)
         int frames = 0;                // the tour's world: that many frames in a row recorded while it zooms and while the hero walks (Screenshot::series)
         int rain = -1;                 // the rain the light shows, 0..100, whatever the game's weather; -1 = that. Only for looking at it
         int storm = 0;                 // lightning every so many seconds, whatever the weather; 0 = when the rain has it
@@ -33,6 +34,7 @@ namespace Config
         int awake = 0;                 // of a hundred houses so many are lit in the evening (1000: all, all night); 0 = the usual share. Only for looking at it
         int look = 0;                  // instead of the lit world what the light reads of it (Luce::look): 3 height over the ground, 4 row, 6 kind and glass
         int aura = 0;                  // the hero shows a resistance to blows (1), fire (2), magic (4), poison (8), whatever is worn. Only for looking at it
+        bool silent = false;           // not a sound of the game's or the films': tests at night
         int lightBlink = 0;            // the light goes off and on by itself, as by its key, every so many ms
         bool gentleStart = false;      // the lit world starts with few frames a second after a pause, as with [DDraw] Careful
         int groundTrouble = 0;         // trouble for the ground on purpose, by bits: 1 odd states at its draws, 2 no buffers, 4 textures not to be had, 8 draws refused
@@ -44,6 +46,7 @@ namespace Config
         int crashDump = 1;
         // Movies always through the fallback (DirectShow into a system memory surface) instead of Media Foundation.
         bool movieFallback = false;
+        int filmBreak = 0;                  // Ancaria's films break at that second
         // Compare Granny's CPU skinning with per-vertex weights (groundwork for skinning on the GPU).
         bool skinCheck = false;
         // With [Render] AnimationThreads: every 2 s the controls are sampled on one thread and on the threads from the

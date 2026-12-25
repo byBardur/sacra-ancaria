@@ -71,6 +71,20 @@ namespace DDrawRhi::Luce
     };
     static_assert(sizeof(Print) == 32);
 
+    // A tree's shadow. For the sun a tree is a sheet of paper that it sees from the side: the light's own shadow of it is a line. The game has an
+    // outline for every kind of tree, which it lays on the ground always the same way (render/world_statics.cpp): here it turns with the sun.
+    struct Cast
+    {
+        float x, row;                       // the tree's foot, target pixels
+        float size;                         // half the outline's width
+        float cell;                         // which outline of the sheet
+    };
+    static_assert(sizeof(Cast) == 16);
+    constexpr uint32_t kCasts = 1024, kOutlines = 64;
+    // The game's sheet of outlines, 16 in a row: how dark every pixel is. Once; until then (outlined()) nothing casts them.
+    void outlines(const std::vector<uint8_t>& dark, uint32_t width, uint32_t height);
+    bool outlined();
+
     // Smoke over a chimney or a fire, a breath in the cold, what a foot throws up, or a leaf that falls (render/smoke.h). Target pixels.
     struct Puff
     {
@@ -125,40 +139,59 @@ namespace DDrawRhi::Luce
         Root root[kRoots] = {};
         uint32_t prints = 0;
         const Print* print = nullptr;       // only for the call
+        uint32_t casts = 0;
+        const Cast* cast = nullptr;         // likewise
         uint32_t puffs = 0;
         const Puff* puff = nullptr;         // likewise
         uint32_t fishes = 0, rings = 0;
         const Fish* fish = nullptr;         // likewise
         const Ring* ring = nullptr;
+        // The ground under roofs (render/roofs.h): a bit for every square of the world, `roofWords` words a row; none: no roof here. Where the
+        // first square begins in the picture, how large one is, target pixels. Only for the call.
+        const uint32_t* roof = nullptr;
+        uint32_t roofWords = 0, roofRows = 0;
+        float roofX = 0.0f, roofY = 0.0f, roofSquare = 1.0f;
         uint32_t doorways = 0;
         Doorway doorway[kDoorways] = {};
     };
 
-    enum class Draw { Vertex, Pixel, SkinVertex, SkinPixel, ArrayPixel, GroundVertex, GroundPixel, GroundLayerVertex, GroundLayerPixel, Count };
+    enum class Draw { Vertex, Pixel, MovesPixel, SkinVertex, SkinPixel, ArrayPixel, GroundVertex, GroundPixel, GroundLayerVertex, GroundLayerPixel, Count };
 
     // More of the world is drawn than the picture shows: what stands beside it throws its shadow into it, a lamp or a lit window shines into
     // it, before it comes into view itself. How much on each side, in target pixels: with a frame's `art` (View::art), and the most, which
-    // is where the picture begins in the world's target.
+    // is where the picture begins in the world's target. `pixel`: Shown::pixel; it is as much of the world for a smaller one.
     struct Edges
     {
         int left = 0, top = 0, right = 0, bottom = 0;
     };
-    Edges edges(float art);
-    Edges room();
+    Edges edges(float art, float pixel);
+    Edges room(float pixel);
     // What of the target a frame draws: those edges to whole blocks of the light's coarsest pyramid.
     struct Box
     {
         int left = 0, top = 0, right = 0, bottom = 0;
     };
     constexpr int kBlock = 64;
-    Box drawn(const Box& picture, float art);
+    Box drawn(const Box& picture, float art, float pixel);
     // How many lamps cast shadows.
     uint32_t casters();
 
+    // How large the finished picture is, and how many target pixels one of its pixels is wide: 1, or less for weak cards, where the world and its
+    // light are smaller than they are shown and the last frames together (steady()) bring them back to size.
+    struct Shown
+    {
+        uint32_t width = 0, height = 0;
+        float pixel = 1.0f;
+    };
+    // The side of the picture in the world's target for `shown` pixels of the finished one.
+    int inner(int shown, float pixel);
+
     // Makes what the light needs for a world target like `color`, where the picture is `picture`, and clears its targets. False: it can't run.
-    bool begin(Context::Cmd* cmd, nvrhi::ITexture* color, const Box& picture, float art);
+    bool begin(Context::Cmd* cmd, nvrhi::ITexture* color, const Box& picture, float art, const Shown& shown);
     // Target pixels by which this frame draws what stands still in the world beside its place (right, down): never more than half a one.
     const float* jitter();
+    // The same for the characters whose last pose is known: they are put together from the last frames at every zoom.
+    const float* figureJitter();
     // How free this frame's drawings are of whole target pixels: 0 where one is a texel of the art (the closest zoom), 1 where they are
     // put together from the last frames anyway.
     float free();
@@ -166,23 +199,37 @@ namespace DDrawRhi::Luce
     // while the view moves; the models, spells and water are the newest frame's. On unless `on` is false.
     void steady(bool on);
     bool steady();
+    // The last begin() could not make its textures: for want of video memory, most of the time.
+    bool starved();
+    // The world's target goes: another one may come to stand at its address.
+    void forget(nvrhi::ITexture* color);
     // Where the last picture shows the newest frame alone (1), of its size: there its edges still need smoothing. Null: nowhere else is steady.
     nvrhi::ITexture* moving();
     // For a monitor that goes `most` times brighter than plain white (HDR; 0: none): beside the picture, the light in it that is brighter than white.
     void reach(float most);
     // That light of the picture made last, in whites, of its size; once for every picture. Null: there is none.
     nvrhi::ITexture* beyond();
-    // How much the finished picture is sharpened, 0..1.
-    void sharpness(float amount);
+    // How much the finished picture is sharpened, 0..1: all of it but the ground, and the ground.
+    void sharpness(float amount, float ground);
+    // How much of its light the ground throws back at what stands on it: 1 what it would, 0 none.
+    void bounce(float amount);
+    // How much of its colour what is bright by day keeps in the finished picture, 0..1.
+    void colours(float amount);
     // The wind that bends the plants of this frame (ff.hlsl's `vento`): how hard it blows, below zero to the left, and where three slow
     // waves are (angles).
     void wind(const float (&v)[4]);
     const float* wind();
-    // The world's targets as one framebuffer; the formats of those beside the color.
+    // Where this frame's picture lies in the world (target pixels) and the seconds, for what the water does at its banks (ff.hlsl's `riva`).
+    void shore(const float (&v)[3]);
+    const float* shore();
+    // The world's targets as one framebuffer; its formats beside the color's and the depth's.
     nvrhi::IFramebuffer* framebuffer(nvrhi::ITexture* color, nvrhi::ITexture* depth);
+    void addTargets(nvrhi::FramebufferInfo& info);
     // The shaders that draw into them.
     nvrhi::IShader* shader(Draw which);
-    // Lights the world drawn into `color`: the picture to show, of `picture`'s size (`color` itself: it couldn't). `fire`: something gave off light.
+    // All its passes, both the full ones and the lighter, to be made ahead (pipelines.h); those of now first. False: it can't run.
+    bool expect();
+    // Lights the world drawn into `color`: the picture to show, of begin()'s `shown` size (`color` itself: it couldn't). `fire`: something gave off light.
     nvrhi::ITexture* apply(Context::Cmd* cmd, nvrhi::ITexture* color, const View& view, bool fire);
 
     // The light's clouds, `n` x `n`, 0..65535: they tile (titolo.cpp's sky uses them too).

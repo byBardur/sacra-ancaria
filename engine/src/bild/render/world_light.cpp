@@ -13,6 +13,7 @@
 //   place in the models' space, by whole units of the world along the way it walks.
 #include "world_light.h"
 #include "footprints.h"
+#include "roofs.h"
 #include "device_proxy.h"
 #include "frame_hooks.h"
 #include "glide.h"
@@ -24,9 +25,11 @@
 #include "ddrawrhi/ancaria_pack.h"
 #include "ddrawrhi/device.h"
 #include "ddrawrhi/luce.h"
+#include "diag/layout_check.h"
 #include "display/focus.h"
 #include "display/monitor.h"
 #include "display/resolution.h"
+#include "render/crowd.h"
 #include "render/panes.h"
 #include "render/shoal.h"
 #include "render/smoke.h"
@@ -53,6 +56,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <limits>
 #include <string>
 #include <unordered_map>
@@ -134,10 +138,12 @@ namespace
         std::vector<Row> rows;
         std::vector<Found> lights;
         std::vector<Lantern> lanterns;
+        std::vector<Luce::Cast> casts;          // the trees' shadows (casts())
         std::vector<Own> own;
 
         // The game's table of lights.
-        bool tableWrong = false, offsetKnown = false;
+        bool tableWrong = false, tableTold = false, offsetKnown = false;
+        double tableAgain = 0.0;                        // when it is looked at again
         bool offsetNow = false, offsetBad = false;      // of this frame: its offset is known; its lights don't agree on it
         uint32_t wrongFrames = 0;
         int32_t countBefore = 0;
@@ -438,10 +444,12 @@ namespace
         // The ground goes by whole target pixels, so what the light puts together from many frames (luce.hlsl's Accumula) lies on the same
         // ones in all of them, and stays as sharp as when nothing moves: brought over by a part of a pixel at every frame it is a blur
         // after twenty. Who walks is where it is. While the zoom changes, and a moment after, the ground is free of them too.
+        // Pixels as they are shown: where the world is drawn smaller (LuceSize), a part of one of its own.
         const double most = 80.0, exactX = std::clamp(-x * art, -most, most), exactY = std::clamp(-y * art, -most, most);
         const double settles = std::clamp(1.0 - w.rests / 0.2, 0.0, 1.0), free = Luce::free() * settles * settles * (3.0 - 2.0 * settles);
         const double seenX = (w.stroll.cameraX + w.fromX) * art, seenY = (w.stroll.cameraY + w.fromY) * art;
-        const double wholeX = seenX - std::round(seenX - exactX), wholeY = seenY - std::round(seenY - exactY);
+        const double pixel = std::min(static_cast<double>(g.scale), 1.0);
+        const double wholeX = seenX - pixel * std::round((seenX - exactX) / pixel), wholeY = seenY - pixel * std::round((seenY - exactY) / pixel);
         w.shiftX = static_cast<float>(wholeX + (exactX - wholeX) * free);
         w.shiftY = static_cast<float>(wholeY + (exactY - wholeY) * free);
         w.restX = static_cast<float>(exactX) - w.shiftX;
@@ -600,6 +608,11 @@ namespace
         if (g.active && self)
         {
             const auto* o = static_cast<const uint8_t*>(self);
+            const cObject* object = static_cast<const cObject*>(self);
+            if (g.haveOrigin)
+            {
+                Crowd::before(object->id, 48.0 * (object->x - object->y) / 53.66563, 24.0 * (object->x + object->y) / 53.66563);
+            }
             const float z = *reinterpret_cast<const float*>(o + 0x84), under = *reinterpret_cast<const float*>(o + 0xF0);
             const bool sound = std::abs(under) < 2000.0f && under - z < 400.0f && z - under < 2000.0f;
             // Under the cursor the game lets a model's light beat, 0.4 seconds a beat; here it glows in that beat.
@@ -626,7 +639,6 @@ namespace
             const float x = w ? w->x + g_walks.restX * moves : 0.0f, y = w ? w->y + g_walks.restY * moves : 0.0f;
             const float ground = sound ? under : 0.0f;
             const bool beside = std::abs(x) + std::abs(y) > 0.004f;
-            const cObject* object = static_cast<const cObject*>(self);
             const uint32_t type = *reinterpret_cast<const uint32_t*>(o + 0x10);
             const float standsX = *reinterpret_cast<const float*>(o + 0x7C), standsY = *reinterpret_cast<const float*>(o + 0x80);
             // Its size is about the spot it stands on: not known, it has the game's.
@@ -788,8 +800,18 @@ namespace
             if (++g.wrongFrames == 120)
             {
                 g.tableWrong = true;
-                LOG("Luce: the game's table of lights is not where it should be; the hero's and the spells' lights stay off");
+                g.tableAgain = secondsNow() + 30.0;
+                if (!g.tableTold)
+                {
+                    g.tableTold = true;
+                    LOG("Luce: the game's table of lights is not where it should be; the hero's and the spells' lights stay off, asked again every half minute");
+                }
             }
+        }
+        else if (g.tableWrong && secondsNow() > g.tableAgain)
+        {
+            g.tableWrong = false;
+            g.wrongFrames = 3;      // not told again, one by one
         }
         else if (g.offsetNow)
         {
@@ -1011,6 +1033,45 @@ namespace
         s_gently = fps;
     }
 
+    // What g_pace gives the card from here on. The next start begins from there: a weak card need not show again, a picture at a time, that it
+    // is one.
+    void give(int step)
+    {
+        const LightPace::Step& s = LightPace::kSteps[std::min(step, LightPace::kLast)];
+        Luce::lighter(s.lighter);
+        const auto keep = [](const wchar_t* key, auto& now, auto to) {
+            if (now != to)
+            {
+                now = to;
+                WritePrivateProfileStringW(L"Render", key, std::to_wstring(static_cast<int>(to)).c_str(), ConfigFile::path().c_str());
+            }
+        };
+        keep(L"LuceLighter", Config::render.luceLighter, s.lighter);
+        keep(L"LuceSize", Config::render.luceSize, s.size);
+    }
+
+    // There was no memory for the light's textures: a smaller world needs less. When that is no help either, again every ten seconds, not
+    // every frame.
+    int g_failed = 0;
+    double g_again = 0.0;
+
+    void couldNot()
+    {
+        if (++g_failed < 3)
+        {
+            return;
+        }
+        g_failed = 0;
+        if (Config::render.luceAuto && g_pace.less())
+        {
+            give(g_pace.now());
+            LOG("Luce: no textures for it: from now on the world at {}%{}", Config::render.luceSize, Config::render.luceLighter ? " and its lighter passes" : "");
+            return;
+        }
+        g_again = secondsNow() + 10.0;
+        LOG("Luce: no textures for it: without the light, again in ten seconds");
+    }
+
     // [Render] LuceAuto, once per lit frame.
     void keepPace(double now)
     {
@@ -1030,26 +1091,19 @@ namespace
             return;
         }
         static const bool s_weak = Rhi::unifiedMemory() || (Rhi::videoMemory() && Rhi::videoMemory() < (2ull << 30));
-        const LightPace::Level before = g_pace.level(), level = g_pace.step(frame, light, pace(), s_weak && Config::render.luceAuto == 1);
-        if (level == before)
+        const int before = g_pace.now(), step = g_pace.step(frame, light, pace(), s_weak && Config::render.luceAuto == 1);
+        if (step == before)
         {
             return;
         }
-        const bool lighter = level != LightPace::Level::Full;
-        Luce::lighter(lighter);
-        if (lighter != Config::render.luceLighter)
-        {
-            // The next start begins from here: a weak card need not show again, a picture at a time, that it is one.
-            Config::render.luceLighter = lighter;
-            WritePrivateProfileStringW(L"Render", L"LuceLighter", lighter ? L"1" : L"0", ConfigFile::path().c_str());
-        }
-        if (level == LightPace::Level::Off)
+        give(step);
+        if (step == LightPace::kOff)
         {
             s_tooMuch = true;
             s_off = true;
         }
-        LOG("Luce: {:.1f} ms of a frame of {:.1f} ms on this graphics card: {}", light, frame, level == LightPace::Level::Full ? "all of the light again"
-            : level == LightPace::Level::Lighter ? "from now on its lighter passes" : "too much, off (F11 or the options turn it on again)");
+        LOG("Luce: {:.1f} ms of a frame of {:.1f} ms on this graphics card: {}", light, frame, step == LightPace::kOff ? "too much, off (F11 or the options turn it on again)"
+            : std::format("from now on the world at {}%{}", Config::render.luceSize, Config::render.luceLighter ? " and its lighter passes" : ""));
     }
 
     // The player turns it on or off: on after it was too much, it stays.
@@ -1150,6 +1204,11 @@ void WorldLight::install()
         LOG("Luce: off, the ground, the static objects or the water are not SacredBild's to draw");
         return;
     }
+    if (!Layout::light())
+    {
+        LOG("Luce: off, this build of the game keeps its light in other places");
+        return;
+    }
     if (Sig::resolve(kOwnSigs) != 0)
     {
         LOG("Luce: the game's clock was not found; the hour comes from the night's level");
@@ -1160,11 +1219,19 @@ void WorldLight::install()
     {
         g.on = true;
         Luce::measure(Config::debug.d3dStats || Config::render.luceAuto);
-        if (Config::render.luceAuto && Config::render.luceLighter)
+        if (Config::render.luceAuto)
         {
-            g_pace.beginLighter();
-            Luce::lighter(true);
-            LOG("Luce: begins with its lighter passes, the graphics card needed them the last time");
+            g_pace.begin(Config::render.luceSize, Config::render.luceLighter);
+            give(g_pace.now());
+        }
+        else
+        {
+            Luce::lighter(Config::render.luceLighter);
+        }
+        if (Config::render.luceSize < 100 || Config::render.luceLighter)
+        {
+            LOG("Luce: begins with the world at {}%{}{}", Config::render.luceSize, Config::render.luceLighter ? " and its lighter passes" : "",
+                Config::render.luceAuto ? ", the graphics card needed it the last time" : "");
         }
         LOG("Luce: on, the world is lit by Ancaria's light");
     }
@@ -1201,7 +1268,8 @@ float WorldLight::beginFrame(cWorldView* view, IDirect3DDevice7* device, float w
     g.asked = g.active = g.shown = false;
     WorldLabels::beside(0.0f, 0.0f);
     DeviceProxy* proxy = DeviceProxy::instance();
-    if (!g.on || offByKey() || !Config::render.luce || !view || !proxy || device != proxy || !GroundMesh::enabled() || !(view->zoom > 0.05f) || !lightObject())
+    if (!g.on || offByKey() || !Config::render.luce || !view || !proxy || device != proxy || !GroundMesh::enabled() || !(view->zoom > 0.05f) || !lightObject() ||
+        (g_again > 0.0 && secondsNow() < g_again))
     {
         g_unlit = true;
         return 0.0f;
@@ -1209,8 +1277,11 @@ float WorldLight::beginFrame(cWorldView* view, IDirect3DDevice7* device, float w
     g.asked = true;
     g.view = view;
     g.zoom = view->zoom;
-    g.scale = std::max(worldScale, 1.0f);
-    Luce::sharpness(static_cast<float>(Config::render.sharpness) * 0.01f);
+    g.scale = worldScale > 1.0f ? worldScale : Luce::steady() ? static_cast<float>(Config::render.luceSize) * 0.01f : 1.0f;
+    const float sharpness = static_cast<float>(Config::render.sharpness) * 0.01f;
+    Luce::sharpness(sharpness, sharpness * static_cast<float>(Config::render.groundSharpness) * 0.01f);
+    Luce::bounce(static_cast<float>(Config::render.bounce) * 0.01f);
+    Luce::colours(static_cast<float>(Config::render.dayColours) * 0.01f);
     const auto fraction = [&](float half) {
         const double shift = static_cast<double>(half) * static_cast<double>(g.zoom);
         return static_cast<float>(shift - std::floor(shift));
@@ -1220,16 +1291,26 @@ float WorldLight::beginFrame(cWorldView* view, IDirect3DDevice7* device, float w
     return g.scale / g.zoom;
 }
 
-void WorldLight::began(bool lit)
+float WorldLight::scale()
+{
+    return g.scale;
+}
+
+void WorldLight::began(bool lit, bool starved)
 {
     g.active = g.asked && lit;
     g.edges = {};
     if (!g.active)
     {
+        if (g.asked && starved)
+        {
+            couldNot();
+        }
         return;
     }
-    const auto size = [](int x) { return static_cast<int>(std::lround(static_cast<float>(x) * g.scale)); };
-    const Luce::Box picture = {0, 0, size(Resolution::width()), size(Resolution::height())}, all = Luce::drawn(picture, g.scale / g.zoom);
+    g_failed = 0;
+    const auto size = [](int x) { return g.scale < 1.0f ? Luce::inner(x, g.scale) : static_cast<int>(std::lround(static_cast<float>(x) * g.scale)); };
+    const Luce::Box picture = {0, 0, size(Resolution::width()), size(Resolution::height())}, all = Luce::drawn(picture, g.scale / g.zoom, std::min(g.scale, 1.0f));
     g.edges = {static_cast<float>(-all.left) / g.scale, static_cast<float>(-all.top) / g.scale,
         static_cast<float>(all.right - picture.right) / g.scale, static_cast<float>(all.bottom - picture.bottom) / g.scale};
     g.haveOrigin = false;
@@ -1242,6 +1323,7 @@ void WorldLight::began(bool lit)
     g.fromStatics.clear();
     g.offsetNow = g.offsetBad = false;
     g.light.lamps = g.light.roots = g.light.doorways = 0;
+    g.casts.clear();
     if (Config::debug.look)
     {
         Luce::look(Config::debug.look);
@@ -1312,6 +1394,7 @@ void WorldLight::beforeRow(const cWorldView* view, const RowPos& pos)
     g.light.cornerX = g.worldX;
     g.light.cornerY = g.worldY;
     g.haveOrigin = true;
+    Luce::shore({g.light.originX, g.light.originY, static_cast<float>(std::fmod(secondsNow(), 7200.0))});
 }
 
 bool WorldLight::middle(double& x, double& y, double& zoom)
@@ -1356,6 +1439,58 @@ float WorldLight::rowOf(const void* view, const void* entry)
     return -std::numeric_limits<float>::infinity();     // an entry of the liquid cells: flat pictures only
 }
 
+namespace
+{
+    constexpr uint32_t kTownsman = 652;     // Creature.pak
+}
+
+float WorldLight::sizeOf(uint32_t id)
+{
+    return Variety::of(kTownsman, id).scale;
+}
+
+bool WorldLight::sight(Sight& out)
+{
+    if (!g.active || !g.haveOrigin || !g.view || lightObject()[0x9E0C])
+    {
+        return false;
+    }
+    const WorldLight::Stroll& s = g_walks.stroll;
+    const double seconds = g_held >= 0.0 ? g_held : (s.walked >= 0.0 ? s.walked : s.now) + (g_walks.on ? g_walks.late : 0.0);
+    out = {g.view, g.worldX, g.worldY, seconds, g.zoom, hourNow(lightObject()), g.light.rain, g.light.snow, g.light.cover};
+    return true;
+}
+
+void WorldLight::entriesOf(size_t list, int sum, uint32_t& first, uint32_t& end)
+{
+    const float y = static_cast<float>((24.0 * sum - g.worldY) / g.zoom);
+    const auto row = std::lower_bound(g.rows.begin(), g.rows.end(), y - 6.0f / g.zoom, [](const Row& r, float at) { return r.y < at; });
+    first = row != g.rows.begin() ? row[-1].count[list] : 0;
+    end = row != g.rows.end() && row->y < y + 6.0f / g.zoom ? row->count[list] : first;
+}
+
+void WorldLight::somebody(uint32_t id, float moves, float ground)
+{
+    const float x = g_walks.restX * moves, y = g_walks.restY * moves;
+    const bool beside = std::abs(x) + std::abs(y) > 0.004f;
+    model(ground, 0.0f, beside ? x : 0.0f, beside ? y : 0.0f, dressed(Variety::of(kTownsman, id), 0, 0.0f, 0.0f));
+}
+
+void WorldLight::nobody()
+{
+    model(0.0f, 0.0f);
+}
+
+namespace
+{
+    // std::lround, for the marks and pieces of every quad: that one is a call with two more inside. The same number for every float that fits.
+    int32_t nearest(float x)
+    {
+        const double wide = x;
+        return static_cast<int32_t>(wide + (wide < 0.0 ? -0.5 : 0.5));
+    }
+}
+
 uint32_t WorldLight::mark(Kind kind, float row, float lowest, float lower, uint32_t volume)
 {
     g.light.shines = g.light.shines || kind == Kind::Lava;
@@ -1366,15 +1501,15 @@ uint32_t WorldLight::mark(Kind kind, float row, float lowest, float lower, uint3
     if (lowest < 1e8f)
     {
         return (static_cast<uint32_t>(kind) | 0x40u) << 24 | (volume & 0x3FF) << 14 | (volume >> 10 & 3) << 28 | (volume >> 12 & 1) << 31 | (volume & kRocks) |
-            static_cast<uint32_t>(std::min(static_cast<int>(std::lround(std::max(row - lowest, 0.0f) + lower)), 0x1FFF));
+            static_cast<uint32_t>(std::min(nearest(std::max(row - lowest, 0.0f) + lower), 0x1FFF));
     }
-    return static_cast<uint32_t>(kind) << 24 | static_cast<uint32_t>(std::clamp(static_cast<int>(std::lround(row * 2.0f)) + 0x4000, 0, 0xFFFF));
+    return static_cast<uint32_t>(kind) << 24 | static_cast<uint32_t>(std::clamp(nearest(row * 2.0f) + 0x4000, 0, 0xFFFF));
 }
 
 uint32_t WorldLight::piece(float u0, float v0, float u1, float v1)
 {
-    const long left = std::lround(u0 * 256.0f), top = std::lround(v0 * 256.0f);
-    const long width = std::lround((u1 - u0) * 256.0f), height = std::lround((v1 - v0) * 256.0f);
+    const int32_t left = nearest(u0 * 256.0f), top = nearest(v0 * 256.0f);
+    const int32_t width = nearest((u1 - u0) * 256.0f), height = nearest((v1 - v0) * 256.0f);
     if (left < 0 || top < 0 || width < 1 || height < 1 || left + width > 256 || top + height > 256 ||
         !std::has_single_bit(static_cast<unsigned>(width)) || !std::has_single_bit(static_cast<unsigned>(height)))
     {
@@ -1428,6 +1563,45 @@ float WorldLight::stillWater(int column, int row)
     return 1.0f;
 }
 
+int WorldLight::film(int column, int row)
+{
+    struct Film
+    {
+        uint16_t sector;
+        uint8_t left, top, right, bottom, much;
+    };
+    static constexpr Film kFilms[] = {
+#include "render/veils.inc"
+    };
+    // Every tile of shallow water asks for nine: the sectors asked last are kept whole.
+    struct Sector
+    {
+        int number = -1;
+        uint8_t much[64 * 64] = {};
+    };
+    static Sector s_kept[16];
+    if (column < 0 || row < 0 || column >= 6400 || row >= 6400)
+    {
+        return 0;
+    }
+    const int sector = (row >> 6) * 100 + (column >> 6);
+    Sector& s = s_kept[((row >> 6) & 3) * 4 + ((column >> 6) & 3)];
+    if (s.number != sector)
+    {
+        s.number = sector;
+        std::fill(std::begin(s.much), std::end(s.much), static_cast<uint8_t>(0));
+        const Film* f = std::lower_bound(std::begin(kFilms), std::end(kFilms), sector, [](const Film& a, int n) { return a.sector < n; });
+        for (; f != std::end(kFilms) && f->sector == sector; ++f)
+        {
+            for (int y = f->top; y <= f->bottom; ++y)
+            {
+                std::fill(s.much + y * 64 + f->left, s.much + y * 64 + f->right + 1, f->much);
+            }
+        }
+    }
+    return s.much[(row & 63) * 64 + (column & 63)];
+}
+
 uint32_t WorldLight::bends(uint32_t number)
 {
     struct Plant
@@ -1451,7 +1625,7 @@ float WorldLight::bent(uint32_t what, float row, int32_t x, int32_t y)
     // A gust goes over the land, and no two trees next to each other move alike.
     const uint32_t own = (static_cast<uint32_t>(x) * 73856093u ^ static_cast<uint32_t>(y) * 19349663u) >> 7;
     const uint32_t when = static_cast<uint32_t>((x * 3 + y * 2) / 64) + own % 11;
-    const uint32_t foot = static_cast<uint32_t>(std::clamp(static_cast<int>(std::lround(row * 2.0f)) + 2048, 0, 8191));
+    const uint32_t foot = static_cast<uint32_t>(std::clamp(nearest(row * 2.0f) + 2048, 0, 8191));
     return static_cast<float>(2u + (foot | (when & 63) << 13 | what << 19));
 }
 
@@ -1498,6 +1672,50 @@ void WorldLight::drawn(const Drawing& what, float left, float top, float right, 
         root.row + root.depth > 0.0f && root.row < Resolution::height() * g.scale)
     {
         g.light.root[g.light.roots++] = root;
+    }
+}
+
+void WorldLight::casts(IDirectDrawSurface7* sheet, float x, float y, float size, uint32_t cell)
+{
+    static int s_tries = 0;
+    if (!Luce::outlined() && sheet && s_tries < 8)
+    {
+        ++s_tries;
+        DDSURFACEDESC2 d = {};
+        d.dwSize = sizeof(d);
+        const HRESULT got = sheet->Lock(nullptr, &d, DDLOCK_READONLY | DDLOCK_WAIT, nullptr);
+        if (FAILED(got))
+        {
+            LOG("Luce: the outlines of the trees' shadows can't be read ({:#x})", static_cast<uint32_t>(got));
+        }
+        else
+        {
+            const DWORD mask = d.ddpfPixelFormat.dwRGBAlphaBitMask, bits = d.ddpfPixelFormat.dwRGBBitCount;
+            std::vector<uint8_t> dark(size_t(d.dwWidth) * d.dwHeight);
+            unsigned long low = 0;
+            if ((bits == 16 || bits == 32) && _BitScanForward(&low, mask))
+            {
+                for (DWORD row = 0; row < d.dwHeight; ++row)
+                {
+                    const uint8_t* line = static_cast<const uint8_t*>(d.lpSurface) + size_t(row) * d.lPitch;
+                    for (DWORD i = 0; i < d.dwWidth; ++i)
+                    {
+                        const uint32_t p = bits == 16 ? reinterpret_cast<const uint16_t*>(line)[i] : reinterpret_cast<const uint32_t*>(line)[i];
+                        dark[size_t(row) * d.dwWidth + i] = static_cast<uint8_t>((p & mask) / (mask >> 8 ? mask / 255.0 : 1.0));
+                    }
+                }
+            }
+            sheet->Unlock(nullptr);
+            Luce::outlines(dark, d.dwWidth, d.dwHeight);
+            if (Luce::outlined() || s_tries == 8)
+            {
+                LOG("Luce: the outlines of the trees' shadows ({}x{}, {} bits) {}", d.dwWidth, d.dwHeight, bits, Luce::outlined() ? "are there: they turn with the sun" : "are empty: the trees keep the light's own");
+            }
+        }
+    }
+    if (g.casts.size() < Luce::kCasts && cell < Luce::kOutlines)
+    {
+        g.casts.push_back({x * g.scale, y * g.scale, size * g.scale, static_cast<float>(cell)});
     }
 }
 
@@ -1686,6 +1904,13 @@ const Luce::View* WorldLight::endFrame()
         v.root[i].row += sy;
         v.root[i].ground += sy;
     }
+    for (Luce::Cast& c : g.casts)
+    {
+        c.x += sx;
+        c.row += sy;
+    }
+    v.casts = static_cast<uint32_t>(g.casts.size());
+    v.cast = g.casts.data();
     for (uint32_t i = 0; i < v.doorways; ++i)
     {
         v.doorway[i].x0 += sx;
@@ -1710,6 +1935,7 @@ const Luce::View* WorldLight::endFrame()
     Footprints::frame(cold, cold && Config::render.smoke, Config::render.dust && !v.dungeon && g.haveOrigin, v.wet, passed, v.snow / 80.0f + 1.0f / 420.0f);
     Smoke::gather(v, static_cast<float>(Resolution::width()) * g.scale, static_cast<float>(Resolution::height()) * g.scale, now);
     Shoal::gather(v, static_cast<float>(Resolution::width()) * g.scale, static_cast<float>(Resolution::height()) * g.scale, now);
+    Roofs::gather(v, static_cast<float>(Resolution::width()) * g.scale, static_cast<float>(Resolution::height()) * g.scale);
     if (!g.logged || v.dungeon != g.dungeonLogged)
     {
         g.logged = true;

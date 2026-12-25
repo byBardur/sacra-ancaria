@@ -171,6 +171,7 @@ namespace
         source.height = r.height;
         source.offset = r.offset;
         source.size = r.size;
+        source.hints = DDrawRhi::Figures::hintsOf(nameOf(r));
         const uint32_t pixelBytes = uint32_t(r.width) * r.height * source.bytesPerPixel();
         if (!picture && ((packed ? r.size > pixelBytes * 2 : r.size < pixelBytes) || !r.size))
         {

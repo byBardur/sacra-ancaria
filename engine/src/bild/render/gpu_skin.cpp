@@ -115,6 +115,7 @@ namespace
         bool normalize = false;
         std::vector<float> palette;     // kPaletteFloats per binding, for this pose
         uint32_t paletteId = 0;
+        uint64_t who = 0;               // its skeleton and its mesh: Skin::Draw's
         uint64_t serial = 0;
         bool filled = false;            // skinned on the CPU after all
     };
@@ -496,6 +497,7 @@ namespace
             p = std::make_shared<Pending>();
         }
         p->info = info;
+        p->who = static_cast<uint64_t>(bones ? *static_cast<const uint32_t*>(bones) : 0) << 32 | reinterpret_cast<uintptr_t>(mesh);
         p->positions = reinterpret_cast<float*>(positionsOut[1]);
         p->normals = normals ? reinterpret_cast<float*>(normalsOut[1]) : nullptr;
         p->normalize = (normalizeNormals & 0xFF) != 0;
@@ -625,6 +627,7 @@ namespace
         draw.palette = p.palette.data();
         draw.bones = p.info->bindingCount;
         draw.paletteId = p.paletteId;
+        draw.who = p.who;
         draw.normals = normals;
         draw.normalizeSkinned = p.normalize;
         // The shadows' one color comes with stride 0: a constant instead of a stream copied per draw.

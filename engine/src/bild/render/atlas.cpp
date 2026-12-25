@@ -10,6 +10,7 @@
 #include <mutex>
 #include <span>
 #include <string>
+#include <unordered_set>
 
 namespace
 {
@@ -141,6 +142,7 @@ bool TextureAtlas::destroyedPending()
 void TextureAtlas::drain(std::vector<IDirectDrawSurface7*>& destroyed)
 {
     DestroyedQueue& queue = destroyedQueue();
+    std::unordered_set<IDirectDrawSurface7*> gone;
     m_drained.clear();
     {
         std::scoped_lock lock(queue.mutex);
@@ -155,24 +157,6 @@ void TextureAtlas::drain(std::vector<IDirectDrawSurface7*>& destroyed)
             continue;   // never registered here, or an older tracker of a surface registered again
         }
         drop(it->second);
-        for (auto p = m_pieces.begin(); p != m_pieces.end();)
-        {
-            if (p->first.texture == texture)
-            {
-                drop(p->second);
-                ++m_generation;     // a new texture at the same address mustn't find these placements
-                PieceLine& line = m_pieceCache[PieceHash()(p->first) % kPieceLines];
-                if (line.entry == &p->second)
-                {
-                    line = {};
-                }
-                p = m_pieces.erase(p);
-            }
-            else
-            {
-                ++p;
-            }
-        }
         CacheLine& line = m_cache[(reinterpret_cast<uintptr_t>(texture) >> 4) % kCacheLines];
         if (line.texture == texture)
         {
@@ -180,6 +164,24 @@ void TextureAtlas::drain(std::vector<IDirectDrawSurface7*>& destroyed)
         }
         m_entries.erase(it);
         destroyed.push_back(texture);
+        gone.insert(texture);
+    }
+    // Their pieces, all at once: hundreds of textures go when the hero comes to another part of the world, and there are thousands of pieces.
+    for (auto p = gone.empty() ? m_pieces.end() : m_pieces.begin(); p != m_pieces.end();)
+    {
+        if (!gone.contains(p->first.texture))
+        {
+            ++p;
+            continue;
+        }
+        drop(p->second);
+        ++m_generation;     // a new texture at the same address mustn't find these placements
+        PieceLine& line = m_pieceCache[PieceHash()(p->first) % kPieceLines];
+        if (line.entry == &p->second)
+        {
+            line = {};
+        }
+        p = m_pieces.erase(p);
     }
 }
 
@@ -773,7 +775,16 @@ TextureAtlas::Page* TextureAtlas::allocateSlice(int format, uint32_t frame, int&
     // 16-bit sheets' slices may be 16 bit (DDrawRhi::Surface), counted as 32 here.
     const int64_t sliceBytes = int64_t(m_options.sliceSize) * m_options.sliceSize * 4 * 4 / 3;
     constexpr int64_t kReserve = int64_t(384) << 20;
-    const auto fits = [&](int slices) { return int64_t(D3DStats::freeAddressSpace()) - slices * sliceBytes >= kReserve; };
+    // Asking walks all of the address space: where there was no room, not again for every piece, but a second later.
+    const auto fits = [&](int slices) {
+        if (m_tightSince && frame - m_tightSince < 60)
+        {
+            return false;
+        }
+        const bool room = int64_t(D3DStats::freeAddressSpace()) - slices * sliceBytes >= kReserve;
+        m_tightSince = room ? 0 : std::max(frame, 1u);
+        return room;
+    };
 
     Page* page = nullptr;       // one with a free slice
     Page* first = nullptr;      // the format's first array

@@ -191,4 +191,5 @@ private:
     static constexpr size_t kCacheLines = 512;
     CacheLine m_cache[kCacheLines];
     std::vector<std::pair<IDirectDrawSurface7*, uint32_t>> m_drained;
+    uint32_t m_tightSince = 0;      // the frame in which there was no address space left for more slices; 0: there is
 };

@@ -29,8 +29,12 @@ namespace DDraw9::Ground
     struct OnePassVertex
     {
         float x, y;
+        // The light, one grey, in the lowest 8 bits; above it, for Ancaria's light, 4 bits per sample: how much what is painted there shines
+        // when it is wet (Cliffs::gloss; 0 not told).
         DWORD diffuse;
-        float uv[6][2];     // the samples' coordinates in their atlas page
+        // The samples' coordinates in their atlas page. In sheet arrays, for Ancaria's light, twice a whole number more in the second one: how
+        // light what is painted there is on the whole (Cliffs::lightness; 0 not told).
+        float uv[6][2];
         // Per sample 2 bits from bit 0: 0 end, 1 base or one-texture layer, 2 a two-texture layer's color, 3 its mask;
         // bit 16 + sample: atlas page 1 (stage 1's texture) instead of 0. For Ancaria's light, how steep what is painted there is:
         // of the base the corner's 4 bits from bit 12, of each further sample that ends a layer 2 bits from bit 22.

@@ -28,6 +28,10 @@ namespace Rhi
         // D3D12, for a card that has given up once: the barriers all drivers have known for ten years instead of the enhanced ones, every
         // texture in memory of its own (no placedResources) that is there before anything is asked of it, and an NVIDIA card kept awake.
         bool careful = false;
+        // D3D12: what is written for the card (the upload ring, uploads, constants) goes straight into its own memory, so that it never reads
+        // the PC's in the middle of its work: 0 never, 1 always, -1 only when `careful`. For a card of its own whose memory Windows, driver and
+        // mainboard show the CPU whole (Resizable BAR); elsewhere nothing changes.
+        int uploadsOnCard = -1;
         bool vsync = true;
         // Frames the CPU may queue ahead of the GPU (1 = lowest input latency).
         int maxFrameLatency = 1;
@@ -139,6 +143,8 @@ namespace Rhi
     // A shader from the bytecode tools/re/gen_rhi_shaders.py generates (the DXIL or the SPIR-V array, by the API in use).
     nvrhi::ShaderHandle createShader(nvrhi::ShaderType type, const char* entry, const void* dxil, size_t dxilSize,
         const void* spirv, size_t spirvSize);
+    // The explorer's (tools/esplora): `folder`\<entry>.dxil, where there is one, instead of what is built in.
+    void shadersFrom(const std::wstring& folder);
     template <size_t D, size_t S>
     nvrhi::ShaderHandle createShader(nvrhi::ShaderType type, const char* entry, const unsigned char (&dxil)[D],
         const unsigned char (&spirv)[S])

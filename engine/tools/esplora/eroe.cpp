@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <utility>
 #include <vector>
 
 namespace
@@ -26,7 +27,8 @@ namespace
     struct Part
     {
         uint32_t width = 0, height = 0;
-        std::string name;                       // of Ancaria's picture, or ...
+        std::string name;                       // of Ancaria's picture, or empty, or with a + in front, or ...
+        bool shines() const { return !name.empty() && name[0] == '+'; }     // a spell's particles: added to what is there, not lit (note\strumenti_di_prova: magia.py)
         std::vector<uint8_t> pixels;            // BGRA
         std::vector<float> vertices;            // 8 each: position, normal, texture
         IDirectDrawSurface7* texture = nullptr;
@@ -41,6 +43,28 @@ namespace
     constexpr uint32_t kBones = 7;
     float g_palette[kBones * 12];               // row-major 3x3, then the translation
 
+    // --eroe-balla: the pose of a moment. Every bone sways about the middle of the figure on top of what makeBones gave it, and all of it walks to and fro.
+    float g_rest[kBones * 12];
+    void sway(float when)
+    {
+        for (uint32_t b = 0; b < kBones; ++b)
+        {
+            const float a = 0.10f * std::sin(5.0f * when + 0.004f * static_cast<float>(b)), c = std::cos(a), s = std::sin(a);
+            const float turn[9] = {c, 0, s, 0, 1, 0, -s, 0, c};
+            const float* const m = g_rest + b * 12;
+            float* const o = g_palette + b * 12;
+            for (int r = 0; r < 3; ++r)
+            {
+                for (int k = 0; k < 3; ++k)
+                {
+                    o[r * 3 + k] = turn[r * 3] * m[k] + turn[r * 3 + 1] * m[3 + k] + turn[r * 3 + 2] * m[6 + k];
+                }
+                o[9 + r] = turn[r * 3] * m[9] + turn[r * 3 + 1] * m[10] + turn[r * 3 + 2] * m[11];
+            }
+            o[9] += 9.0f * std::sin(1.3f * when);
+        }
+    }
+
     void makeBones()
     {
         for (uint32_t b = 0; b < kBones; ++b)
@@ -52,6 +76,7 @@ namespace
             g_palette[b * 12 + 10] = 31.0f - 9.0f * static_cast<float>(b);
             g_palette[b * 12 + 11] = 5.0f * static_cast<float>(b);
         }
+        std::memcpy(g_rest, g_palette, sizeof(g_rest));
     }
 
     bool makeSkinned(IDirect3DDevice7* real, Part& p)
@@ -104,7 +129,7 @@ namespace
         desc.dwHeight = p.height;
         desc.ddpfPixelFormat = {sizeof(DDPIXELFORMAT), DDPF_RGB | DDPF_ALPHAPIXELS, 0, {32}, {0x00FF0000}, {0x0000FF00}, {0x000000FF}, {0xFF000000}};
         IDirectDrawSurface7* s = nullptr;
-        if (!p.name.empty())
+        if (!p.name.empty() && !p.shines())
         {
             const DDrawRhi::AncariaPack::Picture* const picture = DDrawRhi::AncariaPack::find(p.name);
             if (!picture)
@@ -119,6 +144,7 @@ namespace
             source.width = static_cast<uint16_t>(desc.dwWidth);
             source.height = static_cast<uint16_t>(desc.dwHeight);
             source.picture = picture;
+            source.hints = DDrawRhi::Figures::hintsOf(p.name);
             if (FAILED(ddraw->CreateSurface(&desc, &s, nullptr)) || !DDrawRhi::Surface::from(s)->stream(source))
             {
                 return nullptr;
@@ -172,7 +198,7 @@ bool Gioco::Hero::load(const std::string& path)
         }
         p.width = head[0];
         p.height = head[1];
-        p.pixels.resize(p.name.empty() ? size_t(p.width) * p.height * 4 : 0);
+        p.pixels.resize(p.name.empty() || p.shines() ? size_t(p.width) * p.height * 4 : 0);
         p.vertices.resize(size_t(head[2]) * 8);
         f.read(reinterpret_cast<char*>(p.pixels.data()), std::streamsize(p.pixels.size()));
         f.read(reinterpret_cast<char*>(p.vertices.data()), std::streamsize(p.vertices.size() * sizeof(float)));
@@ -270,6 +296,8 @@ void Gioco::Hero::model(IDirectDraw7* ddraw, IDirect3DDevice7* d)
     light.dvDirection = {0.5f, -0.4f, -0.77f};
     d->SetLight(0, &light);
     d->LightEnable(0, TRUE);
+    static uint32_t poses = 1;
+    ++poses;
     for (Part& p : g_parts)
     {
         if (!p.texture)
@@ -277,12 +305,44 @@ void Gioco::Hero::model(IDirectDraw7* ddraw, IDirect3DDevice7* d)
             p.texture = upload(ddraw, p);
         }
         d->SetTexture(0, p.texture);
+        if (p.shines())
+        {
+            struct Corner { float x, y, z; DWORD color; float u, v; };
+            std::vector<Corner> corners;
+            for (size_t i = 0; i + 8 <= p.vertices.size(); i += 8)
+            {
+                const float* const v = &p.vertices[i];
+                corners.push_back({v[0], v[1], v[2], 0xFFFFFFFF, v[6], v[7]});
+            }
+            const std::pair<D3DRENDERSTATETYPE, DWORD> glow[] = {{D3DRENDERSTATE_LIGHTING, FALSE}, {D3DRENDERSTATE_ZWRITEENABLE, FALSE},
+                {D3DRENDERSTATE_ALPHATESTENABLE, FALSE}, {D3DRENDERSTATE_ALPHABLENDENABLE, TRUE}, {D3DRENDERSTATE_SRCBLEND, D3DBLEND_SRCALPHA},
+                {D3DRENDERSTATE_DESTBLEND, D3DBLEND_ONE}};
+            DWORD before[std::size(glow)];
+            for (size_t i = 0; i < std::size(glow); ++i)
+            {
+                d->GetRenderState(glow[i].first, &before[i]);
+                d->SetRenderState(glow[i].first, glow[i].second);
+            }
+            for (size_t i = 0; i < corners.size(); i += 6000)
+            {
+                d->DrawPrimitive(D3DPT_TRIANGLELIST, D3DFVF_XYZ | D3DFVF_DIFFUSE | D3DFVF_TEX1, &corners[i], DWORD(std::min<size_t>(corners.size() - i, 6000)), 0);
+            }
+            for (size_t i = 0; i < std::size(glow); ++i)
+            {
+                d->SetRenderState(glow[i].first, before[i]);
+            }
+            continue;
+        }
         DeviceProxy* proxy = settings.heroOnCard ? DeviceProxy::instance() : nullptr;
         if (proxy)
         {
             if (!p.indices)
             {
                 makeBones();
+            }
+            else if (settings.heroDances)
+            {
+                sway(static_cast<float>(settings.heroMoment));
             }
             const float nothing[3 * 8] = {};    // through the proxy: the state held there reaches the device
             d->DrawPrimitive(D3DPT_TRIANGLELIST, D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX1, const_cast<float*>(nothing), 3, 0);
@@ -293,7 +353,8 @@ void Gioco::Hero::model(IDirectDraw7* ddraw, IDirect3DDevice7* d)
                 draw.indices = p.indices;
                 draw.palette = g_palette;
                 draw.bones = kBones;
-                draw.paletteId = 1;
+                draw.paletteId = settings.heroDances ? poses : 1;
+                draw.who = settings.heroUnknown ? 0 : 1 + static_cast<uint64_t>(&p - g_parts.data());
                 draw.normals = draw.normalizeSkinned = true;
                 if (DDraw9::Skin::draw(proxy->real(), draw))
                 {

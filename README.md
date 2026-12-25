@@ -45,12 +45,12 @@ The pictures are taken in the game, at 2560x1440.
 - **Sacred Gold** from Steam or GOG, the English edition; you can then play it in any of the nine languages. The mod does not contain the game.
 - **Windows 10 or 11**, 64 bit.
 - **A graphics card with DirectX 12.** Without one the game still runs, with the world and the light of before. I can test the mod on one PC only, with an RTX 4090: tell me how it goes on yours.
-- **About 17 GB** of free space.
+- **About 24 GB** of free space.
 
 ## Install
 
 1. Download **`SacraAncaria.exe`** from the [latest release](../../releases/latest) and open it. It is the only file you need.
-2. Press **Install**. It finds the game, downloads about 16 GB and puts everything in its place. If you stop it or the connection drops, it goes on from there the next time.
+2. Press **Install**. It finds the game, downloads about 23 GB and puts everything in its place. If you stop it or the connection drops, it goes on from there the next time.
 3. Press **Play**. The first start takes about a minute more.
 
 From then on there is an icon, *Sacra Ancaria*, on your desktop: open it to play, to change between Vanilla and Nuova Ancaria, to read the news. When there is a new version it tells you, and one press brings it. You can also start the game from Steam or GOG as always.
@@ -145,7 +145,7 @@ Sacred was created by Ascaron. This is an unofficial fan project; all rights to 
 
 **Sacra Ancaria è un remaster grafico di Sacred Gold, di Bardur.** Gratis, per chi possiede il gioco: mondo ridipinto al doppio della risoluzione, luce nuova con giorno e notte, un mondo più vivo (orme nella neve, camini, foglie, temporali), mappa del mondo a tutto schermo, menu e filmati rifatti.
 
-**Installare:** scarica **`SacraAncaria.exe`** dall'[ultima versione](../../releases/latest), aprilo e premi **Installa**. È l'unico file che ti serve: trova il gioco da solo, scarica il resto (circa 16 GB) e lo mette al suo posto. Poi premi **Gioca**. Sul desktop resta l'icona «Sacra Ancaria», per giocare, leggere le novità e aggiornare.
+**Installare:** scarica **`SacraAncaria.exe`** dall'[ultima versione](../../releases/latest), aprilo e premi **Installa**. È l'unico file che ti serve: trova il gioco da solo, scarica il resto (circa 23 GB) e lo mette al suo posto. Poi premi **Gioca**. Sul desktop resta l'icona «Sacra Ancaria», per giocare, leggere le novità e aggiornare.
 
 **Due modi di giocare**, si sceglie nel launcher: **Vanilla** è il gioco di sempre con la grafica nuova; **Nuova Ancaria** ha in più le nostre aggiunte, a cominciare da cinque bestie da cavalcare, in vendita da cinque stallieri lontani dall'inizio (40-50 mila monete; dove, è scritto più su, in *Where do I buy the beasts?*), e le sue partite stanno separate dalle altre.
 

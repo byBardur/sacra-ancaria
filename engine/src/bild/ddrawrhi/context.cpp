@@ -1,6 +1,7 @@
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/command_stream.h"
 #include "ddrawrhi/hdr.h"
+#include "ddrawrhi/pipelines.h"
 #include "ddraw9/format.h"
 #include "display/window_fit.h"
 #include "rhi/rhi.h"
@@ -463,6 +464,7 @@ namespace DDrawRhi
                 s.maxFrameLatency = Config::display.maxFrameLatency;
                 s.pipelineCache = Config::render.pipelineCache;
                 s.careful = Config::ddraw.careful;
+                s.uploadsOnCard = Config::ddraw.uploadsOnCard;
                 s.placedResources = Config::render.placedResources && !s.careful;
                 s.directUpload = Config::render.directUpload;
                 s.vulkanUploadLocal = Config::render.vulkanUploadLocal;
@@ -574,12 +576,15 @@ namespace DDrawRhi
                 desc.PS = mode == 0 ? g_copyPS : mode == 2 ? g_mipDownPS : g_fillPS;
                 desc.primType = nvrhi::PrimitiveType::TriangleList;
                 desc.bindingLayouts = {g_blitLayout};
-                desc.renderState.rasterState.setCullNone();
+                desc.renderState.rasterState.setCullNone().setScissorEnable(true);      // fill()'s rectangle is one
                 desc.renderState.depthStencilState.setDepthTestEnable(writeDepth).setDepthWriteEnable(writeDepth)
                     .setDepthFunc(nvrhi::ComparisonFunc::Always).setStencilEnable(false);
                 desc.renderState.blendState.targets[0].setColorWriteMask(writeColor ? nvrhi::ColorMask::All : nvrhi::ColorMask(0));
-                nvrhi::GraphicsPipelineHandle pipeline = Rhi::device()->createGraphicsPipeline(desc, info);
-                g_blitPipelines.emplace_back(key, pipeline);
+                nvrhi::GraphicsPipelineHandle pipeline = Pipelines::get(desc, info);
+                if (pipeline)       // else the next one who wants it asks again
+                {
+                    g_blitPipelines.emplace_back(key, pipeline);
+                }
                 return pipeline;
             }
 
@@ -899,8 +904,13 @@ namespace DDrawRhi
                     desc.bindingLayouts = {g_blitLayout};
                     desc.renderState.rasterState.setCullNone();
                     desc.renderState.depthStencilState.setDepthTestEnable(false).setDepthWriteEnable(false);
-                    p.pipelines.emplace_back(std::make_pair(info.colorFormats[0], scaled), dev->createGraphicsPipeline(desc, info));
-                    pipeline = p.pipelines.back().second;
+                    const nvrhi::GraphicsPipelineHandle made = Pipelines::get(desc, info);
+                    if (!made)
+                    {
+                        return;     // this frame is not shown; the next one asks again
+                    }
+                    p.pipelines.emplace_back(std::make_pair(info.colorFormats[0], scaled), made);
+                    pipeline = made;
                 }
                 nvrhi::IBindingSet* set = nullptr;
                 for (auto& [k, bs] : p.sets)
@@ -1437,19 +1447,23 @@ namespace DDrawRhi
             anisotropy = std::clamp<uint32_t>(anisotropy, 1, 16);
             const uint32_t key = (addressU & 7) | (addressV & 7) << 3 | (magLinear ? 1u : 0u) << 6 | (minLinear ? 1u : 0u) << 7 |
                 (mipFilter & 3) << 8 | (border ? 1u : 0u) << 10 | anisotropy << 11;
-            // The same state draw after draw: one entry in front of the map.
-            static uint32_t lastKey = ~0u;
-            static nvrhi::ISampler* last = nullptr;
-            if (key == lastKey && last)
+            // The same few states draw after draw (a draw has two or three of them): kept in front of the map.
+            struct Recent
             {
-                return last;
+                uint32_t key = ~0u;
+                nvrhi::ISampler* sampler = nullptr;
+            };
+            static Recent recent[64];
+            Recent& last = recent[key * 0x9E3779B1u >> 26];
+            if (last.key == key && last.sampler)
+            {
+                return last.sampler;
             }
             auto it = g_samplers.find(key);
             if (it != g_samplers.end())
             {
-                lastKey = key;
-                last = it->second;
-                return last;
+                last = {key, it->second};
+                return last.sampler;
             }
             auto mode = [](DWORD a) {
                 switch (a)
@@ -1478,8 +1492,7 @@ namespace DDrawRhi
             }
             nvrhi::SamplerHandle sampler = Rhi::device()->createSampler(desc);
             g_samplers.emplace(key, sampler);
-            lastKey = key;
-            last = sampler;
+            last = {key, sampler};
             return sampler;
         }
 
@@ -1584,6 +1597,10 @@ namespace DDrawRhi
             const nvrhi::TextureDesc& d = dst->getDesc();
             nvrhi::IFramebuffer* fb = framebuffer(dst, nullptr);
             nvrhi::GraphicsPipelineHandle pipeline = blitPipeline(fb, 0, true, false);
+            if (!pipeline)
+            {
+                return;
+            }
             BlitConstants c = {};
             c.dst[0] = dstRect.left * 2.0f / d.width - 1.0f;
             c.dst[1] = 1.0f - dstRect.top * 2.0f / d.height;
@@ -1671,6 +1688,10 @@ namespace DDrawRhi
                 cmd->writeBuffer(g_blitConstants, &c, sizeof(c));
                 nvrhi::GraphicsState state;
                 state.pipeline = blitPipeline(fb, 2, true, false);
+                if (!state.pipeline)
+                {
+                    return;
+                }
                 state.framebuffer = fb;
                 state.bindings = {(*levels)[m].second};
                 state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(w), static_cast<float>(h)));
@@ -1690,6 +1711,10 @@ namespace DDrawRhi
             const nvrhi::TextureDesc& d = any->getDesc();
             nvrhi::IFramebuffer* fb = framebuffer(color, depth);
             nvrhi::GraphicsPipelineHandle pipeline = blitPipeline(fb, 1, writeColor && color, writeDepth && depth);
+            if (!pipeline)
+            {
+                return;
+            }
             BlitConstants c = {};
             c.dst[0] = -1.0f;
             c.dst[1] = 1.0f;
@@ -1754,7 +1779,7 @@ namespace DDrawRhi
                     .setSrcBlend(premultiplied ? nvrhi::BlendFactor::One : nvrhi::BlendFactor::SrcAlpha)
                     .setDestBlend(nvrhi::BlendFactor::InvSrcAlpha).setSrcBlendAlpha(nvrhi::BlendFactor::One)
                     .setDestBlendAlpha(nvrhi::BlendFactor::InvSrcAlpha);
-                pipeline = Rhi::device()->createGraphicsPipeline(desc, info);
+                pipeline = Pipelines::get(desc, info);
                 g_uiPipelines.emplace_back(key, pipeline);
             }
             if (!pipeline)

@@ -8,6 +8,7 @@
 #include "game/film.h"
 #include "game/language.h"
 #include "log.h"
+#include "render/crowd.h"
 #include "render/world_light.h"
 #include "rhi/rhi.h"
 #include "settings/config.h"
@@ -43,7 +44,7 @@ namespace
 
     enum Text
     {
-        Light, LightTip, Snow, SnowTip, SnowGame, SnowSometimes, SnowAlways, Living, LivingTip, Sharp, SharpTip, Edges, EdgesTip, Off, Size, SizeTip, Large, Middle, Small, Screen, Screens, ScreensTip,
+        Light, LightTip, Snow, SnowTip, SnowGame, SnowSometimes, SnowAlways, Living, LivingTip, Crowds, CrowdsTip, WithLight, Sharp, SharpTip, Edges, EdgesTip, Off, Size, SizeTip, Large, Middle, Small, Screen, Screens, ScreensTip,
         Automatic, Primary, Mode, ModeFull, ModeBorderless, ModeWindow, ModeResizable, FullTip, BorderlessTip, WindowTip, ResizableTip, Picture, PictureTip, Frames, FramesTip, AsMonitor, NoLimit, Sync, SyncTip, Films, FilmsTip, NextStart, AnimTip, By, textCount
     };
     // English, Italian, German, French, Spanish.
@@ -69,6 +70,13 @@ namespace
             "Wind, fallende Blätter, rauchende Kamine, Spuren im Schnee, Staub, Schmetterlinge, Gewitter, und kein Tier gleicht dem anderen.",
             "Vent, feuilles qui tombent, cheminées qui fument, traces dans la neige, poussière, papillons, orages, et pas deux bêtes pareilles.",
             "Viento, hojas que caen, chimeneas que humean, huellas en la nieve, polvo, mariposas, tormentas, y nunca dos bestias iguales."},
+        {"Crowded towns", "Città popolose", "Belebte Städte", "Villes animées", "Ciudades con vida"},
+        {"More people in towns and villages: at the market, at the well, on the benches, on their way home. Only to look at: nobody talks to them or fights them.",
+            "Più gente in città e villaggi: al mercato, al pozzo, sulle panchine, per strada. Si guarda e basta: non ci si parla e non si combatte.",
+            "Mehr Leute in Städten und Dörfern: auf dem Markt, am Brunnen, auf den Bänken, unterwegs. Nur zum Ansehen: Man kann sie weder ansprechen noch angreifen.",
+            "Plus de monde dans les villes et les villages : au marché, au puits, sur les bancs, en chemin. Pour le plaisir des yeux : on ne peut ni leur parler ni les attaquer.",
+            "Más gente en ciudades y pueblos: en el mercado, en el pozo, en los bancos, por la calle. Solo para verla: no se puede hablar ni luchar con ella."},
+        {"Only with the new light on.", "Solo con la luce nuova accesa.", "Nur mit dem neuen Licht.", "Seulement avec la nouvelle lumière.", "Solo con la luz nueva encendida."},
         {"Sharpness", "Nitidezza", "Schärfe", "Netteté", "Nitidez"},
         {"How crisp the world looks: softer to the left, sharper to the right.", "Quanto è inciso il mondo: più morbido verso sinistra, più nitido verso destra.",
             "Wie scharf die Welt aussieht: nach links weicher, nach rechts schärfer.", "La netteté du monde : plus doux vers la gauche, plus net vers la droite.",
@@ -166,6 +174,13 @@ namespace
             "Ветер, падающие листья, дымящие трубы, следы на снегу, пыль, бабочки, грозы, и нет двух одинаковых зверей.",
             "Vítr, padající listí, kouřící komíny, stopy ve sněhu, prach, motýli, bouřky a žádné dvě stejné bestie.",
             "Vento, folhas que caem, chaminés fumegantes, pegadas na neve, poeira, borboletas, tempestades, e não há duas feras iguais."},
+        {"Ludne miasta", "Nyüzsgő városok", "Людные города", "Rušná města", "Cidades movimentadas"},
+        {"Więcej ludzi w miastach i wioskach: na targu, przy studni, na ławkach, w drodze do domu. Tylko do oglądania: nie można z nimi rozmawiać ani walczyć.",
+            "Több ember a városokban és a falvakban: a piacon, a kútnál, a padokon, úton hazafelé. Csak látvány: nem lehet velük beszélni vagy harcolni.",
+            "Больше людей в городах и деревнях: на рынке, у колодца, на скамейках, по дороге домой. Только для вида: с ними нельзя говорить и сражаться.",
+            "Víc lidí ve městech a vesnicích: na trhu, u studny, na lavičkách, cestou domů. Jen na pohled: nedá se s nimi mluvit ani bojovat.",
+            "Mais gente em cidades e aldeias: no mercado, no poço, nos bancos, a caminho de casa. Só para ver: não dá para falar nem lutar com ela."},
+        {"Tylko z nowym światłem.", "Csak bekapcsolt új fényekkel.", "Только с новым светом.", "Jen s novým světlem.", "Só com a nova luz ligada."},
         {"Ostrość", "Élesség", "Чёткость", "Ostrost", "Nitidez"},
         {"Jak wyraźnie wygląda świat: w lewo łagodniej, w prawo ostrzej.",
             "Milyen éles a világ képe: balra lágyabb, jobbra élesebb.",
@@ -271,6 +286,9 @@ namespace
         "いつも",
         "生きた世界",
         "風、舞い落ちる葉、煙突の煙、雪の足跡、土ぼこり、蝶、雷雨。まったく同じ姿の獣は二頭といません。",
+        "にぎやかな町",
+        "町や村に人が増えます。市場、井戸、ベンチ、家路につく人々。眺めるだけで、話しかけたり戦ったりはできません。",
+        "「新しい光」がオンのときだけです。",
         "シャープネス",
         "世界がどれだけくっきり見えるか：左へ行くほど柔らかく、右へ行くほど鮮明になります。",
         "アンチエイリアス",
@@ -324,7 +342,7 @@ namespace
 
     struct Ours
     {
-        bool light = false, living = false;
+        bool light = false, living = false, crowd = false;
         int snow = 0, sharpness = 0, edges = 0, size = 0;
         size_t monitor = 0;     // in g_monitors
         WindowMode::Kind mode = WindowMode::Kind::Borderless;
@@ -393,6 +411,7 @@ namespace
         o.light = WorldLight::ready() ? WorldLight::on() : Config::render.luce;
         o.snow = std::clamp(Config::render.snow, 0, 2);
         o.living = std::ranges::any_of(kLiving, [](const Alive& l) { return l.on; });
+        o.crowd = Crowd::on();
         o.sharpness = Config::render.sharpness;
         o.edges = std::clamp(Config::render.smaa, 0, 3);
         const float part = Config::ui.scale > 0.0f ? Config::ui.scale / std::max(fullSize(), 0.1f) : 1.0f;
@@ -855,20 +874,20 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     g_note.clear();
     const auto after = [](float y, int rows) { return y + kHead + kRow * static_cast<float>(rows) + kFoot + kGap; };
     const char* later = text(NextStart);
+    const char* dark = g_ours.light ? nullptr : text(WithLight);
 
-    // On the left what the world looks like, where, and how things are picked up.
+    // On the left what the world looks like, on which screen, and how things are picked up.
     float top = kTop, y = box(kLeft, top, 6, l.graphics);
     check(0, kLeft, y, text(Light), g_ours.light, text(LightTip), WorldLight::ready() ? nullptr : later);
     const char* snow[] = {text(SnowGame), text(SnowSometimes), text(SnowAlways)};
-    turn(g_ours.snow, choose(1, kLeft, y + kRow, text(Snow), snow[g_ours.snow], text(SnowTip)), 3);
-    check(26, kLeft, y + 2 * kRow, text(Living), g_ours.living, text(LivingTip));
+    turn(g_ours.snow, choose(1, kLeft, y + kRow, text(Snow), snow[g_ours.snow], text(SnowTip), dark), 3);
+    check(26, kLeft, y + 2 * kRow, text(Living), g_ours.living, text(LivingTip), dark);
+    check(27, kLeft, y + 3 * kRow, text(Crowds), g_ours.crowd, text(CrowdsTip), dark);
     Slider sharp = {g_ours.sharpness, 100};
-    slide(23, kLeft, y + 3 * kRow, text(Sharp), sharp, text(SharpTip));
+    slide(23, kLeft, y + 4 * kRow, text(Sharp), sharp, text(SharpTip));
     g_ours.sharpness = sharp.value;
     const std::string edges[] = {text(Off), l.low, l.medium, l.high};
-    turn(g_ours.edges, choose(2, kLeft, y + 4 * kRow, text(Edges), edges[g_ours.edges], text(EdgesTip)), 4);
-    const char* sizes[] = {text(Large), text(Middle), text(Small)};
-    turn(g_ours.size, choose(3, kLeft, y + 5 * kRow, text(Size), sizes[g_ours.size], text(SizeTip), later), 3);
+    turn(g_ours.edges, choose(2, kLeft, y + 5 * kRow, text(Edges), edges[g_ours.edges], text(EdgesTip)), 4);
     top = after(top, 6);
     const int screen = g_films ? 6 : 5;
     y = box(kLeft, top, screen, text(Screen));
@@ -907,7 +926,7 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     turn(game.pickupAuto, choose(8, kLeft, y + kRow, l.collect, *collect[std::clamp(game.pickupAuto, 0, 2)]), 3);
     const float leftEnd = after(top, 2) - kGap;
 
-    // On the right the sounds, the map and the help in the fight, the net.
+    // On the right the sounds, the interface, the map and the help in the fight, the net.
     top = kTop;
     y = box(kRight, top, 5, l.soundOptions);
     check(9, kRight, y, l.sound, game.sound);
@@ -923,15 +942,17 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
         } while (!game.qualityShown[game.soundQuality] && (game.qualityShown[0] || game.qualityShown[1] || game.qualityShown[2]));
     }
     top = after(top, 5);
-    const int others = game.violenceShown ? 5 : 4;
+    const int others = game.violenceShown ? 6 : 5;
     y = box(kRight, top, others, l.other);
-    check(14, kRight, y, l.follow, game.autoTrack);
-    check(15, kRight, y + kRow, l.autosave, game.autosave);
-    check(16, kRight, y + 2 * kRow, l.explore, game.exploreMap);
-    slide(17, kRight, y + 3 * kRow, l.mapAlpha, game.mapAlpha);
+    const char* sizes[] = {text(Large), text(Middle), text(Small)};
+    turn(g_ours.size, choose(3, kRight, y, text(Size), sizes[g_ours.size], text(SizeTip), later), 3);
+    check(14, kRight, y + kRow, l.follow, game.autoTrack);
+    check(15, kRight, y + 2 * kRow, l.autosave, game.autosave);
+    check(16, kRight, y + 3 * kRow, l.explore, game.exploreMap);
+    slide(17, kRight, y + 4 * kRow, l.mapAlpha, game.mapAlpha);
     if (game.violenceShown)
     {
-        check(18, kRight, y + 4 * kRow, l.violence, game.violence);
+        check(18, kRight, y + 5 * kRow, l.violence, game.violence);
     }
     top = after(top, others);
     y = box(kRight, top, 1, l.multiplayer);
@@ -1015,6 +1036,11 @@ void OptionsPage::apply()
             put(L"Render", l.key, g_ours.living ? L"1" : L"0");
             l.on = g_ours.living;
         }
+    }
+    if (g_ours.crowd != g_before.crowd)
+    {
+        put(L"Render", L"Crowd", g_ours.crowd ? L"1" : L"0");
+        Config::render.crowd = g_ours.crowd ? 1 : 0;
     }
     if (g_ours.edges != g_before.edges)
     {

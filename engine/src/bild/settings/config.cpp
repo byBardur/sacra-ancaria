@@ -175,6 +175,7 @@ void ConfigFile::load(const std::wstring& gameDir)
         Config::ddraw.d3d9 = !Config::ddraw.nvrhi && _wcsicmp(backend.c_str(), L"chain") != 0;
         Config::ddraw.vulkan = _wcsicmp(readString(ini, L"Render", L"Api", L"d3d12").c_str(), L"vulkan") == 0;
         Config::ddraw.careful = readBool(ini, L"DDraw", L"Careful", Config::ddraw.careful);
+        Config::ddraw.uploadsOnCard = std::clamp(readInt(ini, L"DDraw", L"UploadsOnCard", Config::ddraw.uploadsOnCard), -1, 1);
         Config::debug.rhiValidation = readBool(ini, L"Debug", L"RhiValidation", false);
         Config::debug.rhiDred = readBool(ini, L"Debug", L"RhiDred", false);
     }
@@ -298,6 +299,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.luce = readInt(ini, L"Render", L"Luce", Config::render.luce) != 0;
     Config::render.luceAuto = std::clamp(readInt(ini, L"Render", L"LuceAuto", Config::render.luceAuto), 0, 2);
     Config::render.luceLighter = readBool(ini, L"Render", L"LuceLighter", Config::render.luceLighter);
+    Config::render.luceSize = std::clamp(readInt(ini, L"Render", L"LuceSize", Config::render.luceSize), 50, 100);
     Config::render.luceKey = std::clamp(readInt(ini, L"Render", L"LuceKey", Config::render.luceKey), 0, 255);
     Config::render.snow = std::clamp(readInt(ini, L"Render", L"Snow", Config::render.snow), 0, 2);
     Config::render.wind = readInt(ini, L"Render", L"Wind", Config::render.wind) != 0;
@@ -309,9 +311,17 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.storms = readInt(ini, L"Render", L"Storms", Config::render.storms) != 0;
     Config::render.eyes = readInt(ini, L"Render", L"Eyes", Config::render.eyes) != 0;
     Config::render.variety = readInt(ini, L"Render", L"Variety", Config::render.variety) != 0;
+    Config::render.crowd = std::clamp(readInt(ini, L"Render", L"Crowd", Config::render.crowd), -1, 1);
     Config::render.aura = readInt(ini, L"Render", L"Aura", Config::render.aura) != 0;
     Config::render.sharpness = std::clamp(readInt(ini, L"Render", L"Sharpness", Config::render.sharpness), 0, 100);
+    Config::render.groundSharpness = std::clamp(readInt(ini, L"Render", L"GroundSharpness", Config::render.groundSharpness), 0, 100);
+    Config::render.bounce = std::clamp(readInt(ini, L"Render", L"Bounce", Config::render.bounce), 0, 200);
+    Config::render.dayColours = std::clamp(readInt(ini, L"Render", L"DayColours", Config::render.dayColours), 0, 100);
     Config::render.smoothWalk = readInt(ini, L"Render", L"SmoothWalk", Config::render.smoothWalk) != 0;
+    Config::render.groundHeights = readInt(ini, L"Render", L"GroundHeights", Config::render.groundHeights) != 0;
+    Config::render.groundGloss = readInt(ini, L"Render", L"GroundGloss", Config::render.groundGloss) != 0;
+    Config::render.smoothPictures = readInt(ini, L"Render", L"SmoothPictures", Config::render.smoothPictures) != 0;
+    Config::render.figures = std::clamp(readInt(ini, L"Render", L"Figures", Config::render.figures), 0, 200);
     // The held pieces' depth bands use the vertex constants the light needs.
     Config::render.instanceSkinned = readInt(ini, L"Render", L"InstanceSkinned", Config::render.instanceSkinned) != 0 && !Config::render.luce;
     Config::render.bindless = readInt(ini, L"Render", L"Bindless", Config::render.bindless) != 0;
@@ -403,6 +413,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::debug.tourLoad = readInt(ini, L"Debug", L"TourLoad", Config::debug.tourLoad);
     Config::debug.eat = readInt(ini, L"Debug", L"Eat", Config::debug.eat);
     Config::debug.eatAt = readInt(ini, L"Debug", L"EatAt", Config::debug.eatAt);
+    Config::debug.silent = readInt(ini, L"Debug", L"Silent", Config::debug.silent) != 0;
     Config::debug.lightBlink = std::max(readInt(ini, L"Debug", L"LightBlink", Config::debug.lightBlink), 0);
     Config::debug.gentleStart = readInt(ini, L"Debug", L"GentleStart", Config::debug.gentleStart) != 0;
     Config::debug.groundTrouble = readInt(ini, L"Debug", L"GroundTrouble", Config::debug.groundTrouble);
@@ -424,6 +435,9 @@ void ConfigFile::load(const std::wstring& gameDir)
     const std::wstring clicks = readString(ini, L"Debug", L"TourClicks", L"");
     Config::debug.tourClicks.clear();
     std::ranges::transform(clicks, std::back_inserter(Config::debug.tourClicks), [](wchar_t c) { return static_cast<char>(c); });
+    const std::wstring guide = readString(ini, L"Debug", L"Guide", L"");
+    Config::debug.guide.clear();
+    std::ranges::transform(guide, std::back_inserter(Config::debug.guide), [](wchar_t c) { return static_cast<char>(c); });
     Config::debug.ways = readInt(ini, L"Debug", L"Ways", Config::debug.ways);
     Config::debug.rain = std::clamp(readInt(ini, L"Debug", L"Rain", Config::debug.rain), -1, 100);
     Config::debug.storm = std::max(readInt(ini, L"Debug", L"Storm", Config::debug.storm), 0);
@@ -438,7 +452,7 @@ void ConfigFile::load(const std::wstring& gameDir)
         SetEnvironmentVariableW(L"ANCARIA_PACK", L"-");                     // no such file: the game's own sheets (ancaria_pack.cpp)
         Config::render.luce = Config::render.wind = Config::render.footprints = Config::render.smoke = Config::render.dust = false;
         Config::render.wildlife = Config::render.leaves = Config::render.storms = Config::render.eyes = Config::render.variety = false;
-        Config::render.snow = Config::render.sharpness = Config::render.smaa = 0;
+        Config::render.snow = Config::render.sharpness = Config::render.smaa = Config::render.crowd = 0;
     }
     if (const std::wstring adapter = readString(ini, L"Debug", L"Adapter", L""); !adapter.empty())
     {
@@ -449,6 +463,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     std::ranges::transform(film, std::back_inserter(Config::debug.film), [](wchar_t c) { return static_cast<char>(c); });
     Config::debug.crashDump = readInt(ini, L"Debug", L"CrashDump", Config::debug.crashDump);
     Config::debug.movieFallback = readInt(ini, L"Debug", L"MovieFallback", Config::debug.movieFallback) != 0;
+    Config::debug.filmBreak = readInt(ini, L"Debug", L"FilmBreak", Config::debug.filmBreak);
     Config::debug.skinCheck = readInt(ini, L"Debug", L"SkinCheck", Config::debug.skinCheck) != 0;
     Config::debug.animationCheck = readInt(ini, L"Debug", L"AnimationCheck", Config::debug.animationCheck) != 0;
 

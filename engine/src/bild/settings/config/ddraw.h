@@ -15,6 +15,7 @@ namespace Config
         bool vulkan = false;
         // Direct3D 12 the older, slower way (Rhi::Settings::careful): set for good once a card has given up (CardLost).
         bool careful = false;
+        int uploadsOnCard = -1;     // Rhi::Settings::uploadsOnCard
         // One of SacredBild's own backends (d3d9 or nvrhi), not the chain-loaded ddraw.
         bool own() const { return d3d9 || nvrhi; }
         std::wstring chain = L"SacredBild\\DDrawCompat.dll";

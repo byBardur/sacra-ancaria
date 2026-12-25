@@ -220,8 +220,12 @@ namespace DDrawRhi
                 uint32_t textures[kStages];
                 for (uint32_t s = 0; s < kStages; ++s)
                 {
-                    textures[s] = DDrawRhi::Bindless::texture(stages.textures[s]);
-                    cmd->sample(stages.textures[s]);
+                    const DDrawRhi::Bindless::Known k = DDrawRhi::Bindless::known(stages.textures[s]);
+                    textures[s] = k.slot;
+                    if (k.target || cmd->anyMoved())
+                    {
+                        cmd->sample(stages.textures[s]);
+                    }
                 }
                 static_assert(kStages == 2);
                 Prepared out;

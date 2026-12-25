@@ -4,6 +4,7 @@
 #include "ddrawrhi/ancaria_pack.h"
 #include "ddrawrhi/hdr.h"
 #include "ddrawrhi/smaa.h"
+#include "ddrawrhi/moves.h"
 #include "ddrawrhi/surface.h"
 #include "diag/layout_check.h"
 #include "display/resolution.h"
@@ -39,6 +40,7 @@ void Sacred::Layout::check() {}
 bool Sacred::Layout::worldRows() { return true; }
 bool Sacred::Layout::worldPick() { return false; }
 bool Sacred::Layout::worldZoom() { return true; }
+bool Sacred::Layout::light() { return true; }
 
 namespace
 {
@@ -655,7 +657,7 @@ namespace
                 case 1:
                 case 0x11: ++counts.sprites; Statics::sprite(e, false); break;
                 case 2: ++counts.miniatures; Statics::miniature(e, false); break;
-                case 8: ++counts.shadows; break;
+                case 8: Statics::shadow(e); break;
                 case 0: Hero::draw(e); break;
                 default: break;
                 }
@@ -812,6 +814,7 @@ void Gioco::finishTextures()
         }
     }
     DDrawRhi::Surface::uploadReady(true);
+    DDrawRhi::Moves::prepare(true);
 }
 
 Gioco::Sheets Gioco::sheets()

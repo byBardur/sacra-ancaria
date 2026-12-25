@@ -110,8 +110,9 @@ namespace SacraAncaria
             };
             foreach (var r in text.Replace("\r", "").Split('\n'))
             {
-                var d = Regex.Match(r, @"^##\s+(?:(\d+\.\d+\.\d+)\s*\|\s*)?(\d{4}-\d\d-\d\d)\s*$"); var w = Regex.Match(r, "^(" + string.Join("|", Texts.Codes) + @"):\s*(.+)$"); DateTime day;
+                var d = Regex.Match(r, @"^##\s+(?:(\d+\.\d+\.\d+(?:\.\d+)?)\s*\|\s*)?(\d{4}-\d\d-\d\d)\s*$"); var w = Regex.Match(r, "^(" + string.Join("|", Texts.Codes) + @"):\s*(.+)$"); DateTime day;
                 if (d.Success && DateTime.TryParseExact(d.Groups[2].Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day)) { close(); only = false; e = new Edition { Version = d.Groups[1].Value, When = day }; l.Add(e); }
+                else if (e != null && e.Things.Count == 0 && Regex.IsMatch(r, @"^\d+\.\d+\.\d+\.\d+\s*$")) e.Version = r.Trim();        // a line of its own: launchers up to 0.9.3 read three numbers only
                 else if (r.StartsWith("### ", StringComparison.Ordinal)) { close(); only = true; }
                 else if (r.Trim() == "") close();
                 else if (w.Success && e != null) { if (said.ContainsKey(w.Groups[1].Value)) close(); said[w.Groups[1].Value] = w.Groups[2].Value; }

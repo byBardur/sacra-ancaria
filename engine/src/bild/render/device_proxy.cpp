@@ -1646,14 +1646,15 @@ HRESULT DeviceProxy::DrawIndexedPrimitiveVB(D3DPRIMITIVETYPE type, LPDIRECT3DVER
     {
         m_batcher->sync(Batcher::Reason::Direct);
     }
-    if (m_ui)
+    const bool screen = pretransformedBuffer(vb);      // as in DrawPrimitiveVB
+    if (m_ui && !screen)
     {
         noteUiDraw(_ReturnAddress(), "DrawIndexedPrimitiveVB (not mapped)");
     }
     D3DStats::count(CSubmit);
     Scope s{TDraw};
     Overlay3D restore;
-    const bool overlay = beginOverlay3D(restore);
+    const bool overlay = !screen && beginOverlay3D(restore);
     const HRESULT hr = m_real->DrawIndexedPrimitiveVB(type, vb, start, vertCount, indices, indexCount, flags);
     if (overlay)
     {

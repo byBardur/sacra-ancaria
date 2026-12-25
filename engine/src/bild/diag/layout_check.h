@@ -16,4 +16,6 @@ namespace Sacred::Layout
     bool worldPick();
     // zoom.
     bool worldZoom();
+    // The light object's (render/world_light.cpp): the frame's lights, the dungeon, the night's level.
+    bool light();
 }

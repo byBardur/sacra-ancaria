@@ -62,6 +62,7 @@ namespace
 
     Snowfall::Sky g_now, g_held{-1.0f, -1.0f};
     int g_asked = -1;       // by the player: 1 snow, 0 none
+    float g_when = -1e9f;   // the calendar's minute of the last frame
 }
 
 Snowfall::Sky Snowfall::at(Mode mode, int day, float minutes)
@@ -91,11 +92,16 @@ const Snowfall::Sky& Snowfall::now(Mode mode, int day, float minutes, float pass
     }
     if (flip)
     {
-        g_asked = g_now.falls > 0.05f || g_now.cover > 0.5f ? 0 : 1;
+        // Asked before, the wish turns over, also while the last one's snow is still on its way; the first time it is what is to be seen.
+        const bool snows = g_asked >= 0 ? g_asked == 1 : g_now.falls > 0.05f || g_now.cover > 0.5f;
+        g_asked = snows ? 0 : 1;
         LOG("Luce: {} by its key", g_asked ? "snow" : "no more snow");
     }
     const Sky due = g_asked < 0 ? at(mode, day, minutes) : g_asked ? Sky{0.75f, 1.0f} : Sky{};
-    if (passed < 0.0f || passed > 5.0f)
+    // A game loaded while another one was open takes less than those five seconds, but its clock is another one: a minute lasts 2.5 seconds.
+    const float when = static_cast<float>(day) * kDay + minutes, gone = when - g_when;
+    g_when = when;
+    if (passed < 0.0f || passed > 5.0f || gone < -1.0f || gone > 10.0f)
     {
         g_now = due;
         return g_now;

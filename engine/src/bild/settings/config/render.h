@@ -38,11 +38,13 @@ namespace Config
         // [DDraw] Backend=nvrhi, Direct3D 12: the world lit by Ancaria's light (render/world_light.h, ddrawrhi/luce.h) instead of
         // the game's vertex colors: sun and moon with cast shadows, lamps, water that mirrors, fog, glow.
         bool luce = false;
-        // [Render] LuceAuto: the light by what the graphics card can take (render/light_pace.h). 0 always all of it; 1 the lighter passes, or
-        // none on a card without memory of its own, where the game cannot hold its pace; 2 the lighter passes at most.
+        // [Render] LuceAuto: the light by what the graphics card can take (render/light_pace.h). 1: where the game cannot hold its pace, a smaller
+        // world, then the lighter passes too, or none on a card without memory of its own; 2: the same, but never none; 0: as the next two say.
         int luceAuto = 1;
-        // [Render] LuceLighter: the light begins with its lighter passes. The game itself writes it, when LuceAuto chose them or went back.
+        // [Render] LuceLighter: the light's lighter passes. LuceSize: how large the lit world is drawn, in percent of how it is shown (50..100):
+        // below 100 the last frames together bring it back to size (luce.hlsl's faiRiporta). LuceAuto writes both: where it begins the next time.
         bool luceLighter = false;
+        int luceSize = 100;
         // [Render] LuceKey: this key (a virtual key's number) turns it off and on in the game, to compare. 0: none.
         int luceKey = 122;      // F11
         // [Render] Snow, with the light: snowfalls outside the far north too, where the game has them (render/snowfall.h). 0 never,
@@ -67,14 +69,33 @@ namespace Config
         bool eyes = true;
         // [Render] Variety, with the light: every creature has a size and a shade of its own (render/variety.h).
         bool variety = true;
+        // [Render] Crowd, with the light: the towns have the people towns have (render/crowd.h). 0 no, 1 yes, -1 in Nuova Ancaria only
+        // (Crowd::on).
+        int crowd = -1;
         // [Render] Aura, with the light: who wears enough against blows, fire, magic or poison shines along the outline, in the element's
         // color (aura in ff.hlsl); false: the game's own shimmer, a texture that runs over the whole body once for each of them.
         bool aura = true;
         // [Render] Sharpness, with the light: how crisp the lit world is made after its frames were gathered (Accumula in luce.hlsl), 0-100.
         int sharpness = 40;
+        // [Render] GroundSharpness: how much of that the ground gets, in percent.
+        int groundSharpness = 40;
+        // [Render] Bounce, with the light: how much of its light the ground throws back at the walls, the rocks and the trees on it, and how dark it is
+        // at their foot (Rimbalza in luce.hlsl), 0-200.
+        int bounce = 100;
+        // [Render] DayColours, with the light: how much of its colour what is bright by day keeps, sand above all (faiFinale in luce.hlsl), 0-100.
+        int dayColours = 100;
         // [Render] SmoothWalk, with the light: whoever walks and the camera that goes along are drawn between the game's whole steps
         // (render/glide.h). The game itself goes on as it does.
         bool smoothWalk = true;
+        // [Render] GroundHeights, with the light: where two grounds fade into one another, the one that stands higher shows (ff.hlsl's heightOf).
+        bool groundHeights = true;
+        // [Render] GroundGloss, with the light: when it is wet, paving shines, earth only darkens and grass hardly changes (render/cliffs.h).
+        bool groundGloss = true;
+        // [Render] SmoothPictures, with the light: what the game shows as one picture after the other, waterfalls, banners, flames, water, is
+        // drawn between two of them, as far as the time has gone (ddrawrhi/moves.h).
+        bool smoothPictures = true;
+        // [Render] Figures, with the light: how much relief and shine the characters get from what their textures show (ddrawrhi/figures.h), 0-200.
+        int figures = 100;
         // [DDraw] Backend=nvrhi: SacredBild draws the draw lists' static objects (buildings, trees, props) itself
         // instead of the game's code for them (render/world_statics.h).
         bool takeOverStatics = true;

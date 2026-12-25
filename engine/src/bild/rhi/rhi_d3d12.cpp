@@ -302,6 +302,14 @@ namespace Rhi::Detail
                 {
                     LOG("RHI: Direct3D 12: carefully ([DDraw] Careful): plain barriers, no memory shared or waited for by the card");
                 }
+                if (!m_unified && (settings.uploadsOnCard > 0 || (settings.uploadsOnCard < 0 && settings.careful)))
+                {
+                    D3D12_FEATURE_DATA_D3D12_OPTIONS16 options16 = {};
+                    deviceDesc.uploadsInVideoMemory = SUCCEEDED(m_d3d->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS16, &options16, sizeof(options16))) &&
+                        options16.GPUUploadHeapSupported;
+                    LOG("RHI: Direct3D 12: {}", deviceDesc.uploadsInVideoMemory ? "what is written for the card goes straight into its own memory"
+                        : "the card reads what is written for it from the PC's memory (no Resizable BAR here)");
+                }
                 deviceDesc.pGraphicsCommandQueue = m_queue.p;
                 if (settings.validation)
                 {

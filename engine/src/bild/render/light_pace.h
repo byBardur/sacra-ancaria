@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <utility>
 
 // [DDraw] Careful: how fast the frames of the lit world may come after it stood still (a film, the map, another window) or was without its
 // light. The one card known to give up did so within a second or two of such a start, when it goes from hardly any work to all of it at
@@ -28,17 +29,33 @@ private:
 };
 
 // [Render] LuceAuto: how much of Ancaria's light the graphics card can take. The times of the frames go in, what to draw comes out;
-// nothing here knows the game (render/world_light.cpp feeds it). When the game cannot hold its pace and the light is a good part of why,
-// first its lighter passes (Luce::lighter); where that is still too much, on a card without memory of its own, none of it.
+// nothing here knows the game (render/world_light.cpp feeds it). When the game cannot hold its pace and the light is a good part of why, the
+// light gets less to do, by as many steps as that takes: first a smaller world, which the last frames together bring back to size
+// (Luce::Shown) and the eye hardly tells; then its lighter passes too (Luce::lighter), but only for sixty frames a second, not for more. Where
+// that is still too much, on a card without memory of its own, none of it.
 class LightPace
 {
 public:
-    enum class Level { Full, Lighter, Off };
+    struct Step
+    {
+        int size;           // of the world, in percent of how it is shown
+        bool lighter;
+        float takes;        // the light's time, of all of it at full size: day and night on a small card (two units, 1920x1080)
+    };
+    static constexpr std::array<Step, 5> kSteps{{{100, false, 1.0f}, {77, false, 0.74f}, {67, false, 0.59f}, {67, true, 0.48f}, {50, true, 0.37f}}};
+    static constexpr int kLast = static_cast<int>(kSteps.size()) - 1, kOff = kLast + 1;
 
-    Level level() const { return m_level; }
+    int now() const { return m_step; }      // of kSteps, or kOff
 
-    // The card needed the lighter passes the last time: with them from the first frame on.
-    void beginLighter() { m_level = Level::Lighter; }
+    // Where the card ended the last time: from the first frame on. The lighter passes alone, from before there were smaller worlds: as fast.
+    void begin(int size, bool lighter)
+    {
+        m_step = lighter && size >= 100 ? 1 : 0;
+        while (m_step < kLast && (kSteps[m_step].size > size || (lighter && size < 100 && !kSteps[m_step].lighter)))
+        {
+            ++m_step;
+        }
+    }
 
     // The game stood still (a load, the menus, the window behind others): what was counted says nothing.
     void pause()
@@ -51,77 +68,135 @@ public:
     void keep()
     {
         m_kept = true;
-        m_level = m_level == Level::Off ? Level::Lighter : m_level;
+        m_step = std::min(m_step, kLast);
         pause();
+    }
+
+    // There was no memory for it: the next step needs less. False: that was the last one.
+    bool less()
+    {
+        return m_step < kLast && change(m_step + 1) > 0;
     }
 
     // One frame of the world and the light's part of it on the card, in milliseconds; the frames a second the game is held to (0: none);
     // whether the card is one that may be left without the light.
-    Level step(float frame, float light, int limit, bool weak)
+    int step(float frame, float light, int limit, bool weak)
     {
         if (!(frame > 0.0f) || frame > 400.0f)
         {
             pause();
-            return m_level;
+            return m_step;
         }
         m_since += frame;
         if (m_skip > 0)
         {
             --m_skip;
-            return m_level;
+            return m_step;
         }
-        if (m_level == Level::Off || !(light > 0.0f))
+        if (m_step == kOff || !(light > 0.0f))
         {
-            return m_level;
+            return m_step;
         }
         m_frames[m_count] = frame;
         m_lights[m_count] = light;
         ++m_count;
         // Beyond a hundred frames a second the better picture is worth more than a few frames.
         const float due = 1000.0f / static_cast<float>(limit > 0 ? std::min(limit, 100) : 60);
-        const bool full = m_level == Level::Full, mayGo = weak && !m_kept;
-        if (m_count == kHopeless && (full || mayGo) && middle(m_frames, m_count) > 1.5f * due && middle(m_lights, m_count) > (full ? 22.0f : 14.0f))
+        const bool last = m_step == kLast, mayGo = weak && !m_kept, held = m_since < m_hold;
+        const float slow = last ? due : wanted(m_step, due);
+        if (m_count == kHopeless && !held && (!last || mayGo))
         {
-            return change(full ? Level::Lighter : Level::Off);
+            const float f = middle(m_frames, m_count), l = middle(m_lights, m_count);
+            if (f > 1.5f * slow && l > (last ? 14.0f : 0.5f * f))
+            {
+                return lower(f, l, due);
+            }
         }
         if (m_count < kWindow)
         {
-            return m_level;
+            return m_step;
         }
         const float f = mean(m_frames), l = middle(m_lights, kWindow);
         m_count = 0;
-        if (full)
+        if (std::exchange(m_tried, false) && f > 1.06f * slow && m_frame - f < 0.35f * (m_light - l))
         {
-            return f > 1.12f * due && l > 0.25f * f ? change(Level::Lighter) : m_level;
+            // Less light and hardly a frame more: something else holds the game up, the processor most of the time. All that was there back,
+            // and no such try for a while, each time longer.
+            const int back = m_from;
+            m_hold = std::max(3.0f * m_hold, 20000.0f);
+            return change(back);
         }
-        if (mayGo && f > std::max(1.12f * due, 20.0f) && l > 0.35f * f)
+        if (!last && !held && f > 1.06f * slow && l > 0.25f * f)
         {
-            return change(Level::Off);
+            return lower(f, l, due);
         }
-        // Something else kept the card busy, or the place was a heavy one: with room to spare the full light comes back, each time later.
-        if (f < 1.06f * due && l < 0.24f * due && m_since > m_wait)
+        if (last && mayGo && f > std::max(1.12f * due, 20.0f) && l > 0.35f * f)
         {
-            m_wait *= 3.0f;
-            return change(Level::Full);
+            return change(kOff);
         }
-        return m_level;
+        // Something else kept the card busy, or the place was a heavy one: with room to spare it gets more to do again, each time later.
+        if (m_step > 0 && f < 1.06f * slow && m_since > m_wait)
+        {
+            const float all = l / kSteps[m_step].takes;
+            int to = m_step;
+            while (to > 0 && all * (kSteps[to - 1].takes + m_rest) < 0.95f * wanted(to - 1, due))
+            {
+                --to;
+            }
+            if (to < m_step)
+            {
+                m_wait *= 3.0f;
+                return change(to);
+            }
+        }
+        return m_step;
     }
 
 private:
     static constexpr int kWindow = 48, kHopeless = 10, kSettle = 12;
+    static constexpr float kSmooth = 1000.0f / 60.0f;
 
     std::array<float, kWindow> m_frames{}, m_lights{};
     int m_count = 0, m_skip = kSettle;
-    float m_since = 0.0f, m_wait = 15000.0f;
+    float m_since = 0.0f, m_wait = 15000.0f, m_hold = 0.0f;
     bool m_kept = false;
-    Level m_level = Level::Full;
+    int m_step = 0;
+    // The last step down: from where, the frame and the light before it, whether it helped is not known yet.
+    int m_from = 0;
+    float m_frame = 0.0f, m_light = 0.0f;
+    bool m_tried = false;
+    float m_rest = 1.0f;            // what else the card had to do then, in times of all of the light
 
-    Level change(Level to)
+    int change(int to)
     {
-        m_level = to;
+        m_step = to;
         m_since = 0.0f;
         pause();
         return to;
+    }
+
+    // How long a frame may take before the step after this one is worth its loss.
+    static float wanted(int step, float due) { return kSteps[static_cast<size_t>(step) + 1].lighter ? std::max(due, kSmooth) : due; }
+
+    // Down to the first step with which the frames would come in time, or the last one.
+    int lower(float frame, float light, float due)
+    {
+        if (m_step == kLast)
+        {
+            return change(kOff);
+        }
+        const float all = light / kSteps[m_step].takes;
+        int to = m_step + 1;
+        while (to < kLast && frame - light + all * kSteps[to].takes > wanted(to, due))
+        {
+            ++to;
+        }
+        m_from = m_step;
+        m_frame = frame;
+        m_light = light;
+        m_tried = true;
+        m_rest = std::clamp((frame - light) / all, 0.1f, 3.0f);
+        return change(to);
     }
 
     static float middle(std::array<float, kWindow> v, int n)

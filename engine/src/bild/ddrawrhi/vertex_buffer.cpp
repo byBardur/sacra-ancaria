@@ -38,8 +38,15 @@ namespace DDrawRhi
         }
         D3DVERTEXBUFFERDESC desc = in;
         desc.dwSize = sizeof(desc);
-        *out = new (std::nothrow) VertexBuffer(desc, stride);
-        return *out ? D3D_OK : DDERR_OUTOFMEMORY;
+        try
+        {
+            *out = new VertexBuffer(desc, stride);      // it asks for more: its own vertices
+        }
+        catch (const std::bad_alloc&)
+        {
+            return DDERR_OUTOFMEMORY;
+        }
+        return D3D_OK;
     }
 
     HRESULT VertexBuffer::QueryInterface(REFIID riid, LPVOID* out)

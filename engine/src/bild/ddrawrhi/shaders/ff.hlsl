@@ -42,7 +42,7 @@ struct DrawConstants
     uint vsBase;            // the vertex block: device.cpp's VertexConstants (16-byte elements of `data`)
     uint boneBase;          // FLAG_SKIN: the palette, 3 rows a bone
     uint textureFactor;     // D3DCOLOR
-    uint alpha;             // alpha function | specular << 4 | 2D filter << 5 | sprite mips << 6 | reference << 8
+    uint alpha;             // alpha function | specular << 4 | 2D filter << 5 | sprite mips << 6 | reference << 8 | FINE << 16
     uint stage0;            // COLOROP | COLORARG1 << 8 | COLORARG2 << 16 | ALPHAOP << 24
     uint stage1;
     uint alphaArgs;         // per stage, 16 bits apart: ALPHAARG1 | ALPHAARG2 << 6 | texture bound << 12
@@ -106,6 +106,7 @@ float4x4 vsMatrix(uint at) { return float4x4(vsVector(at), vsVector(at + 1), vsV
 // eyes.hlsl + how bright they are, 0..31)
 #define veste vsVector(28)
 #define skinColor vsVector(29)          // FLAG_SKINCOLOR
+#define riva vsVector(29)               // LUCE, the world's own quads: from the target's pixels to the world's (x, y), and the seconds (Luce::shore)
 #define depthMap vsVector(30)           // FLAG_DEPTHBAND: clip z = z * x + y * w
 // Texture transforms at 12 and 16, the lights (7 elements each, as many as lightCount) from 31 on.
 
@@ -125,6 +126,7 @@ Light loadLight(uint i)
 
 // FLAG_SKIN: out = (dot(row0, v), dot(row1, v), dot(row2, v)) with v = (x, y, z, 1).
 float4 boneRow(uint at) { return asfloat(data[boneBase + at]); }
+float4 poseHead(uint before) { return asfloat(data[boneBase - before]); }
 
 // The pixel state, unpacked in psMain from the draw's constants (device.cpp packs them).
 static uint4 stage0;        // COLOROP, COLORARG1, COLORARG2, ALPHAOP
@@ -230,7 +232,11 @@ struct VSOut
     nointerpolation uint roles : ROLES;
 #endif
 #ifdef GROUND_WALL
-    float wall : WALL;      // Ancaria's light: how steep what the base tile shows is
+    float wall : WALL;      // Ancaria's light: how steep what the base tile shows is, or below 0 how much it shines when it is wet (surface())
+#ifdef GROUND_ONEPASS
+    nointerpolation uint gloss : GLOSS;         // the same of every sample, 4 bits each (Cliffs::gloss)
+    nointerpolation uint tones : TONES;         // how light the tile of every sample is on the whole, 5 bits each (Cliffs::lightness)
+#endif
 #endif
 #ifdef SKIN_STREAM
     nointerpolation uint4 drawA : DRAWA;
@@ -249,6 +255,7 @@ struct VSOut
     // A plant in the wind: the row it stands on (target pixels), how far the wind bends it now, where the wave in its leaves is, and how
     // far that goes (the game's pixels; below zero a bush). 0: it doesn't move.
     nointerpolation float4 wind : WIND;
+    float2 went : WENT;         // a model whose last pose is known (ground.w): how far this point of it went since then, in target pixels
 #endif
 };
 
@@ -298,6 +305,13 @@ float2 texCoord(uint stage, VSIn v)
 #define KIND_CLIFF 12       // as KIND_FLAT, but it shows something upright: a cave's mouth in a cliff (render/cliffs.h)
 #define LOWER 100000.0      // on ground.x: not the tile's row, but how much lower the line of the relief lies
 #define KIND_MODEL 9
+#define MODEL_BIAS -0.8
+#endif
+
+#ifdef GROUND_WALL
+// What the ground shows, in one number for the light: above 0 how steep it is (1 a wall of rock), below 0 how much it shines when it is wet,
+// 1/15 (sand) .. 1 (polished stone); 0 flat ground of which nothing is told. `gloss`: Cliffs::gloss in the lowest 4 bits.
+float surface(float steepness, uint gloss) { return steepness - float(gloss & 15) / 15.0 * saturate(1.0 - 5.0 * steepness); }
 #endif
 
 VSOut vsMain(VSIn v)
@@ -305,6 +319,8 @@ VSOut vsMain(VSIn v)
     VSOut o;
 #ifdef LUCE
     float3 modelNormal = v.normal, modelAt = v.position.xyz;
+    float4 posed = 0;       // is its last pose known; where the bones it had begin; by what part of a pixel it is drawn beside its place
+    float2 went = 0;
 #endif
 #ifdef SKIN_STREAM
     streamed = unpackDraw(v.drawA, v.drawB, v.drawC);
@@ -312,8 +328,12 @@ VSOut vsMain(VSIn v)
     o.drawB = v.drawB;
     o.drawC = v.drawC;
 #endif
+#ifdef GROUND_ONEPASS
+    const float4 color1 = float4((float(v.diffuse & 255u) / 255.0).xxx, 1);     // its other bits are not a color (ground.h)
+#else
     const float4 color1 = (vsFlags & FLAG_DIFFUSE) == 0 ? float4(1, 1, 1, 1)
         : (vsFlags & FLAG_SKINCOLOR) != 0 ? skinColor : unpackColor(v.diffuse);
+#endif
     const float4 color2 = (vsFlags & FLAG_SPECULAR) != 0 ? unpackColor(v.specular) : float4(0, 0, 0, 0);
 
     if ((vsFlags & FLAG_RHW) != 0)
@@ -361,6 +381,20 @@ VSOut vsMain(VSIn v)
 #ifdef LUCE
             modelNormal = normal;
             modelAt = position;
+            // Before the bones (device.cpp, drawSkinned): where in the frame its places lie, by how much the last frame had them elsewhere, and where
+            // the bones of that frame are.
+            posed = poseHead(1);
+            if (posed.x > 0.5)
+            {
+                float3 was = 0;
+                [unroll] for (uint j = 0; j < 4; ++j)
+                {
+                    const uint b = ((v.boneIndices >> (j * 8)) & 0xFF) * 3 + (uint)posed.y;
+                    was += v.weights[j] * float3(dot(boneRow(b), bind), dot(boneRow(b + 1), bind), dot(boneRow(b + 2), bind));
+                }
+                const float4 x = poseHead(5), y = poseHead(4);
+                went = float2(dot(x.xyz, position - was) + dot(poseHead(3).xyz, was) + x.w, dot(y.xyz, position - was) + dot(poseHead(2).xyz, was) + y.w);
+            }
 #endif
         }
 #ifdef LUCE
@@ -457,6 +491,7 @@ VSOut vsMain(VSIn v)
     o.normal = float4(0, 0, 1, 0);
     o.glow = 0;
     o.wind = 0;
+    o.went = 0;
     if ((vsFlags & FLAG_RHW) != 0)
     {
         // The world's own quads (render/world_statics.cpp) say in the specular color, which nothing else uses there, what
@@ -482,6 +517,13 @@ VSOut vsMain(VSIn v)
                 o.ground.x += frameAt.w;
             o.glow = cliff ? 1.0 : 0.0;
             o.specular = float4(0, 0, 0, 0);
+            if (kind == KIND_WATER)
+            {
+                // Its color is white but for the blue, how much of a shore it gets here (world_statics.cpp): none where it is but a film.
+                o.wind.xyz = riva.xyz;
+                o.normal.w = (float)(v.diffuse & 255) / 255.0;
+                o.diffuse.rgb = float3(1, 1, 1);
+            }
             if (kind != KIND_WATER && kind != KIND_LAVA)
             {
                 // The rectangle rides in the color, which is white here: left << 16 | top << 8 | log2 width << 4 | log2 height,
@@ -521,6 +563,8 @@ VSOut vsMain(VSIn v)
         o.diffuse.rgb *= float3(shade & 127, shade >> 7 & 127, shade >> 14 & 127) / 64.0;
         o.wind.x = (float)(shade >> 21) / 7.0;
         o.wind.y = floor(veste.y * 0.25);
+        o.ground.w = posed.x;
+        o.went = went;
     }
     else
         o.ground.z = -1.0;      // a particle
@@ -531,8 +575,13 @@ VSOut vsMain(VSIn v)
     const bool still = true;
 #endif
     // What stands still in the world goes a part of a pixel beside its place, another one every frame (luce.hlsl's Accumula).
-    if (still)
-        o.position.xy += o.position.w * float2(2.0, -2.0) * frameAt.zw * vista.xy * target.zw / depthMap.z;
+    // So does a character whose last pose is known, by a part of its own.
+#ifdef LUCE
+    const float2 beside = o.ground.z == KIND_MODEL ? posed.zw : still ? frameAt.zw : 0.0;
+#else
+    const float2 beside = still ? frameAt.zw : 0.0;
+#endif
+    o.position.xy += o.position.w * float2(2.0, -2.0) * beside * vista.xy * target.zw / depthMap.z;
 #endif
     o.uv0 = texCoord(0, v);
     o.uv1 = texCoord(1, v);
@@ -540,15 +589,19 @@ VSOut vsMain(VSIn v)
     o.slots = v.slots;
 #endif
 #ifdef GROUND_ONEPASS
-    o.uvA = v.uvA;
-    o.uvB = v.uvB;
-    o.uvC = v.uvC;
+    // Twice a whole number in the second coordinates is no place (ground.h).
+    const float3 toneA = floor((float3(v.uvA.yw, v.uvB.y) + 0.5) * 0.5), toneB = floor((float3(v.uvB.w, v.uvC.yw) + 0.5) * 0.5);
+    o.uvA = v.uvA - 2.0 * float4(0, toneA.x, 0, toneA.y);
+    o.uvB = v.uvB - 2.0 * float4(0, toneA.z, 0, toneB.x);
+    o.uvC = v.uvC - 2.0 * float4(0, toneB.y, 0, toneB.z);
     o.roles = v.roles;
 #endif
 #if defined(GROUND_WALL) && defined(GROUND_ONEPASS)
-    o.wall = float((v.roles >> 12) & 15) / 15.0;
+    o.gloss = v.diffuse >> 8;
+    o.tones = dot(uint3(toneA), uint3(1u, 1u << 5, 1u << 10)) + dot(uint3(toneB), uint3(1u << 15, 1u << 20, 1u << 25));
+    o.wall = surface(float((v.roles >> 12) & 15) / 15.0, o.gloss);
 #elif defined(GROUND_WALL)
-    o.wall = float(v.slots & 15) / 15.0;
+    o.wall = surface(float(v.slots & 15) / 15.0, v.slots >> 4);
 #endif
     return o;
 }
@@ -696,6 +749,19 @@ bool alphaPasses(float alpha)
 // alphaArgs' highest bit (device.cpp): the picture is put together from several frames (luce.hlsl's Accumula), each a part of a pixel beside
 // the others: what they take from the art may be half a size sharper, together they still see all of it.
 #define EXTRA_SHARP (1u << 31)
+// How wide a pixel of the shown picture is, in those drawn here: 1, or less where the world is drawn smaller than it is shown and Accumula
+// brings it back to size. Each of the frames then looks at the art as closely as the finished picture does, and half a pixel is half of one shown.
+// (Always times a gradient, before anything else is made of it: where it is 1 the result is the same to the last bit.)
+#define FINE (1.0 - float((DRAW.alpha >> 16) & 255) / 256.0)
+// At the closest zoom a pixel shows one texel, and there a smaller one takes the texel it falls in, not a mix of two: the frames together then
+// show the texels as they are. `texels`: how many a pixel drawn here is wide; `at` in texels.
+float2 oneTexel(float2 at, float texels)
+{
+    const float fine = FINE, shows = texels * fine;
+    if (fine < 1.0 && shows <= 1.05)
+        at = lerp(at, floor(at) + 0.5, saturate(shows * 10.0 - 8.5));
+    return at;
+}
 
 #ifdef GROUND_ARRAY
 // GroundArrays: a ground coordinate carries its sheet's slice as u + 2 * slice (the cell coordinates lie within -0.01 ..
@@ -723,7 +789,7 @@ float2 onTexel(float2 uv, float2 gx, float2 gy)
     float2 d = uv * 256.0 - middle;
     d.x *= d.x > 0.0 ? 48.0 / 47.5 : 1.0;
     d.y = (d.y - 0.25 + abs(d.x) * (0.75 / 48.0)) * (48.0 / 47.5);
-    return (middle + d) / 256.0 + 0.5 * float2(length(gx), length(gy));
+    return (middle + d) / 256.0 + 0.5 * float2(length(gx * FINE), length(gy * FINE));
 }
 // A sheet is 18 diamonds side by side, and from afar a texel of the smaller levels holds some of the neighbours' too: where snow
 // lies beside rock on the sheet, a dotted light line along the tiles' edges on the mountain. A pixel that takes in more than one of
@@ -731,10 +797,19 @@ float2 onTexel(float2 uv, float2 gx, float2 gy)
 float4 ownTile(Texture2DArray t, SamplerState s, float2 uv, float2 gx, float2 gy)
 {
     const float3 at = arrayCoord(uv);
-    if (max(dot(gx, gx), dot(gy, gy)) * 65536.0 <= 1.05)
+    const float fine = FINE;
+    if (max(dot(gx, gx), dot(gy, gy)) * 65536.0 * fine * fine <= 1.05)
     {
-        const float sharp = (DRAW.alphaArgs & EXTRA_SHARP) != 0 ? 0.7071 : 1.0;
-        return t.SampleGrad(s, float3(onTexel(at.xy, gx, gy), at.z), gx * sharp, gy * sharp);
+        const float sharp = ((DRAW.alphaArgs & EXTRA_SHARP) != 0 ? 0.7071 : 1.0) * fine;
+        float2 on = onTexel(at.xy, gx, gy);
+        [branch] if (fine < 1.0)
+        {
+            uint wide, high, slices, sizes;
+            t.GetDimensions(0, wide, high, slices, sizes);
+            const float2 size = float2(wide, high);
+            on = oneTexel(on * size, max(length(gx * size), length(gy * size))) / size;
+        }
+        return t.SampleGrad(s, float3(on, at.z), gx * sharp, gy * sharp);
     }
     uint w, h, sheets, levels;
     t.GetDimensions(0, w, h, sheets, levels);
@@ -744,7 +819,10 @@ float4 ownTile(Texture2DArray t, SamplerState s, float2 uv, float2 gx, float2 gy
     float n = 0;
     [unroll] for (uint k = 0; k < 4; ++k)
     {
-        const float2 p = floor(corner + 256.0 * ((0.25 + 0.5 * float(k & 1)) * gx + (0.25 + 0.5 * float(k >> 1)) * gy));
+        // The four of a pixel `fine` wide: those of a whole one, drawn together about its middle and that brought back. In these pieces the
+        // compiler leaves the first as it was, and for a whole pixel nothing changes.
+        const float2 closer = (1.0 - fine) * 256.0 * ((0.25 - 0.5 * float(k & 1)) * gx + (0.25 - 0.5 * float(k >> 1)) * gy);
+        const float2 p = floor(corner - (1.0 - fine) * 128.0 * (gx + gy) + 256.0 * ((0.25 + 0.5 * float(k & 1)) * gx + (0.25 + 0.5 * float(k >> 1)) * gy) + closer);
         const float2 d = abs(p + 1.0 / 64.0 - middle);
         if (d.x / 48.0 + d.y / 24.0 < 1.0)
         {
@@ -833,8 +911,24 @@ float4 groundSample(uint roles, uint j, float2 uv, float2 gx, float2 gy)
 // below with its alpha (SRCALPHA, INVSRCALPHA); the result is premultiplied and drawn with ONE, INVSRCALPHA, so the
 // target ends up as it would after the passes (to the rounding of the passes' 8-bit targets).
 #if defined(GROUND_WALL) && defined(GROUND_ONEPASS)
-static float steep;     // of what groundOnePass has blended, 0 ground .. 1 a wall of rock (render/cliffs.h)
+static float steep;     // of what groundOnePass has blended, 0 ground .. 1 a wall of rock, below 0 its gloss (surface())
 static float2 shown;    // and its shape (shapeOf)
+#endif
+#if defined(GROUND_WALL) && defined(GROUND_ONEPASS) && defined(GROUND_ARRAY)
+#define HEIGHTS
+
+// Where two grounds meet, the game fades one into the other: grass and stones one through the other, like a photograph taken twice. Of the two
+// a point shows more of the one that stands higher there (Mishkinis, Advanced Terrain Texture Splatting, 2013): the grass fills the joints
+// first, and the stones are the last to go. Full and nothing stay what they are, so the edge lies where the game has it. The edge is as sharp
+// as what decides it is rough: snow on sand still fades.
+#define HEIGHTS_REACH 0.275
+// How high a texel stands is told by how much lighter it is than its tile is on the whole (Cliffs::lightness): what is deep is dark on these
+// sheets.
+float heightOf(float3 texel, uint tone)
+{
+    const float root = (float(tone & 31) - 1.0) / 30.0, whole = root * root;
+    return clamp((dot(texel, float3(0.30, 0.59, 0.11)) - whole) / (whole + 0.12), -1.0, 1.0);
+}
 #endif
 float4 groundOnePass(VSOut i)
 {
@@ -854,6 +948,10 @@ float4 groundOnePass(VSOut i)
     float2 pendingShape = 0;
     shown = 0;
 #endif
+#ifdef HEIGHTS
+    const bool heights = i.tones != 0;
+    float stands = 0, pendingStands = 0;        // how high what is blended so far stands, and the layer that waits for its mask
+#endif
     [unroll] for (uint j = 0; j < 6; ++j)
     {
         const uint role = (r >> (2 * j)) & 3;
@@ -867,15 +965,30 @@ float4 groundOnePass(VSOut i)
         if (role == 2)
         {
             pending = t.rgb * d.rgb;
+#ifdef HEIGHTS
+            pendingStands = heightOf(t.rgb, i.tones >> (5 * j));
+#endif
             continue;
         }
         const float3 c = role == 1 ? t.rgb * d.rgb : pending;
-        const float a = role == 1 ? t.a * d.a : t.a;
+        float a = role == 1 ? t.a * d.a : t.a;
+#ifdef HEIGHTS
+        if (heights)
+        {
+            const float mine = role == 1 ? heightOf(t.rgb, i.tones >> (5 * j)) : pendingStands;
+            if (j > 0)
+            {
+                const float both = 4.0 * a * (1.0 - a), apart = mine - stands, soft = lerp(0.75, 0.36, saturate(3.0 * abs(apart)));
+                a = saturate(0.5 + (a - 0.5 + HEIGHTS_REACH * apart * both) / lerp(1.0, soft, both));
+            }
+            stands = j > 0 ? lerp(stands, mine, a) : mine;
+        }
+#endif
         color = color * (1.0 - a) + c * a;
         through *= 1.0 - a;
 #ifdef GROUND_WALL
         if (j > 0)
-            steep = lerp(steep, float((r >> (20 + 2 * j)) & 3) / 3.0, a);
+            steep = lerp(steep, surface(float((r >> (20 + 2 * j)) & 3) / 3.0, i.gloss >> (4 * j)), a);
         shown = lerp(shown, pendingShape, a);
 #endif
     }
@@ -917,12 +1030,20 @@ float4 psMain(VSOut i) : SV_Target
         if ((DRAW.alpha & 64) != 0 && stage0b.z != 0)
             texel0.a = bilinearAlpha0(i.uv0);
 #else
+#ifdef LUCE
+            // A character put together from several frames: each may look at its texture more closely than one alone could without glittering.
+            : i.ground.z == KIND_MODEL && i.ground.w > 0.5 ? tex0.SampleBias(samp0, i.uv0, MODEL_BIAS + log2(FINE))
+#endif
             : (psFlags & FLAG_FILTER2D) != 0 ? filter2D(i.uv0) : SAMPLE0(i.uv0);
         // SpriteMips: the color through the levels, the coverage from level 0 as without them. A level's alpha is the
         // mean of 2x2, so a cutout's edge moves in by up to a texel of level 0 where it meets a transparent one: where
         // two pieces meet (a wall above, its continuation below) a gap opens, a line of what lies behind.
         if ((DRAW.alpha & 64) != 0 && stage0b.z != 0)
             texel0.a = bilinearAlpha0(i.uv0);
+#endif
+#ifdef MOVES
+        if (!ownSheet)          // the water: the picture after this one
+            texel0 = lerp(texel0, textureTable[data[DRAW.textureFactor].z].Sample(samp0, i.uv0), asfloat(data[DRAW.textureFactor].x));
 #endif
 #ifdef LUCE
         if (ownSheet)
@@ -983,47 +1104,164 @@ float2 bends(VSOut i)
 // A piece of one of Ancaria's sheets (two sizes, the smaller the exact half): sampled at the middle of the pixel (the game's
 // coordinates are those of its corner) through both sizes, never beyond the piece: its neighbours on the sheet are
 // other drawings. At the game's zoom steps (0.5 and 1 with the 2x art) this gives the texel itself.
-float4 sheetTexel(VSOut i, out float2 at, out float2 corner, out float lod)
+// `dx`, `dy`: how far the next pixels are (coordinates), `at` the pixel's middle, `corner` its corner.
+float4 texelOf(Texture2D sheet, float4 piece, inout float2 at, float2 corner, float2 dx, float2 dy, out float lod)
 {
     uint w, h, levels;
-    tex0.GetDimensions(0, w, h, levels);
-    const float2 size = float2(w, h), dx = ddx(i.uv0), dy = ddy(i.uv0);
-    at = i.uv0 + blown + (0.5 - 1.0 / 128.0) * (dx + dy);
-    corner = i.uv0 + blown;
+    sheet.GetDimensions(0, w, h, levels);
+    const float2 size = float2(w, h);
     const float texels = max(length(dx * size), length(dy * size));
-    lod = clamp(log2(max(texels, 1.0)) - ((DRAW.alphaArgs & EXTRA_SHARP) != 0 ? 0.5 : 0.0), 0.0, levels - 1.0);
+    [branch] if (FINE < 1.0)
+        at = oneTexel(at * size, texels) / size;
+    lod = clamp(log2(max(texels * FINE, 1.0)) - ((DRAW.alphaArgs & EXTRA_SHARP) != 0 ? 0.5 : 0.0), 0.0, levels - 1.0);
     const float low = floor(lod + 1.0 / 256.0), high = min(low + 1.0, levels - 1.0), part = saturate(lod - low);
     const float2 a = 0.5 * exp2(low) / size, b = 0.5 * exp2(high) / size;
-    float4 t = tex0.SampleLevel(samp1, clamp(at, i.piece.xy + a, i.piece.zw - a), low);
+    float4 t = sheet.SampleLevel(samp1, clamp(at, piece.xy + a, piece.zw - a), low);
     if (part >= 1.0 / 256.0)
-        t = lerp(t, tex0.SampleLevel(samp1, clamp(at, i.piece.xy + b, i.piece.zw - b), high), part);
+        t = lerp(t, sheet.SampleLevel(samp1, clamp(at, piece.xy + b, piece.zw - b), high), part);
     // From afar a pixel takes in two of the game's. Where a drawing is cut that is half of it and half of nothing, and the
     // next piece only starts with the next pixel: a line of what lies behind. The game looks at one point, the pixel's
     // corner, and never leaves a gap: at least as solid as there. Exactly where the rasterizer looks (1/128 of a pixel after the
     // corner, so never on the edge of a texel at the zoom steps): a hair further, a cut between the two is no longer this
     // drawing's and the next one's quad starts after it, a line through a roof for one place of the camera in 64.
     if (texels > exp2(low) * (1.0 + 1.0 / 1024.0))
-        t.a = max(t.a, tex0.Load(int3(clamp(corner, i.piece.xy + a, i.piece.zw - a) * size * exp2(-low), (int)low)).a);
+        t.a = max(t.a, sheet.Load(int3(clamp(corner, piece.xy + a, piece.zw - a) * size * exp2(-low), (int)low)).a);
     return t;
+}
+float4 sheetTexel(VSOut i, out float2 at, out float2 corner, out float lod)
+{
+    const float2 dx = ddx(i.uv0), dy = ddy(i.uv0);
+    at = i.uv0 + blown + (0.5 - 1.0 / 128.0) * (dx * FINE + dy * FINE);
+    corner = i.uv0 + blown;
+    return texelOf(tex0, i.piece, at, corner, dx, dy, lod);
 }
 #endif
 
 #ifdef OWN_SHEETS
 // The relief's normal as the color is taken: a mix of the four texels around the pixel's middle, without those that have none (0, 0: the
 // drawing is cut there). One texel for all a pixel takes in made the light on roofs and walls grainy from afar, and it glittered.
-float2 sheetNormal(VSOut i, float2 at, int level)
+float2 sheetNormal(Texture2D relief, float4 piece, float2 at, int level)
 {
     uint w, h, levels;
-    tex1.GetDimensions((uint)level, w, h, levels);
-    const float2 size = float2(w * 0.5, h), low = i.piece.xy * size, high = i.piece.zw * size - 1.0, p = at * size - 0.5, f = frac(p);
+    relief.GetDimensions((uint)level, w, h, levels);
+    const float2 size = float2(w * 0.5, h), low = piece.xy * size, high = piece.zw * size - 1.0, p = at * size - 0.5, f = frac(p);
     float3 sum = 0;
     [unroll] for (uint k = 0; k < 4; ++k)
     {
         const float2 q = clamp(floor(p) + float2(k & 1, k >> 1), low, high);
-        const float2 n = tex1.Load(int3((int2)q, level)).rg;
+        const float2 n = relief.Load(int3((int2)q, level)).rg;
         sum += float3(n, 1.0) * (n.x + n.y > 0.05 ? ((k & 1) != 0 ? f.x : 1.0 - f.x) * (k > 1 ? f.y : 1.0 - f.y) : 0.0);
     }
     return sum.z > 0.01 ? sum.xy / sum.z : float2(0, 0);
+}
+// Both halves of the relief there: the normal (0, 0: none), the height and the thickness or the light of its own (psLuce).
+void reliefOf(Texture2D relief, float4 piece, float2 at, float2 corner, float lod, out float2 n, out float2 r)
+{
+    n = r = 0;
+    const float level = floor(lod + 0.5);
+    uint w, h, levels;
+    relief.GetDimensions((uint)level, w, h, levels);
+    const float2 one = 1.0 / float2(w * 0.5, h);        // the texel the pixel's middle falls in, never a mix: heights jump
+    // From afar, where a drawing is cut, that is one beside it, without a relief (0, 0 is no normal): then the pixel's corner.
+    for (uint turn = 0; turn < 2 && n.x + n.y < 0.05; ++turn)
+    {
+        const float2 texel = (floor(clamp(turn ? corner : at, piece.xy + 0.5 * one, piece.zw - 0.5 * one) / one) + 0.5) * one;
+        n = relief.SampleLevel(samp1, float2(texel.x * 0.5, texel.y), level).rg;
+        r = relief.SampleLevel(samp1, float2(texel.x * 0.5 + 0.5, texel.y), level).rg;
+    }
+    if (n.x + n.y >= 0.05)
+    {
+        const float low = floor(lod + 1.0 / 256.0), part = saturate(lod - low);
+        float2 mixed = sheetNormal(relief, piece, at, (int)low);
+        if (part >= 1.0 / 256.0)
+        {
+            const float2 more = sheetNormal(relief, piece, at, (int)low + 1);
+            mixed = mixed.x + mixed.y < 0.05 ? more : more.x + more.y < 0.05 ? mixed : lerp(mixed, more, part);
+        }
+        n = mixed.x + mixed.y < 0.05 ? n : mixed;
+    }
+}
+#endif
+
+#ifdef MOVES
+// A drawing between two of its pictures (ddrawrhi/moves.h). What it needs lies in `data` from the texture factor on, which no such draw uses for a
+// color: how far from the first to the second, how many pieces each has, the sheet of the ways things take, then the pieces. The first texture
+// coordinates are places on the drawing, in the game's pixels.
+#define MOVES_AT DRAW.textureFactor
+static float2 movesNormal = float2(0, 0), movesRest = float2(0, 0);
+
+struct Shown
+{
+    float4 color;       // its alpha multiplied in
+    float2 normal;      // the relief's: (0, 0): none
+    float3 rest;        // height, thickness, the light of its own (all 0..1)
+};
+
+// What one of its pictures, `count` pieces from `first` on, shows at a place.
+Shown pictureAt(uint first, uint count, float2 at, float2 corner, float2 dx, float2 dy)
+{
+    Shown s = (Shown)0;
+    for (uint k = first; k < first + count; ++k)
+    {
+        const uint4 p = data[k];
+        const float2 from = float2((int)(p.x << 16) >> 16, (int)p.x >> 16), to = float2((int)(p.y << 16) >> 16, (int)p.y >> 16);
+        if (any(at < from) || any(at >= to))
+            continue;
+        const float2 lies = float2(p.z & 255, p.z >> 8 & 255), onto = (lies - from) / 256.0;
+        const float4 piece = float4(lies, lies + to - from) / 256.0;
+        float lod;
+        float2 on = at / 256.0 + onto;
+        const float4 color = texelOf(textureTable[NonUniformResourceIndex(p.w & 0xFFFF)], piece, on, corner / 256.0 + onto, dx, dy, lod);
+        s.color = float4(color.rgb * color.a, color.a);
+        if (p.w >> 16 != 0)
+        {
+            float2 r;
+            reliefOf(textureTable[NonUniformResourceIndex(p.w >> 16)], piece, on, corner / 256.0 + onto, lod, s.normal, r);
+            s.rest = float3(r.x, r.y > 0.5 ? 24.0 / 510.0 : r.y, saturate((r.y * 255.0 - 132.0) / 123.0));
+        }
+        break;
+    }
+    return s;
+}
+
+float4 between(VSOut i)
+{
+    const uint4 head = data[MOVES_AT];
+    const float4 map = asfloat(data[MOVES_AT + 1]), lies = asfloat(data[MOVES_AT + 2]);
+    const float part = asfloat(head.x);
+    const uint a = MOVES_AT + 3, countA = head.y & 255, b = a + countA, countB = head.y >> 8 & 255;
+    const float2 right = ddx(i.uv0), down = ddy(i.uv0), dx = right / 256.0, dy = down / 256.0;
+    const float2 corner = i.uv0, at = corner + (0.5 - 1.0 / 128.0) * (right * FINE + down * FINE);
+    float4 way = 0;         // from half way between the two: to where it was in the first, to where it will be in the second
+    if (head.w != 0)
+    {
+        uint w, h;
+        textureTable[head.w].GetDimensions(w, h);
+        const float2 one = 1.0 / float2(w, h);
+        way = textureTable[head.w].SampleLevel(samp1, map.xy + clamp((at - lies.xy) * lies.z * one, 0.5 * one, map.zw - 0.5 * one), 0);
+        way = (way * 255.0 - 128.0) * (2.0 * lies.w / 127.0);
+    }
+    const float2 back = part * way.xy, on = (1.0 - part) * way.zw;
+    const Shown first = pictureAt(a, countA, at + back, corner + back, dx, dy), second = pictureAt(b, countB, at + on, corner + on, dx, dy);
+    float4 color = first.color * (1.0 - part) + second.color * part;
+    // What moved in from beyond the drawing's edge is in neither: where both pictures are solid there is no hole.
+    if (color.a < 0.996 && head.w != 0)
+    {
+        const float4 here = pictureAt(a, countA, at, corner, dx, dy).color, then = pictureAt(b, countB, at, corner, dx, dy).color;
+        const float whole = min(here.a, then.a), missing = whole - color.a;
+        if (missing > 0.0)
+            color += (here * (1.0 - part) + then * part) * (missing / max(lerp(here.a, then.a, part), 1.0 / 255.0));
+    }
+    const float2 normals = float2(first.normal.x + first.normal.y > 0.05 ? (1.0 - part) * first.color.a : 0.0,
+        second.normal.x + second.normal.y > 0.05 ? part * second.color.a : 0.0);
+    const float sum = normals.x + normals.y;
+    if (sum > 0.004)
+    {
+        movesNormal = (first.normal * normals.x + second.normal * normals.y) / sum;
+        const float3 rest = (first.rest * normals.x + second.rest * normals.y) / sum;
+        movesRest = float2(rest.x, rest.z > 0.004 ? (132.0 + 123.0 * rest.z) / 255.0 : rest.y);
+    }
+    return color.a > 0.0 ? float4(color.rgb / color.a, color.a) : float4(0, 0, 0, 0);
 }
 #endif
 
@@ -1099,6 +1337,65 @@ float3 aura(uint what, float facing, float high)
 }
 #endif
 
+#ifdef OWN_SHEETS
+float dice(int2 v)
+{
+    uint h = (uint)v.x * 1597334677u ^ (uint)v.y * 3812015801u;
+    h = (h ^ h >> 15) * 2246822519u;
+    return (float)(h >> 8) / 16777215.0;
+}
+float cloudy(float2 p)          // 0..1, smooth, the same for the same place
+{
+    const float2 f = frac(p), s = f * f * (3.0 - 2.0 * f);
+    const int2 c = (int2)floor(p);
+    return lerp(lerp(dice(c), dice(c + int2(1, 0)), s.x), lerp(dice(c + int2(0, 1)), dice(c + int2(1, 1)), s.x), s.y);
+}
+// The water's edge. The game lets it fade over a whole tile: the land and the water are one, but the grass far up the bank is in a blue haze. Here it
+// thins out to nothing over half of one, uneven like the ground and never still: the small waves run up the bank and back. A line there, with a wet
+// rim along it, looked drawn in ink, on the sand above all (25/12). deep: the game's alpha, how deep it is.
+// slope: how fast it deepens, per pixel. A bank that falls off within a tile is as rough as a flat one: the edge wanders by pixels, not by depth.
+float bank(VSOut i, float deep, float slope)
+{
+    const float wide = clamp(16.0 * slope, 0.085, 0.36);
+    if (deep > 0.46 + 1.1 * (wide - 0.085))
+        return deep;
+    const float2 p = (i.position.xy + i.wind.xy) / i.ground.y * float2(1.0, 2.0);     // the ground's plane, in the pixels of the 2x art
+    const float laps = sin(i.wind.z * 0.9 + 12.6 * cloudy(p / 330.0)) + 0.5 * sin(i.wind.z * 1.7 + 12.6 * cloudy(p / 150.0 + 9.0));
+    const float lies = 0.125 + 0.55 * (wide - 0.085) + wide * (cloudy(p / 52.0) - 0.5) + 0.59 * wide * (cloudy(p / 17.0 + 40.0) - 0.5) + 0.012 * laps;
+    const float soft = clamp(12.0 * slope, 0.11, 0.19), in_ = smoothstep(lies - soft, lies + soft, deep);
+    return deep * lerp(0.30, 1.0, in_);
+}
+#endif
+
+#ifndef GROUND_ARRAY
+// What a character's texture shows as a shape (figures.h): the normal turned by its slope, which is how much higher the next texel lies along the
+// texture's two axes. Where those run on the surface is told by how they change from pixel to pixel (Mikkelsen's surface gradients): the models
+// need bring nothing for it, and a texture turned or mirrored is right too.
+#define WORN 1.8
+float3 worn(float3 n, float2 slope, float2 right, float2 down)
+{
+    const float3 x = float3(1, 0, 0) - n.x * n, y = float3(0, 1, 0) - n.y * n;
+    const float3 u = x * right.x - y * down.x, v = x * right.y - y * down.y;
+    const float most = max(dot(u, u), dot(v, v));
+    return most > 1e-14 ? normalize(n - (u * slope.x + v * slope.y) * (WORN * rsqrt(most))) : n;
+}
+#endif
+
+// How far a character's pixel went, in one half float (luce.hlsl's andato): 87 steps to each side, of a fiftieth of a pixel at first, of one at 25;
+// 0: too far, or not known. Which of the two steps about it falls to chance, others in every frame: a figure is put together from
+// many, and what they all round the same way would smear it. Where: the place on the texture, which no two frames have alike.
+float packed(float2 went, float2 where)
+{
+    const float2 l = log2(1.0 + 2.0 * abs(went)) * (87.0 / log2(1.0 + 2.0 * 25.0));
+    if (max(l.x, l.y) > 86.0)
+        return 0;
+    uint2 h = asuint(where) * uint2(0x9E3779B1, 0x85EBCA6B);
+    h = (h ^ (h.yx >> 15)) * 0x2C1B3C6D;
+    h ^= h.yx >> 12;
+    const uint2 steps = (uint2)floor(l * sign(went) + 87.0 + float2(h >> 8) / 16777216.0);
+    return f16tof32(1024 + steps.x * 175 + steps.y);
+}
+
 LuceOut psLuce(VSOut i)
 {
     LuceOut o;
@@ -1113,7 +1410,12 @@ LuceOut psLuce(VSOut i)
     }
     float2 sheetAt = i.uv0, sheetCorner = i.uv0;
     float sheetLod = 0;
-    if ((DRAW.alphaArgs & EXTRA_RELIEF) != 0 && i.ground.z > 0.5 && i.ground.z != KIND_WATER)
+#ifdef MOVES
+    ownSheet = data[MOVES_AT].y != 0;
+    if (ownSheet)
+        ownTexel = between(i);
+#else
+    if ((DRAW.alphaArgs & EXTRA_RELIEF) != 0 && i.ground.z > 0.5 && i.ground.z != KIND_WATER && i.ground.z != KIND_MODEL)
     {
         ownTexel = sheetTexel(i, sheetAt, sheetCorner, sheetLod);
         ownSheet = true;
@@ -1121,7 +1423,13 @@ LuceOut psLuce(VSOut i)
     else
         i.uv0 += blown;
 #endif
+#endif
     o.color = psMain(i);
+#ifdef OWN_SHEETS
+    const float slope = length(float2(ddx(o.color.a), 0.5 * ddy(o.color.a))) * i.ground.y;
+    if (i.ground.z == KIND_WATER && i.ground.x > 500.0)
+        o.color.a = lerp(o.color.a, bank(i, o.color.a, slope), saturate(i.normal.w));
+#endif
     o.relief = float4(0, 0, 0, 0);
     o.shape = float4(0, 0, 0, 0);
     const float cover = (DRAW.alphaArgs & EXTRA_OPAQUE) != 0 ? 1.0 : o.color.a;
@@ -1140,6 +1448,8 @@ LuceOut psLuce(VSOut i)
     const uint kind = (uint)(i.ground.z + 0.5);
     const bool house = kind == KIND_HOUSE || kind == KIND_HOUSE_SHINES;
     float own = kind == KIND_LAVA ? 1.0 : 0.0;
+    if (kind == KIND_LAVA && i.ground.x > 3000.0)       // a face with eyes that burn (world_statics.cpp, drawMiniature)
+        own = saturate(6.0 * (o.color.r - 1.6 * max(o.color.g, o.color.b)));
 #ifdef OWN_SHEETS
     // Twice as wide as the sheet (crea_ancaria.py). Left: the normal's x and y. Right: the height over the spot where the
     // drawing meets the ground in this column (the tile's row if that is lower: roofs and signs don't touch the ground), and
@@ -1147,28 +1457,12 @@ LuceOut psLuce(VSOut i)
     float2 n = 0, r = 0;
     if (ownSheet)
     {
-        const float sheetLevel = floor(sheetLod + 0.5);
-        uint w, h, levels;
-        tex1.GetDimensions((uint)sheetLevel, w, h, levels);
-        const float2 one = 1.0 / float2(w * 0.5, h);        // the texel the pixel's middle falls in, never a mix: heights jump
-        // From afar, where a drawing is cut, that is one beside it, without a relief (0, 0 is no normal): then the pixel's corner.
-        for (uint turn = 0; turn < 2 && n.x + n.y < 0.05; ++turn)
-        {
-            const float2 texel = (floor(clamp(turn ? sheetCorner : sheetAt, i.piece.xy + 0.5 * one, i.piece.zw - 0.5 * one) / one) + 0.5) * one;
-            n = tex1.SampleLevel(samp1, float2(texel.x * 0.5, texel.y), sheetLevel).rg;
-            r = tex1.SampleLevel(samp1, float2(texel.x * 0.5 + 0.5, texel.y), sheetLevel).rg;
-        }
-        if (n.x + n.y >= 0.05)
-        {
-            const float low = floor(sheetLod + 1.0 / 256.0), part = saturate(sheetLod - low);
-            float2 mixed = sheetNormal(i, sheetAt, (int)low);
-            if (part >= 1.0 / 256.0)
-            {
-                const float2 more = sheetNormal(i, sheetAt, (int)low + 1);
-                mixed = mixed.x + mixed.y < 0.05 ? more : more.x + more.y < 0.05 ? mixed : lerp(mixed, more, part);
-            }
-            n = mixed.x + mixed.y < 0.05 ? n : mixed;
-        }
+#ifdef MOVES
+        n = movesNormal;
+        r = movesRest;
+#else
+        reliefOf(tex1, i.piece, sheetAt, sheetCorner, sheetLod, n, r);
+#endif
         if (kind != KIND_HOUSE && kind != KIND_LAVA)
             own = saturate((r.y * 255.0 - 132.0) / 123.0);
     }
@@ -1212,7 +1506,8 @@ LuceOut psLuce(VSOut i)
     {
         // Mud (100): a thick liquid, little of the water's mirror and waves. Else 1000 and what its depth counts for (world_light.cpp, stillWater)
         const bool mud = i.ground.x < 500.0;
-        o.shape = float4(mud ? 0.0 : (i.ground.x - 1000.0) * 0.01, 0, mud ? 0.3 : 1, cover);
+        // Below zero: it is but a film, with no bank to be wet and no foam (luce.hlsl, velo).
+        o.shape = float4(mud ? 0.0 : lerp(-1.0, (i.ground.x - 1000.0) * 0.01, saturate(i.normal.w)), 0, mud ? 0.3 : 1, cover);
         o.relief = float4(0, 0, 0, 0);
         return o;
     }
@@ -1223,16 +1518,26 @@ LuceOut psLuce(VSOut i)
     const float solid = cover > (again ? 0.5 : 0.55) ? 1.0 : 0.0;
     if (kind == KIND_MODEL)
     {
-        const float3 n = normalize(i.normal.xyz);
+        float3 n = normalize(i.normal.xyz);
+        float stuff = 0;            // luce.hlsl's `lustro`, from 0.01 on; 0: not known
+#ifndef GROUND_ARRAY
+        const float facing = abs(n.z);
+        if ((DRAW.alphaArgs & EXTRA_RELIEF) != 0)
+        {
+            const float3 wears = tex1.Sample(samp1, i.uv0).rgb;
+            n = worn(n, wears.rg * (255.0 / 127.0) - 128.0 / 127.0, ddx(i.uv0), ddy(i.uv0));
+            stuff = 0.01 + 0.19 * wears.b;
+        }
+#endif
         o.relief = float4(n.xy, i.wind.x, solid);       // where others have their window glass: how much snow stays on it (luce.hlsl, spolvera)
-        o.shape = float4(max(i.normal.w, 0.0), 14.0 * i.ground.y * 2.0, 2.25, solid);
+        o.shape = float4(max(i.normal.w, 0.0), i.ground.w > 0.5 ? packed(i.went, i.uv0) : 0.0, 2.25 + stuff, solid);      // where others have their thickness: how far it went
         o.fire = float4(o.color.rgb * (i.glow * cover), cover);
 #ifndef GROUND_ARRAY
         o.fire.rgb += eyesShine(i, o.color.rgb) * (0.95 * cover);
         if (i.wind.z > 0.5)
         {
             // By night it shines, by day it colors what the sun shows.
-            const float3 light = aura((uint)(i.wind.z + 0.5), abs(n.z), i.normal.w / (2.0 * i.ground.y)) * cover;
+            const float3 light = aura((uint)(i.wind.z + 0.5), facing, i.normal.w / (2.0 * i.ground.y)) * cover;
             o.fire.rgb += light;
             o.color.rgb += light * (1.0 - saturate(o.color.rgb));
         }
@@ -1250,7 +1555,7 @@ LuceOut psLuce(VSOut i)
         if (rocks && glass < 0.01)
             glass = -1.0;
         o.relief = float4(n * (255.0 / 127.0) - 128.0 / 127.0, glass, solid);
-        o.shape = float4(max(row - y, 0.0), (house ? 140.0 : r.y > 0.5 ? 24.0 : r.y * 510.0) * unit, house ? 3.0 : i.ground.w > 8000.0 ? 2.0957 : 2.0 + min(i.ground.w * 0.0004, 0.085), solid);
+        o.shape = float4(max(row - y, 0.0), (house ? 140.0 : r.y > 0.5 ? 24.0 : r.y * 510.0) * unit, house ? 3.0 : i.ground.w > 8190.5 ? 2.0957 : i.ground.w > 8000.0 ? 2.0918 : 2.0 + min(i.ground.w * 0.0004, 0.085), solid);
         if (house && i.ground.w > 0.5)
         {
             const float2 volume = houseVolume((uint)(i.ground.w + 0.5) & 8191, o.shape.x, unit);
@@ -1272,7 +1577,7 @@ LuceOut psLuce(VSOut i)
 
 #ifdef GROUND_WALL
 // The ground under Ancaria's light: the game paints its cliffs on flat tiles, so beside the color what shape that shows (shapeOf) and, in
-// the relief's third channel, how steep it is, blended as the color is.
+// the relief's third channel, how steep it is or how much it shines when it is wet (surface()), blended as the color is.
 struct GroundOut
 {
     float4 color : SV_Target0;

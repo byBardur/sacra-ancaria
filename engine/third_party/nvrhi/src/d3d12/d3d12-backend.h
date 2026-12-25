@@ -186,6 +186,7 @@ namespace nvrhi::d3d12
         RefCountPtr<ID3D12Fence> residencyFence;
         std::mutex residencyMutex;
         std::atomic<uint64_t> residencyValue{0};
+        bool uploadsInVideoMemory = false;      // Ancaria: DeviceDesc::uploadsInVideoMemory
         RefCountPtr<ID3D12Device> device;
         RefCountPtr<ID3D12Device2> device2;
         RefCountPtr<ID3D12Device5> device5;

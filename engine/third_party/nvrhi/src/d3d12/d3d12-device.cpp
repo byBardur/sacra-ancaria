@@ -230,6 +230,7 @@ namespace nvrhi::d3d12
         m_Context.pipelineLibrary = desc.pipelineLibrary;       // sacred-bild: pipeline cache
         m_Context.pipelineLibraryLock = desc.pipelineLibraryLock;
         m_Context.logBufferLifetime = desc.logBufferLifetime;
+        m_Context.uploadsInVideoMemory = desc.uploadsInVideoMemory;     // Ancaria
         m_Context.messageCallback = desc.errorCB;
 
         // sacred-bild: placed resources (TextureDesc::sharesMemory) from D3D12 Memory Allocator's heaps.

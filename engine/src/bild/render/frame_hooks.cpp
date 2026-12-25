@@ -1,5 +1,6 @@
 #include "frame_hooks.h"
 #include "controller/controller.h"
+#include "crowd.h"
 #include "diag/d3d_stats.h"
 #include "device_proxy.h"
 #include "frame_pace.h"
@@ -17,6 +18,7 @@
 #include "display/resolution.h"
 #include "engine/build.h"
 #include "game/screenshot.h"
+#include "game/view_edge.h"
 #include "engine/sacred_addr.h"
 #include "ui/pointer.h"
 #include "ui/ui_canvas.h"
@@ -474,14 +476,14 @@ namespace
         const int64_t proxyTime = D3DStats::total(D3DStats::TProxy);
         GroundMesh::settle();
         // [Render] Luce: the same target, drawn for Ancaria's light.
-        const float lightArt = WorldLight::beginFrame(self, device, Config::render.worldScale);
-        const bool ownWorld = Config::ddraw.nvrhi && (Config::render.worldScale > 1.0f || lightArt > 0.0f) && proxy && device == proxy;
+        const float lightArt = WorldLight::beginFrame(self, device, Config::render.worldScale), scale = lightArt > 0.0f ? WorldLight::scale() : Config::render.worldScale;
+        const bool ownWorld = Config::ddraw.nvrhi && (scale > 1.0f || lightArt > 0.0f) && proxy && device == proxy;
         if (ownWorld)
         {
             proxy->syncBatch();
-            DDrawRhi::World::begin(proxy->real(), Config::render.worldScale, lightArt);
+            DDrawRhi::World::begin(proxy->real(), scale, lightArt);
             const DDrawRhi::Device* real = DDrawRhi::Device::from(proxy->real());
-            WorldLight::began(lightArt > 0.0f && real && real->lit());
+            WorldLight::began(lightArt > 0.0f && real && real->lit(), real && real->starved());
         }
         if (proxy && device == proxy)
         {
@@ -503,7 +505,9 @@ namespace
             rhiDevice->setWorldView(true);
         }
         Profiler::worldDrawn();
+        ViewEdge::beginFrame(self);
         g_origWorldRender(self, edx, device);
+        Crowd::rest();
         // The batch's last draw (the world's last statics) goes out before the world view ends: drawn after it, it
         // was sampled as the interface is (the game's mip filter: the nearest level, not SpriteMips' blend).
         if (proxy && device == proxy)

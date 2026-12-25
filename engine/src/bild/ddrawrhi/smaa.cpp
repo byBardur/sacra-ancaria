@@ -4,6 +4,7 @@
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/device.h"
 #include "ddrawrhi/luce.h"
+#include "ddrawrhi/pipelines.h"
 #include "rhi/rhi.h"
 #include "log.h"
 
@@ -101,7 +102,9 @@ namespace DDrawRhi::Smaa
             return true;
         }
 
-        nvrhi::GraphicsPipelineHandle pipeline(nvrhi::IShader* vs, nvrhi::IShader* ps, nvrhi::IFramebuffer* fb)
+        constexpr nvrhi::Format kEdges = nvrhi::Format::RG8_UNORM, kWeights = nvrhi::Format::RGBA8_UNORM;
+
+        nvrhi::GraphicsPipelineDesc description(nvrhi::IShader* vs, nvrhi::IShader* ps)
         {
             nvrhi::GraphicsPipelineDesc desc;
             desc.VS = vs;
@@ -110,7 +113,7 @@ namespace DDrawRhi::Smaa
             desc.bindingLayouts = {g.layout};
             desc.renderState.rasterState.setCullNone();
             desc.renderState.depthStencilState.setDepthTestEnable(false).setDepthWriteEnable(false);
-            return Context::device()->createGraphicsPipeline(desc, fb->getFramebufferInfo());
+            return desc;
         }
 
         nvrhi::BindingSetHandle bindings(nvrhi::ITexture* t0, nvrhi::ITexture* t1, nvrhi::ITexture* t2)
@@ -155,8 +158,8 @@ namespace DDrawRhi::Smaa
                 }
             }
             g.color = rt(t.format, "smaa color", false);
-            g.edges = rt(nvrhi::Format::RG8_UNORM, "smaa edges", true);
-            g.weights = rt(nvrhi::Format::RGBA8_UNORM, "smaa weights", true);
+            g.edges = rt(kEdges, "smaa edges", true);
+            g.weights = rt(kWeights, "smaa weights", true);
             if (!g.color || !g.edges || !g.weights)
             {
                 LOG("NVRHI backend: SMAA: its {}x{} textures could not be created", t.width, t.height);
@@ -167,10 +170,10 @@ namespace DDrawRhi::Smaa
             g.weightsFb = dev->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(g.weights));
             for (int i = 0; i < kPresets; ++i)
             {
-                g.edgePipeline[i] = pipeline(g.edgeVS, g.edgePS[i], g.edgesFb);
-                g.weightPipeline[i] = pipeline(g.weightVS[i], g.weightPS[i], g.weightsFb);
+                g.edgePipeline[i] = Pipelines::get(description(g.edgeVS, g.edgePS[i]), g.edgesFb->getFramebufferInfo());
+                g.weightPipeline[i] = Pipelines::get(description(g.weightVS[i], g.weightPS[i]), g.weightsFb->getFramebufferInfo());
             }
-            g.blendPipeline = pipeline(g.blendVS, g.blendPS, Context::framebuffer(target, nullptr));
+            g.blendPipeline = Pipelines::get(description(g.blendVS, g.blendPS), Context::framebuffer(target, nullptr)->getFramebufferInfo());
             g.edgeSet = bindings(g.color, only, Context::whiteTexture());
             g.only = only;
             g.weightSet = bindings(g.edges, g.area, g.search);
@@ -192,6 +195,20 @@ namespace DDrawRhi::Smaa
             cmd->setGraphicsState(state);
             cmd->draw(nvrhi::DrawArguments().setVertexCount(3));
         }
+    }
+
+    void expect(nvrhi::Format target)
+    {
+        if (!init())
+        {
+            return;
+        }
+        for (int i = 0; i < kPresets; ++i)
+        {
+            Pipelines::expect(description(g.edgeVS, g.edgePS[i]), nvrhi::FramebufferInfo().addColorFormat(kEdges));
+            Pipelines::expect(description(g.weightVS[i], g.weightPS[i]), nvrhi::FramebufferInfo().addColorFormat(kWeights));
+        }
+        Pipelines::expect(description(g.blendVS, g.blendPS), nvrhi::FramebufferInfo().addColorFormat(target));
     }
 
     bool apply(IDirect3DDevice7* device, int preset)

@@ -130,8 +130,8 @@ namespace nvrhi::d3d12
                 break;
 
             case CpuAccessMode::Write:
-                heapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
-                initialState = D3D12_RESOURCE_STATE_GENERIC_READ;
+                heapProps.Type = m_Context.uploadsInVideoMemory ? D3D12_HEAP_TYPE_GPU_UPLOAD : D3D12_HEAP_TYPE_UPLOAD;     // Ancaria
+                initialState = m_Context.uploadsInVideoMemory ? D3D12_RESOURCE_STATE_COMMON : D3D12_RESOURCE_STATE_GENERIC_READ;
                 break;
         }
 
@@ -145,6 +145,28 @@ namespace nvrhi::d3d12
         }
 
         HRESULT res;
+        const auto commit = [&]() -> HRESULT    // Ancaria: called again when the GPU's memory has no room for it
+        {
+            if (m_EnhancedBarriersSupported)
+            {
+                return m_Context.device10->CreateCommittedResource3(
+                    &heapProps,
+                    heapFlags,
+                    &resourceDesc,
+                    D3D12_BARRIER_LAYOUT_UNDEFINED,
+                    nullptr,
+                    nullptr,
+                    0, nullptr,
+                    IID_PPV_ARGS(&buffer->resource));
+            }
+            return m_Context.device->CreateCommittedResource(
+                &heapProps,
+                heapFlags,
+                reinterpret_cast<D3D12_RESOURCE_DESC*>(&resourceDesc), // layout of DESC matches the beginning of DESC1
+                initialState,
+                nullptr,
+                IID_PPV_ARGS(&buffer->resource));
+        };
         if (d.sharesMemory && m_Context.allocator && !isShared && buffer->desc.cpuAccess == CpuAccessMode::None)
         {
             // sacred-bild: placed in one of D3D12 Memory Allocator's heaps (TextureDesc::sharesMemory).
@@ -162,27 +184,15 @@ namespace nvrhi::d3d12
                     initialState, nullptr, &buffer->placed.allocation, IID_PPV_ARGS(&buffer->resource));
             }
         }
-        else if (m_EnhancedBarriersSupported)
-        {
-            res = m_Context.device10->CreateCommittedResource3(
-                &heapProps,
-                heapFlags,
-                &resourceDesc,
-                D3D12_BARRIER_LAYOUT_UNDEFINED,
-                nullptr,
-                nullptr,
-                0, nullptr,
-                IID_PPV_ARGS(&buffer->resource));
-        }
         else
         {
-            res = m_Context.device->CreateCommittedResource(
-                &heapProps,
-                heapFlags,
-                reinterpret_cast<D3D12_RESOURCE_DESC*>(&resourceDesc), // layout of DESC matches the beginning of DESC1
-                initialState,
-                nullptr,
-                IID_PPV_ARGS(&buffer->resource));
+            res = commit();
+            if (FAILED(res) && heapProps.Type == D3D12_HEAP_TYPE_GPU_UPLOAD)
+            {
+                heapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
+                initialState = D3D12_RESOURCE_STATE_GENERIC_READ;
+                res = commit();
+            }
         }
 
         if (FAILED(res))

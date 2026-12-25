@@ -20,6 +20,7 @@ namespace Film
     // False: there is none yet.
     bool draw(IDirect3DDevice7* device);
     bool finished();        // at its end, or broken
+    bool broken();          // it stopped before its end: this card, or the memory that is left, doesn't do for it
     int pictures();         // new ones drawn until now
     double position();      // seconds, as its sound goes
     // Gives everything back; the log says how it went.

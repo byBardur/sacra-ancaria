@@ -368,13 +368,16 @@ namespace
         static constexpr int kMax = 6;
 
         static bool page(const Corners& c) { return c.group == 0 || c.group == 1; }
-        // `steep`: what the sample ends, a layer, shows (Cliffs::steep), 2 bits from bit 22.
-        void add(const Corners& c, uint32_t role, uint32_t steep = 0)
+        // `steep`: what the sample ends, a layer, shows (Cliffs::steep), 2 bits from bit 22. `gloss`: Cliffs::gloss of it. `def`:
+        // the tile definition the sample is of.
+        void add(const Corners& c, uint32_t role, uint32_t steep, uint32_t gloss, uint32_t def)
         {
+            const uint8_t tone = Config::render.luce && Config::render.groundHeights && g.textures->arrays() ? Cliffs::lightness(def) : uint8_t(0);
             for (int i = 0; i < 4; ++i)
             {
                 v[i].uv[samples][0] = c.u[i];
-                v[i].uv[samples][1] = c.v[i];
+                v[i].uv[samples][1] = c.v[i] + 2.0f * static_cast<float>(tone);
+                v[i].diffuse |= gloss << (8 + 4 * samples);
                 v[i].roles |= role << (2 * samples) | (c.group == 1 ? 1u << (16 + samples) : 0u);
                 if (samples)
                 {
@@ -385,9 +388,13 @@ namespace
         }
     };
 
-    // `steep`: Cliffs::steep of what a layer shows; the quads of sheet arrays name no table entries, it takes their place (ff.hlsl).
+    // How what tile definition `def` shows takes the light: Cliffs::steep and, above it, Cliffs::gloss (0 not told). The quads of sheet arrays
+    // name no table entries, it takes their place (ff.hlsl's GROUND_STEEP).
+    uint32_t glossOf(uint32_t def) { return Config::render.luce && Config::render.groundGloss ? Cliffs::gloss(def) : 0u; }
+    uint32_t surface(uint32_t def) { return Config::render.luce ? Cliffs::steep(def) | glossOf(def) << 4 : 0u; }
+
     void appendQuad(SectorCache& c, Group& gr, const float (&x)[4], const float (&y)[4], const DWORD (&diffuse)[4],
-        const Corners& stage0, const Corners* stage1, uint32_t steep = 0)
+        const Corners& stage0, const Corners* stage1, uint32_t shows)
     {
         for (int i = 0; i < 4; ++i)
         {
@@ -399,7 +406,7 @@ namespace
             v.v0 = stage0.v[i];
             v.u1 = stage1 ? stage1->u[i] : 0.0f;
             v.v1 = stage1 ? stage1->v[i] : 0.0f;
-            v.slots = stage0.entry | (stage1 ? stage1->entry << 16 : 0u) | (g.textures->arrays() ? steep : 0u);
+            v.slots = stage0.entry | (stage1 ? stage1->entry << 16 : 0u) | (g.textures->arrays() ? shows : 0u);
             gr.vertices.push_back(v);
         }
         grow(c, x, y);
@@ -497,9 +504,9 @@ namespace
             {
                 one->v[i].x = x[i];
                 one->v[i].y = y[i];
-                one->v[i].diffuse = diffuse[i];
+                one->v[i].diffuse = light[kCornerByte[i]];
             }
-            one->add(base, 1);
+            one->add(base, 1, 0, glossOf(static_cast<uint32_t>(key.def)), static_cast<uint32_t>(key.def));
             float wall[4];
             if (Config::render.luce && walls(c, slot, t, wall))
             {
@@ -513,7 +520,7 @@ namespace
         else
         {
             appendQuad(c, group(c, 0, base.group, -1), x, y, shade(static_cast<uint32_t>(key.def)), base, nullptr,
-                Config::render.luce ? Cliffs::steep(static_cast<uint32_t>(key.def)) : 0u);
+                surface(static_cast<uint32_t>(key.def)));
         }
         bool overflow = !one;
 
@@ -553,10 +560,11 @@ namespace
             if (!overflow && one->samples + (twoTextures ? 2 : 1) <= OneTile::kMax && OneTile::page(c0) &&
                 (!twoTextures || OneTile::page(c1)))
             {
-                one->add(c0, twoTextures ? 2 : 1, twoTextures ? 0 : steep);
+                const uint32_t gloss = glossOf(a);
+                one->add(c0, twoTextures ? 2 : 1, twoTextures ? 0 : steep, twoTextures ? 0 : gloss, a);
                 if (twoTextures)
                 {
-                    one->add(c1, 3, steep);
+                    one->add(c1, 3, steep, gloss, second);
                 }
             }
             else
@@ -573,7 +581,7 @@ namespace
                 last0 = c0.group;
                 last1 = second1;
                 appendQuad(c, group(c, static_cast<uint16_t>(1 + pass), c0.group, second1), x, y,
-                    shade(a), c0, twoTextures ? &c1 : nullptr, steep);
+                    shade(a), c0, twoTextures ? &c1 : nullptr, surface(a));
             }
             id = next;
         }

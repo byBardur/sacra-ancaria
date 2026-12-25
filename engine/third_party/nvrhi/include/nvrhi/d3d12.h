@@ -157,6 +157,10 @@ namespace nvrhi::d3d12
         // when createTexture returns.
         bool queuedResidency = true;
 
+        // Ancaria: what the CPU writes for the GPU (CpuAccessMode::Write, the command lists' uploads) lies in the GPU's own memory, a heap of
+        // D3D12_HEAP_TYPE_GPU_UPLOAD, and in the CPU's when there is no room. Only for a device with GPUUploadHeapSupported (D3D12_OPTIONS16).
+        bool uploadsInVideoMemory = false;
+
         // Cluster operations run through the DXR cluster API when it is enabled and supported, otherwise
         // through NVAPI. Query Feature::RayTracingClusters with RayTracingClustersFeatureInfo
         // for the API in use.

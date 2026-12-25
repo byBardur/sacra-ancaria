@@ -26,6 +26,7 @@ namespace DDrawRhi::AncariaPack
             std::vector<HANDLE> files;
             std::vector<Picture> pictures;      // by name; `none`: the file it is in
             std::vector<Drawing> drawings;      // by number
+            std::vector<uint32_t> places;       // a drawing's place in `drawings` by its number, one more than it is; 0: there is none
         };
 
         bool readAt(HANDLE file, uint64_t offset, void* into, uint32_t bytes)
@@ -150,7 +151,17 @@ namespace DDrawRhi::AncariaPack
 
         const Pack& pack()
         {
-            static const Pack* const made = new Pack(open());      // never freed: worker threads read it until the end
+            // Never freed: worker threads read it until the end.
+            static const Pack* const made = [] {
+                Pack* const p = new Pack(open());
+                // Asked for every object of every frame. No number is higher than the game has pictures.
+                for (size_t i = 0; i < p->drawings.size() && p->drawings[i].number < 0x20000; ++i)
+                {
+                    p->places.resize(p->drawings[i].number + 1);
+                    p->places.back() = static_cast<uint32_t>(i) + 1;
+                }
+                return p;
+            }();
             return *made;
         }
     }
@@ -184,9 +195,9 @@ namespace DDrawRhi::AncariaPack
 
     const Drawing* drawing(uint32_t number)
     {
-        const std::vector<Drawing>& all = pack().drawings;
-        const auto it = std::lower_bound(all.begin(), all.end(), number, [](const Drawing& a, uint32_t n) { return a.number < n; });
-        return it != all.end() && it->number == number ? &*it : nullptr;
+        const Pack& p = pack();
+        const uint32_t place = number < p.places.size() ? p.places[number] : 0;
+        return place ? &p.drawings[place - 1] : nullptr;
     }
 
     bool read(const Picture& picture, std::vector<uint8_t>& color, std::vector<uint8_t>* relief)

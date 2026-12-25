@@ -26,6 +26,8 @@ namespace Footprints
     // Around the draw of an object's model; `type`: what it is (Creature.pak), for the mounts of ours whose bones mean something else.
     void begin(uint32_t id, uint32_t type);
     void posed(const void* skeleton);   // GpuSkin's deform hook: its bones as they are drawn (the first with feet counts)
+    // ... or a body of ours, on two legs (crowd.h): its left foot and the tip of it, its right one, its head, in the models' space.
+    void posed(const float (&marks)[5][3]);
     bool found();                       // ... it has feet: end() is to be called
     // `takes`: how much of its snow lies there; `painted`: how white the game has painted the ground.
     void end(const Place& place, float takes, float painted);

@@ -42,6 +42,9 @@ namespace Gioco
         bool installed = false;     // the sheets in the size and format of the remaster installed in the game (twice, 32 bit)
         std::vector<std::array<int, 3>> tableLights;    // more lights in the game's table: x, y from the hero, radius (0: the hero's)
         bool heroOnCard = false;    // the hero skinned by bones on the graphics card, as SacredBild draws the game's characters
+        bool heroDances = false;    // ... by bones that move: --eroe-balla
+        double heroMoment = 0.0;    // ... where in the dance, in seconds
+        bool heroUnknown = false;   // ... and nobody says that it is the one of the last frame
         int budgetMB = 0;           // the texture manager's budget, counted as the game does; 0: nothing is let go
     };
     extern Settings settings;
@@ -88,6 +91,7 @@ namespace Gioco
         // As objects2 and the first object pass draw one entry; `liquid`: that pass.
         void sprite(const Entry& entry, bool liquid);
         void miniature(const Entry& entry, bool liquid);
+        void shadow(const Entry& entry);
         void water();
     }
     // A character in the middle of the view (eroe.cpp), from a file of motore\esplora\esporta_eroe.py.

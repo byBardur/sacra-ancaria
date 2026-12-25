@@ -2,6 +2,7 @@
 #include "game/media_events.h"
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/device.h"
+#include "diag/silence.h"
 #include "rhi/rhi.h"
 #include "log.h"
 
@@ -144,6 +145,10 @@ namespace
             BSTR url = SysAllocString(file.c_str());
             hr = g.engine->SetSource(url);
             SysFreeString(url);
+        }
+        if (SUCCEEDED(hr) && Silence::on())
+        {
+            hr = g.engine->SetMuted(TRUE);
         }
         if (SUCCEEDED(hr))
         {
@@ -329,6 +334,11 @@ bool Film::draw(IDirect3DDevice7* device)
 bool Film::finished()
 {
     return !g.engine || g.failed || g.events->error.load() != S_OK || g.events->ended.load();
+}
+
+bool Film::broken()
+{
+    return g.failed || (g.events && g.events->error.load() != S_OK);
 }
 
 int Film::pictures()

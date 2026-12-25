@@ -1,9 +1,135 @@
 # Patch notes of Sacra Ancaria
 
-The launcher shows these lines as soon as it opens. One block for each version, the newest first: `## version | day`; only the day, for news without a new version.
+The launcher shows these lines as soon as it opens. One block for each version, the newest first: `## version | day`; only the day, for news without a new version. A fourth number stands on a line of its own.
 In it one thing after the other, each said once in every language: `language: title | text | more`, and an empty line between two things. The first page has the title and the text, the page
 with all the versions the rest too. After `### Nuova Ancaria` come those that are only there.
 The whole list, in English: [CHANGELOG.md](CHANGELOG.md).
+
+## 0.9.4 | 2026-12-25
+
+0.9.4.1
+
+it: Neve e pioggia restano fuori | Sotto tetti, portici e tende adesso è asciutto. | La neve si ferma sulla soglia, e nella giungla non nevica più.
+en: Snow and rain stay outside | Under roofs, arcades and tents it is dry now. | Snow stops at the threshold, and in the jungle it no longer snows.
+de: Schnee und Regen bleiben draußen | Unter Dächern, Arkaden und Zelten ist es jetzt trocken. | Der Schnee endet an der Schwelle, und im Dschungel schneit es nicht mehr.
+fr: La neige et la pluie restent dehors | Sous les toits, les arcades et les tentes, on est maintenant au sec. | La neige s'arrête au seuil, et il ne neige plus dans la jungle.
+es: La nieve y la lluvia se quedan fuera | Bajo tejados, soportales y tiendas ahora está seco. | La nieve se detiene en el umbral, y en la selva ya no nieva.
+pl: Śnieg i deszcz zostają na zewnątrz | Pod dachami, arkadami i namiotami jest teraz sucho. | Śnieg kończy się na progu, a w dżungli już nie pada.
+cs: Sníh a déšť zůstávají venku | Pod střechami, podloubím a stany je teď sucho. | Sníh končí na prahu a v džungli už nesněží.
+ja: 雪と雨は屋外だけに | 屋根や回廊、テントの下は濡れなくなりました。 | 雪は戸口で止まり、ジャングルにはもう降りません。
+pt: Neve e chuva ficam do lado de fora | Sob telhados, arcadas e tendas agora está seco. | A neve para na soleira, e na selva não neva mais.
+
+it: Acqua più vera | Onde ognuna per conto suo, riflessi sotto navi e ponti, rive bagnate senza bordi scuri. | Le cascate cadono tutte d'un pezzo.
+en: Truer water | Waves that go their own ways, reflections under ships and bridges, wet shores without dark edges. | Waterfalls come down as one.
+de: Echteres Wasser | Wellen, die eigene Wege gehen, Spiegelungen unter Schiffen und Brücken, nasse Ufer ohne dunkle Ränder. | Wasserfälle stürzen wie aus einem Guss.
+fr: Une eau plus vraie | Des vagues qui vont chacune leur chemin, des reflets sous les navires et les ponts, des rives mouillées sans bords sombres. | Les cascades tombent d'un seul tenant.
+es: Agua más real | Olas que van cada una por su lado, reflejos bajo barcos y puentes, orillas mojadas sin bordes oscuros. | Las cascadas caen de una pieza.
+pl: Prawdziwsza woda | Każda fala płynie po swojemu, pod statkami i mostami widać odbicia, a mokre brzegi nie mają już ciemnych krawędzi. | Wodospady spadają jednym strumieniem.
+cs: Skutečnější voda | Každá vlna běží po svém, pod loděmi a mosty jsou odrazy a mokré břehy už nemají tmavé okraje. | Vodopády padají v jednom proudu.
+ja: 本物らしい水 | 波はそれぞれに動き、船や橋の下に姿が映り、濡れた岸辺の黒い縁も消えました。 | 滝はひと続きに流れ落ちます。
+pt: Água mais real | Cada onda segue o seu caminho, há reflexos sob navios e pontes, e as margens molhadas não têm mais bordas escuras. | As cachoeiras caem inteiras.
+
+it: Altri 8.200 disegni rifatti | Case, alberi, rocce, navi e mobili, al doppio dei dettagli. | Per questo l'aggiornamento è grande.
+en: 8,200 more pictures repainted | Houses, trees, rocks, ships and furniture, at twice the detail. | That is why this update is a big one.
+de: Weitere 8.200 Bilder neu gemalt | Häuser, Bäume, Felsen, Schiffe und Möbel, mit doppelt so vielen Details. | Deshalb ist dieses Update groß.
+fr: 8 200 dessins de plus refaits | Maisons, arbres, rochers, navires et meubles, deux fois plus détaillés. | C'est pourquoi cette mise à jour est grosse.
+es: 8.200 dibujos más rehechos | Casas, árboles, rocas, barcos y muebles, con el doble de detalle. | Por eso esta actualización es grande.
+pl: Kolejne 8 200 rysunków od nowa | Domy, drzewa, skały, statki i meble, dwa razy bardziej szczegółowe. | Dlatego ta aktualizacja jest duża.
+cs: Dalších 8 200 kreseb nově | Domy, stromy, skály, lodě a nábytek, dvakrát podrobnější. | Proto je tahle aktualizace velká.
+ja: さらに 8,200 点を描き直し | 家、木、岩、船、家具が2倍の細かさになりました。 | そのため、今回のアップデートは大きめです。
+pt: Mais 8.200 desenhos refeitos | Casas, árvores, rochas, navios e móveis, com o dobro dos detalhes. | Por isso esta atualização é grande.
+
+it: Personaggi in rilievo | Pieghe, borchie e metallo prendono la luce, su eroi, creature e armature. | E i contorni restano fermi mentre camminano.
+en: Characters with relief | Folds, studs and metal catch the light, on heroes, creatures and armour. | And their outlines stay steady while they walk.
+de: Figuren mit Relief | Falten, Nieten und Metall fangen das Licht, bei Helden, Kreaturen und Rüstungen. | Und ihre Umrisse bleiben auch beim Gehen ruhig.
+fr: Des personnages en relief | Plis, clous et métal accrochent la lumière, sur les héros, les créatures et les armures. | Et leurs contours restent nets quand ils marchent.
+es: Personajes con relieve | Pliegues, tachuelas y metal recogen la luz, en héroes, criaturas y armaduras. | Y sus contornos se mantienen firmes al caminar.
+pl: Plastyczne postacie | Fałdy, ćwieki i metal łapią światło: na bohaterach, stworach i zbrojach. | A ich krawędzie nie drgają podczas chodzenia.
+cs: Plastické postavy | Záhyby, cvočky a kov chytají světlo: na hrdinech, tvorech i zbrojích. | A jejich obrysy se při chůzi nechvějí.
+ja: 立体感のあるキャラクター | 服のひだ、鋲、金属が光を受けます。英雄も、怪物も、鎧も。 | 歩いている間も輪郭がちらつきません。
+pt: Personagens com relevo | Dobras, rebites e metal pegam a luz, em heróis, criaturas e armaduras. | E os contornos ficam firmes enquanto andam.
+
+it: Ombre, fuoco e magie | Gli alberi fanno di nuovo ombra, e un drago la fa da drago. Fuoco e magie rischiarano intorno. | E tengono il loro colore, invece di diventare una macchia bianca.
+en: Shadows, fire and spells | Trees cast their shadow again, and a dragon's is as big as a dragon. Fire and spells light what is around them. | And they keep their colour instead of turning into a white blot.
+de: Schatten, Feuer und Zauber | Bäume werfen wieder Schatten, und der eines Drachen ist so groß wie ein Drache. Feuer und Zauber erhellen ihre Umgebung. | Und sie behalten ihre Farbe, statt zu einem weißen Fleck zu werden.
+fr: Ombres, feu et sorts | Les arbres font de nouveau de l'ombre, et celle d'un dragon est à sa taille. Le feu et les sorts éclairent ce qui les entoure. | Et ils gardent leur couleur au lieu de devenir une tache blanche.
+es: Sombras, fuego y hechizos | Los árboles vuelven a dar sombra, y la de un dragón es tan grande como él. El fuego y los hechizos iluminan alrededor. | Y conservan su color, en vez de volverse una mancha blanca.
+pl: Cienie, ogień i zaklęcia | Drzewa znów rzucają cień, a cień smoka jest wielki jak smok. Ogień i zaklęcia rozjaśniają otoczenie. | I zachowują swój kolor, zamiast zmieniać się w białą plamę.
+cs: Stíny, oheň a kouzla | Stromy zase vrhají stín a ten dračí je velký jako drak. Oheň a kouzla osvětlují své okolí. | A drží si svou barvu, místo aby se změnily v bílou skvrnu.
+ja: 影と火と魔法 | 木々がまた影を落とし、ドラゴンの影はドラゴンの大きさに。火と魔法は周りを照らします。 | 白くつぶれず、本来の色を保ちます。
+pt: Sombras, fogo e magias | As árvores voltam a fazer sombra, e a de um dragão é grande como ele. Fogo e magias iluminam o que está em volta. | E mantêm a sua cor, em vez de virar uma mancha branca.
+
+it: Cascate, bandiere e fiamme fluide | Non vanno più a scatti da un disegno all'altro.
+en: Smooth waterfalls, banners, flames | They no longer jump from one picture to the next.
+de: Flüssige Wasserfälle, Banner, Flammen | Sie springen nicht mehr von einem Bild zum nächsten.
+fr: Cascades, bannières, flammes fluides | Elles ne sautent plus d'une image à l'autre.
+es: Cascadas, estandartes y llamas fluidas | Ya no saltan de un dibujo al siguiente.
+pl: Płynne wodospady, sztandary, płomienie | Nie przeskakują już z obrazka na obrazek.
+cs: Plynulé vodopády, prapory a plameny | Už neskáčou z jednoho obrázku na druhý.
+ja: 滝、旗、炎がなめらかに | 絵から絵へと飛ぶような動きがなくなりました。
+pt: Cachoeiras, bandeiras e chamas fluidas | Não pulam mais de um desenho para o outro.
+
+it: Terreni che si incontrano | L'erba entra prima nelle fughe del selciato, e il suolo al sole rischiara i muri intorno. | Con la pioggia la pietra luccica, la terra si scurisce soltanto.
+en: Grounds that meet | Grass gets into the joints of the paving first, and sunlit ground brightens the walls around it. | In the rain stone shines, while earth only darkens.
+de: Böden, die ineinander übergehen | Gras dringt zuerst in die Fugen des Pflasters, und besonnter Boden hellt die Mauern ringsum auf. | Im Regen glänzt der Stein, Erde wird nur dunkler.
+fr: Des sols qui se rejoignent | L'herbe gagne d'abord les joints des pavés, et le sol au soleil éclaire les murs voisins. | Sous la pluie la pierre brille, la terre ne fait que foncer.
+es: Suelos que se encuentran | La hierba entra primero en las juntas del empedrado, y el suelo al sol aclara los muros cercanos. | Con la lluvia la piedra brilla; la tierra solo se oscurece.
+pl: Podłoża, które się przenikają | Trawa wchodzi najpierw w szczeliny bruku, a nasłoneczniona ziemia rozjaśnia pobliskie mury. | W deszczu kamień lśni, a ziemia tylko ciemnieje.
+cs: Povrchy, které se prolínají | Tráva vrůstá nejdřív do spár dlažby a osluněná zem projasňuje okolní zdi. | V dešti se kámen leskne, hlína jen ztmavne.
+ja: なじみ合う地面 | 草はまず石畳の目地に入り込み、日の当たる地面は周りの壁を明るくします。 | 雨の日は石が光り、土は色が濃くなるだけです。
+pt: Terrenos que se encontram | A grama entra primeiro nas juntas do calçamento, e o chão ao sol clareia as paredes em volta. | Na chuva a pedra brilha, e a terra só escurece.
+
+it: Più leggero | Su una scheda video modesta la luce nuova costa circa la metà, e il processore lavora meno. | Se non basta, il mondo si disegna un po' più piccolo e torna a misura piena con gli ultimi fotogrammi.
+en: Lighter | On a modest graphics card the new light costs about half, and the processor has less to do. | If that is not enough, the world is drawn a little smaller, and the last frames bring it back to full size.
+de: Genügsamer | Auf einer schwachen Grafikkarte kostet das neue Licht etwa die Hälfte, und der Prozessor hat weniger zu tun. | Reicht das nicht, wird die Welt etwas kleiner gezeichnet, und die letzten Bilder bringen sie wieder auf volle Größe.
+fr: Plus léger | Sur une carte graphique modeste, la nouvelle lumière coûte environ moitié moins, et le processeur travaille moins. | Si cela ne suffit pas, le monde est dessiné un peu plus petit, et les dernières images le ramènent à sa taille.
+es: Más ligero | En una tarjeta gráfica modesta la luz nueva cuesta cerca de la mitad, y el procesador trabaja menos. | Si no basta, el mundo se dibuja algo más pequeño y los últimos fotogramas lo devuelven a su tamaño.
+pl: Lżej dla komputera | Na słabszej karcie graficznej nowe światło kosztuje mniej więcej połowę, a procesor ma mniej pracy. | Jeśli to nie wystarczy, świat jest rysowany nieco mniejszy, a ostatnie klatki przywracają mu pełny rozmiar.
+cs: Méně náročné | Na slabší grafické kartě stojí nové světlo asi polovinu a procesor má méně práce. | Když to nestačí, svět se kreslí o něco menší a poslední snímky ho vrátí do plné velikosti.
+ja: より軽く | 性能の低いグラフィックカードでは、新しい光の負荷がおよそ半分に。プロセッサの仕事も減りました。 | それでも足りないときは、世界を少し小さく描き、直前の数コマを合わせて元の大きさに戻します。
+pt: Mais leve | Em uma placa de vídeo modesta a luz nova custa cerca da metade, e o processador trabalha menos. | Se não bastar, o mundo é desenhado um pouco menor, e os últimos quadros o trazem de volta ao tamanho certo.
+
+it: Niente scatti la prima volta | Magie ed effetti si preparano mentre sei nel menu. | Prima il gioco si fermava un attimo quando ne compariva uno nuovo.
+en: No stops the first time | Spells and effects are made ready while you are in the menu. | Before, the game halted for a moment whenever a new one appeared.
+de: Kein Stocken beim ersten Mal | Zauber und Effekte werden vorbereitet, während Sie im Menü sind. | Vorher hielt das Spiel kurz an, sobald ein neuer erschien.
+fr: Plus d'à-coups la première fois | Sorts et effets se préparent pendant que vous êtes dans le menu. | Avant, le jeu s'arrêtait un instant dès qu'un nouveau apparaissait.
+es: Sin tirones la primera vez | Hechizos y efectos se preparan mientras estás en el menú. | Antes el juego se paraba un instante cuando aparecía uno nuevo.
+pl: Bez przycięć za pierwszym razem | Zaklęcia i efekty przygotowują się, gdy jesteś w menu. | Wcześniej gra stawała na chwilę, gdy pojawiało się coś nowego.
+cs: Bez zaseknutí napoprvé | Kouzla a efekty se připraví, zatímco jste v menu. | Dřív se hra na okamžik zastavila, když se objevilo nové.
+ja: 初回の引っかかりなし | 魔法や効果は、メニュー画面の間に準備されます。 | これまでは、新しいものが現れるたびに一瞬止まっていました。
+pt: Sem travadas na primeira vez | Magias e efeitos são preparados enquanto você está no menu. | Antes, o jogo parava por um instante quando aparecia um novo.
+
+it: Filmati | Se uno non si riesce a leggere, quello del gioco va avanti dallo stesso secondo. | Prima veniva saltato.
+en: Films | If one cannot be played, the game's own goes on from the same second. | Before, it was skipped.
+de: Filme | Lässt sich einer nicht abspielen, läuft der des Spiels ab derselben Sekunde weiter. | Vorher wurde er übersprungen.
+fr: Films | Si l'un d'eux ne peut pas être lu, celui du jeu prend la suite à la même seconde. | Avant, il était sauté.
+es: Vídeos | Si uno no se puede reproducir, sigue el del juego desde el mismo segundo. | Antes se saltaba.
+pl: Filmy | Jeśli któregoś nie da się odtworzyć, od tej samej sekundy leci dalej film z gry. | Wcześniej był pomijany.
+cs: Filmy | Když některý nejde přehrát, od stejné vteřiny pokračuje film ze hry. | Dřív se přeskočil.
+ja: ムービー | 再生できないときは、ゲーム本来のムービーが同じ秒から続きます。 | これまでは飛ばされていました。
+pt: Filmes | Se um não puder ser reproduzido, o do jogo continua a partir do mesmo segundo. | Antes, era pulado.
+
+### Nuova Ancaria
+
+it: Città popolose | In 28 fra città e villaggi c'è più gente: al mercato, al pozzo, sulle panchine, per strada. | È solo da guardare: non ci si parla e non si combatte. Si accende e si spegne nelle opzioni, anche in Vanilla.
+en: Crowded towns | 28 towns and villages have more people: at the market, at the well, on the benches, on their way home. | They are only to look at: nobody talks to them or fights them. The options turn them on and off, in Vanilla too.
+de: Belebte Städte | In 28 Städten und Dörfern sind mehr Leute: auf dem Markt, am Brunnen, auf den Bänken, unterwegs. | Nur zum Ansehen: Man kann sie weder ansprechen noch angreifen. An und aus geht es in den Optionen, auch in Vanilla.
+fr: Villes animées | 28 villes et villages ont plus de monde : au marché, au puits, sur les bancs, en chemin. | Pour le plaisir des yeux : on ne peut ni leur parler ni les attaquer. Cela s'allume et s'éteint dans les options, même en Vanilla.
+es: Ciudades con vida | En 28 ciudades y pueblos hay más gente: en el mercado, en el pozo, en los bancos, por la calle. | Solo para verla: no se puede hablar ni luchar con ella. Se enciende y se apaga en las opciones, también en Vanilla.
+pl: Ludne miasta | W 28 miastach i wioskach jest więcej ludzi: na targu, przy studni, na ławkach, w drodze do domu. | Tylko do oglądania: nie można z nimi rozmawiać ani walczyć. Włącza się to i wyłącza w opcjach, także w Vanilla.
+cs: Rušná města | Ve 28 městech a vesnicích je víc lidí: na trhu, u studny, na lavičkách, cestou domů. | Jen na pohled: nedá se s nimi mluvit ani bojovat. Zapíná se to a vypíná v nastavení, i ve Vanilla.
+ja: にぎやかな町 | 28の町や村に人が増えました。市場に、井戸に、ベンチに、家路につく道に。 | 眺めるだけで、話しかけたり戦ったりはできません。オプションで切り替えられ、Vanilla でもオンにできます。
+pt: Cidades movimentadas | Em 28 cidades e aldeias há mais gente: no mercado, no poço, nos bancos, a caminho de casa. | Só para ver: não dá para falar nem lutar com ela. Liga e desliga nas opções, também no Vanilla.
+
+it: Monasteri | Qualche suora in più nei due chiostri: chi prega, chi apparecchia, chi passeggia.
+en: Monasteries | A few more nuns in the two cloisters: one prays, one lays the table, one takes a walk.
+de: Klöster | Ein paar Nonnen mehr in den beiden Kreuzgängen: Eine betet, eine deckt den Tisch, eine geht spazieren.
+fr: Les monastères | Quelques religieuses de plus dans les deux cloîtres : l'une prie, une autre met la table, une autre se promène.
+es: Monasterios | Unas monjas más en los dos claustros: una reza, otra pone la mesa, otra pasea.
+pl: Klasztory | Kilka zakonnic więcej w obu krużgankach: jedna się modli, druga nakrywa do stołu, trzecia spaceruje.
+cs: Kláštery | O pár jeptišek víc v obou ambitech: jedna se modlí, druhá prostírá stůl, třetí se prochází.
+ja: 修道院 | 2つの回廊に修道女が少し増えました。祈る人、食卓を整える人、散歩する人。
+pt: Mosteiros | Algumas freiras a mais nos dois claustros: uma reza, outra põe a mesa, outra passeia.
 
 ## 0.9.3 | 2026-12-25
 

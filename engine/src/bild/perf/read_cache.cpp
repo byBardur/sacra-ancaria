@@ -10,6 +10,8 @@
 #include <cstring>
 #include <list>
 #include <memory>
+#include <new>
+#include <optional>
 #include <unordered_map>
 
 namespace
@@ -48,6 +50,14 @@ namespace
 
     // One lock for all: the game reads these files from its render thread and its loader threads, never much at once.
     SRWLOCK g_lock = SRWLOCK_INIT;
+    // Holds it as long as it lives: also when memory runs out in between. Left locked, the next read would wait for ever.
+    struct Locked
+    {
+        Locked() { AcquireSRWLockExclusive(&g_lock); }
+        ~Locked() { ReleaseSRWLockExclusive(&g_lock); }
+        Locked(const Locked&) = delete;
+        Locked& operator=(const Locked&) = delete;
+    };
     std::unordered_map<HANDLE, File> g_files;
     std::list<Block> g_lru;                                 // most recently used first
 
@@ -78,8 +88,9 @@ namespace
         file.blocks.clear();
     }
 
-    // The block `index` of `file`, read on a miss (one positioned read); null if Windows refuses. Lock held.
+    // The block `index` of `file`, read on a miss (one positioned read); null if Windows refuses or no memory is left. Lock held.
     const Block* block(HANDLE handle, File& file, uint64_t index)
+    try
     {
         if (const auto it = file.blocks.find(index); it != file.blocks.end())
         {
@@ -106,8 +117,20 @@ namespace
             g_lru.pop_back();
         }
         g_lru.push_front(std::move(b));
-        file.blocks[index] = g_lru.begin();
+        try
+        {
+            file.blocks.emplace(index, g_lru.begin());
+        }
+        catch (const std::bad_alloc&)
+        {
+            g_lru.pop_front();
+            return nullptr;
+        }
         return &g_lru.front();
+    }
+    catch (const std::bad_alloc&)
+    {
+        return nullptr;     // the read goes to Windows
     }
 
     // Windows' position set to ours (before a read that goes to Windows). Lock held.
@@ -140,12 +163,20 @@ namespace
             LARGE_INTEGER size = {};
             if (GetFileSizeEx(h, &size))
             {
-                AcquireSRWLockExclusive(&g_lock);
-                File& file = g_files[h];
-                dropBlocks(file);        // a handle value used before
-                file = File{};
-                file.size = static_cast<uint64_t>(size.QuadPart);
-                ReleaseSRWLockExclusive(&g_lock);
+                const Locked locked;
+                if (const auto it = g_files.find(h); it != g_files.end())       // a handle value used before
+                {
+                    dropBlocks(it->second);
+                    g_files.erase(it);
+                }
+                try
+                {
+                    g_files[h].size = static_cast<uint64_t>(size.QuadPart);
+                }
+                catch (const std::bad_alloc&)
+                {
+                    // Not one of ours then: its reads go to Windows.
+                }
             }
         }
         return h;
@@ -157,11 +188,11 @@ namespace
         {
             return g_readFile(handle, buffer, bytes, read, overlapped);
         }
-        AcquireSRWLockExclusive(&g_lock);
+        std::optional<Locked> locked(std::in_place);
         const auto it = g_files.find(handle);
         if (it == g_files.end())
         {
-            ReleaseSRWLockExclusive(&g_lock);
+            locked.reset();
             return g_readFile(handle, buffer, bytes, read, overlapped);
         }
         File& file = it->second;
@@ -189,7 +220,7 @@ namespace
                 file.osPositionValid = file.osPositionValid && n == 0;
                 *read = n;
                 ++g_memoryReads;
-                ReleaseSRWLockExclusive(&g_lock);
+                locked.reset();
                 maybeLog();
                 return TRUE;
             }
@@ -202,17 +233,16 @@ namespace
             file.position += ok ? *read : 0;
             ++g_systemReads;
         }
-        ReleaseSRWLockExclusive(&g_lock);
         return ok;
     }
 
     DWORD WINAPI hookSetFilePointer(HANDLE handle, LONG distance, PLONG distanceHigh, DWORD method)
     {
-        AcquireSRWLockExclusive(&g_lock);
+        std::optional<Locked> locked(std::in_place);
         const auto it = g_files.find(handle);
         if (it == g_files.end() || method > FILE_END)
         {
-            ReleaseSRWLockExclusive(&g_lock);
+            locked.reset();
             return g_setFilePointer(handle, distance, distanceHigh, method);
         }
         File& file = it->second;
@@ -223,7 +253,7 @@ namespace
         const int64_t target = base + move;
         if (target < 0)
         {
-            ReleaseSRWLockExclusive(&g_lock);
+            locked.reset();
             SetLastError(ERROR_NEGATIVE_SEEK);
             return INVALID_SET_FILE_POINTER;
         }
@@ -233,7 +263,7 @@ namespace
             file.osPositionValid = false;
         }
         ++g_seeks;
-        ReleaseSRWLockExclusive(&g_lock);
+        locked.reset();
         if (distanceHigh)
         {
             *distanceHigh = static_cast<LONG>(static_cast<uint64_t>(target) >> 32);
@@ -244,13 +274,14 @@ namespace
 
     BOOL WINAPI hookCloseHandle(HANDLE handle)
     {
-        AcquireSRWLockExclusive(&g_lock);
-        if (const auto it = g_files.find(handle); it != g_files.end())
+        if (const Locked locked; true)
         {
-            dropBlocks(it->second);
-            g_files.erase(it);
+            if (const auto it = g_files.find(handle); it != g_files.end())
+            {
+                dropBlocks(it->second);
+                g_files.erase(it);
+            }
         }
-        ReleaseSRWLockExclusive(&g_lock);
         return g_closeHandle(handle);
     }
 }

@@ -3,6 +3,7 @@
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/device.h"
 #include "ddrawrhi/luce.h"
+#include "ddrawrhi/pipelines.h"
 #include "log.h"
 
 #include "ddrawrhi/shaders/luce_shaders.inc"
@@ -100,7 +101,7 @@ namespace DDrawRhi::Hdr
                 desc.bindingLayouts = {p.layout};
                 desc.renderState.rasterState.setCullNone();
                 desc.renderState.depthStencilState.setDepthTestEnable(false).setDepthWriteEnable(false);
-                p.pipeline = dev->createGraphicsPipeline(desc, info);
+                p.pipeline = Pipelines::get(desc, info);
                 p.format = info.colorFormats[0];
             }
             return p.pipeline != nullptr;
@@ -160,9 +161,11 @@ namespace DDrawRhi::Hdr
         auto set = std::find_if(p.sets.begin(), p.sets.end(), same);
         if (set == p.sets.end())
         {
-            if (p.sets.size() >= 12)
+            // They hold on to their textures: those of another resolution go with the first of the new one.
+            const auto other = [&](const Painter::Set& s) { return s.source->getDesc().width != source->getDesc().width || s.source->getDesc().height != source->getDesc().height; };
+            if (p.sets.size() >= 12 || std::any_of(p.sets.begin(), p.sets.end(), other))
             {
-                p.sets.clear();     // they hold on to their textures
+                p.sets.clear();
             }
             nvrhi::BindingSetDesc desc;
             desc.bindings = {

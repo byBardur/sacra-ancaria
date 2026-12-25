@@ -1,5 +1,33 @@
 # Changes
 
+## 0.9.4.1, beta
+
+The same in both ways to play, Vanilla and Nuova Ancaria:
+
+- **Snow, rain and the light of the sky stay out from under the roofs.** The ground under roofs, arcades, tents and sheds stays dry and dark as it should; the snow stops at the threshold and begins again where the roof ends. Doors and floors no longer turn white, and in the jungle it no longer snows.
+- **The water**: every wave goes its own way instead of all of them running in long rows; ships, bridges and piers are mirrored on their underside too; the shore is wet and thins out, without the dark line around it; films of shallow water in the canyon and in damp meadows fade out as the game meant them to. Waterfalls come down as one piece.
+- **8,200 more pictures of the world repainted** since the last version: houses, trees, rocks, ships, furniture. With them go most of the things that the first versions still showed at the game's own size. That is why this update is a big one. The last pictures come with the next.
+- **Characters** have folds, studs and metal in the light, on heroes, creatures, clothes and armour, and their outlines stay steady while they move. Skin and hair keep their shape. `Figures=0` under `[Render]` in `SacredBild.ini` turns it off.
+- **Shadows**: trees cast theirs again with the new light on, and it turns with the sun; that of a dragon or a golem is as big as the creature, not a thin plate.
+- **Fire and spells** light what is around them, keep their colour and no longer pile up to a white blot with a haze over half the picture.
+- **Waterfalls, banners, flames and water** move between the pictures the game has of them, instead of jumping from one to the next. `SmoothPictures=0` brings the jumps back.
+- **The ground**: where two kinds of it meet, the one that stands higher there shows: grass gets into the joints of the paving first, and its stones go last. When it is wet, paving mirrors the sky and the lamps a little, earth and sand only darken. Sunlit ground brightens the walls, rocks and trees around it, and where crates, feet and walls touch the ground there is a thin dark line.
+- At night, in the rain, the gleam of a lamp on the wet ground fades out instead of ending in a straight line.
+- By day what is bright keeps its hue: the orange sand of the canyon no longer turns to cream.
+- **Lighter.** On the small graphics unit inside my processor the whole new light takes 46 ms instead of 86 at noon in a village at 2560x1440, and 57 instead of 103 at night; on an RTX 4090 1.2 instead of 1.5. Where there is much to draw the processor has a third less to do. Where a graphics card still cannot keep up, the world is drawn a little smaller and the last frames together bring it back to full size; portraits, texts and windows always stay at full size.
+- What an effect needs is made ready while the start page is open. Before, the game halted for a moment whenever one appeared for the first time.
+- A film that cannot be played, for want of memory above all, gives way to the game's own from the same second on. Before, it was skipped.
+- A game loaded over another one no longer keeps the snow of the one before for a minute.
+- A picture that could not be read no longer stays invisible: it is read again, and if that does not help the game's own takes its place. More faults of this kind, found by reading the code, are gone too.
+- The launcher reads versions with four numbers.
+
+Only in Nuova Ancaria:
+
+- **Crowded towns.** 28 towns and villages have more people: they sell at the market, draw water, sit on the benches, talk, play, sweep, and in the evening they go home. Fewer are out at night, in the rain and in the snow. They have shadows, footprints and breath in the cold like everybody else, and step aside for you. They are only to look at: the game knows nothing of them, so nobody talks to them, fights them or is stopped by them. *Crowded towns* in the options turns them on and off; Vanilla has the same tick, off unless you want it (`Crowd` under `[Render]`).
+- A few more nuns in the two monasteries: one prays, one lays the table, one takes a walk.
+
+Known: when you go into a house and its roof opens, the roofs around you lose their snow until you come out. That is next.
+
 ## 0.9.3, beta
 
 The same in both ways to play, Vanilla and Nuova Ancaria:

@@ -35,4 +35,11 @@ if __name__ == "__main__":
              "-DVCPKG_INSTALLED_DIR=" + DATI.replace("\\", "/") + "/installati"])
     if cosa in ("compila", "tutto"):
         cose = sys.argv[2:] or ["ddraw"]
+        sys.path.insert(0, os.path.join(QUI, "tools", "re"))
+        import shader_sums
+        vecchi = shader_sums.stale(os.path.join(QUI, "src", "bild", "ddrawrhi", "shaders"))
+        for nome, script in vecchi:
+            print(f"errore: {nome} non viene dagli shader di adesso: python {script}" + (" --dxil " + nome.replace("_shaders.inc", ".hlsl") if "rhi" in script else ""))
+        if vecchi:
+            sys.exit(1)
         fai([CMAKE, "--build", FUORI, "--config", "RelWithDebInfo", "--target"] + cose + ["--", "/m:12", "/v:m", "/nologo"])

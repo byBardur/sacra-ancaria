@@ -23,7 +23,9 @@ namespace SacraAncaria
         public static string Entry = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Sacra Ancaria";
         public static Action<string> Log = delegate { };
         public static readonly string Me = typeof(Home).Assembly.Location;
-        public static readonly string Mine = typeof(Home).Assembly.GetName().Version.ToString(3);
+        public static readonly string Mine = Short(typeof(Home).Assembly.GetName().Version);
+        // Three numbers, four when there is a fourth: 0.9.4.1.
+        static string Short(Version v) { return v.ToString(v.Revision > 0 ? 4 : 3); }
         // A version as people read it: before 1.0 it is a beta.
         public static string Named(string version) { return version != null && version.StartsWith("0.", StringComparison.Ordinal) ? version + " beta" : version; }
         public static string Exe { get { return Path.Combine(Dir, "Sacra Ancaria.exe"); } }

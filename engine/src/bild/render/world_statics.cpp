@@ -14,7 +14,9 @@
 #include "world_statics.h"
 #include "device_proxy.h"
 #include "world_light.h"
+#include "ddrawrhi/moves.h"
 #include "ddrawrhi/surface.h"
+#include "render/crowd.h"
 #include "render/panes.h"
 #include "render/shoal.h"
 #include "engine/sacred_addr.h"
@@ -24,9 +26,12 @@
 #include "log.h"
 #include "patch.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
+#include <unordered_map>
 #include <vector>
 
 namespace
@@ -260,6 +265,117 @@ namespace
         float x, y;
     };
 
+    // What the game has painted more than once and shows one picture after the other, drawn between two of them ([Render] SmoothPictures,
+    // ddrawrhi/moves.h): how, as long as this frame lasts.
+    namespace Moves = DDrawRhi::Moves;
+    struct Between
+    {
+        static constexpr size_t kPieces = 32;
+        uint32_t picture = ~0u, shown = ~0u;    // the one it is time for, and the last whose pixels were there
+        uint32_t frame = 0, number = 0;         // Moves::add's, 0: only `shown`
+        float part = -1.0f;
+        int16_t left = 0, top = 0, right = 0, bottom = 0;   // both pictures together, the game's pixels from the drawing's place
+        int16_t nextTop = 0;                                // the second alone
+    };
+    std::unordered_map<uint32_t, Between> g_between;        // by the number of the first picture
+
+    // The game's clock, a moment of one frame: whole milliseconds as the game has them, and the rest of the last one.
+    int32_t clock(const uint8_t* timer, float& rest)
+    {
+        const int64_t counter = *reinterpret_cast<const int64_t*>(timer + 0x10) * 1000, frequency = *reinterpret_cast<const int64_t*>(timer + 0x20);
+        rest = static_cast<float>(static_cast<double>(counter % frequency) / static_cast<double>(frequency));
+        return static_cast<int32_t>(counter / frequency);
+    }
+
+    // A picture's pieces, and with that their sheets asked for. 0: not one that can be shown so, whole pixels and none of them scaled.
+    size_t piecesOf(void* frames, uint32_t index, Moves::Piece* out)
+    {
+        const uint32_t* count = g.frame(frames, index);
+        const float* q = count && *count <= Between::kPieces ? g.frameQuads(frames, index) : nullptr;
+        if (!q)
+        {
+            return 0;
+        }
+        q += 4;
+        for (uint32_t i = 0; i < *count; ++i, q += 9)
+        {
+            const float to[8] = {q[-1], q[0], q[-3], q[-2], q[1] * 256.0f, q[2] * 256.0f, q[3] * 256.0f, q[4] * 256.0f};
+            int whole[8];
+            for (int k = 0; k < 8; ++k)
+            {
+                whole[k] = static_cast<int>(std::lround(to[k]));
+                if (std::abs(to[k] - static_cast<float>(whole[k])) > 0.01f || std::abs(whole[k]) > 0x7FFF)
+                {
+                    return 0;
+                }
+            }
+            if (whole[4] < 0 || whole[5] < 0 || whole[6] > 256 || whole[7] > 256 || whole[6] - whole[4] != whole[2] - whole[0] ||
+                whole[7] - whole[5] != whole[3] - whole[1] || whole[2] <= whole[0] || whole[3] <= whole[1])
+            {
+                return 0;
+            }
+            out[i] = {lookup(*reinterpret_cast<const uint32_t*>(q - 4)), static_cast<int16_t>(whole[0]), static_cast<int16_t>(whole[1]),
+                static_cast<int16_t>(whole[2]), static_cast<int16_t>(whole[3]), static_cast<uint8_t>(whole[4]), static_cast<uint8_t>(whole[5])};
+        }
+        return *count;
+    }
+
+    // `picture` of a drawing's `count` is on, `part` of the way to the next.
+    const Between& between(void* frames, uint32_t first, uint32_t count, uint32_t picture, float part)
+    {
+        Between& b = g_between[first];
+        if (b.frame == Moves::frame() && b.picture == picture && b.part == part)
+        {
+            return b;       // another of its kind in the same frame
+        }
+        static Moves::Piece s_now[Between::kPieces], s_next[Between::kPieces];
+        if (b.picture != picture)
+        {
+            // Every picture has sheets of its own, transparent until their pixels are there: they are asked for ahead of time.
+            for (uint32_t i = 4; i > 1; --i)
+            {
+                piecesOf(frames, first + (picture + i) % count, s_next);
+            }
+        }
+        b.frame = Moves::frame();
+        b.picture = picture;
+        b.part = part;
+        b.number = 0;
+        const size_t next = piecesOf(frames, first + (picture + 1) % count, s_next), now = piecesOf(frames, first + picture, s_now);
+        if (now && !Moves::ready(s_now, now) && b.shown != ~0u)
+        {
+            return b;       // until then the one before stays
+        }
+        b.shown = picture;
+        if (now && next && Moves::ready(s_next, next))
+        {
+            b.number = Moves::add(s_now, now, s_next, next, part, first, picture);
+            b.left = b.top = 0x7FFF;
+            b.right = b.bottom = -0x7FFF;
+            for (size_t i = 0; i < now + next; ++i)
+            {
+                const Moves::Piece& p = i < now ? s_now[i] : s_next[i - now];
+                b.left = std::min(b.left, p.left);
+                b.top = std::min(b.top, p.top);
+                b.right = std::max(b.right, p.right);
+                b.bottom = std::max(b.bottom, p.bottom);
+                b.nextTop = i <= now ? p.top : std::min(b.nextTop, p.top);
+            }
+        }
+        return b;
+    }
+
+    // Draws what is between two pictures: one quad, its texture coordinates (all of `v` is filled in) places on the drawing.
+    void drawBetween(DeviceProxy* proxy, uint32_t number, uint32_t texture, const Vertex* v)
+    {
+        g_batch.draw(proxy);
+        proxy->SetRenderState(static_cast<D3DRENDERSTATETYPE>(Moves::kState), number);
+        g_batch.texture = texture;
+        g_batch.add(proxy, v);
+        g_batch.draw(proxy);
+        proxy->SetRenderState(static_cast<D3DRENDERSTATETYPE>(Moves::kState), 0);
+    }
+
     // The entry as the game draws it; false: not this device (the game's code runs).
     bool draw(uint8_t* view, const Entry* entry, IDirect3DDevice7* device, void* flags, const uint8_t* frame, const Locals& at)
     {
@@ -302,21 +418,30 @@ namespace
                 WorldLight::afterRecord(entry->x, entry->y);
             }
         }
-        uint32_t index = *reinterpret_cast<const uint32_t*>(desc + 0x10);
+        const uint32_t firstPicture = *reinterpret_cast<const uint32_t*>(desc + 0x10);
+        uint32_t index = firstPicture;
         const uint32_t frameCount = *reinterpret_cast<const uint16_t*>(desc + 0x2C);
+        float part = 0.0f;      // of the way to the next picture
         if (frameCount > 1)
         {
-            const uint8_t* t = g.timer();
             const int32_t period = static_cast<int32_t>(desc[0x30] * frameCount * 10);
-            const int64_t counter = *reinterpret_cast<const int64_t*>(t + 0x10);
-            const int64_t frequency = *reinterpret_cast<const int64_t*>(t + 0x20);
-            const int32_t ms = static_cast<int32_t>(counter * 1000 / frequency);
-            index += static_cast<uint32_t>(((ms % period) * static_cast<int32_t>(frameCount)) / period);
+            float rest = 0.0f;
+            const int32_t ms = clock(g.timer(), rest) % period;
+            const int32_t pictures = (ms < 0 ? ms + period : ms) * static_cast<int32_t>(frameCount);    // (below zero: the PC has been on for 25 days)
+            index += static_cast<uint32_t>(pictures / period);
+            part = (static_cast<float>(pictures % period) + rest * static_cast<float>(frameCount)) / static_cast<float>(period);
         }
         void* frames = g.frames();
         if (*g.worldFlags & 0x400)
         {
             return true;
+        }
+        const Between* moving = nullptr;
+        if (frameCount > 1 && luce && Config::render.smoothPictures && !(descFlags & 0x10))
+        {
+            moving = &between(frames, firstPicture, frameCount, index - firstPicture, part);
+            index = firstPicture + moving->shown;
+            moving = moving->number ? moving : nullptr;
         }
         const uint32_t* quadSet = g.frame(frames, index);
         if (!quadSet)
@@ -362,6 +487,13 @@ namespace
         const float* q = quads + 4;     // the game's pointer: 0x10 into the 36-byte record
         const DDrawRhi::AncariaPack::Drawing* what = luce ? WorldLight::drawing(index) : nullptr;
         using Drawing = DDrawRhi::AncariaPack::Drawing;
+        Drawing swings;
+        if (what && frameCount > 1 && what->what & Drawing::Trunk)
+        {
+            swings = *what;             // a hanged one whose foot looked like a trunk in one of its pictures: roots that come and go
+            swings.what &= ~Drawing::Trunk;
+            what = &swings;
+        }
         const bool shines = what && (what->what & Drawing::Shines) != 0;
         // Castles, gates and bridges are buildings too; the game's flag only says what opens when the hero walks in.
         const bool house = what ? (what->what & Drawing::Building) != 0 : (record[8] & 8) != 0;
@@ -379,13 +511,22 @@ namespace
             box[2] = p[-3] > box[2] ? p[-3] : box[2];
             box[3] = p[-2] > box[3] ? p[-2] : box[3];
         }
+        float lowest = what && what->bottom && count ? cy + (box[1] + static_cast<float>(what->bottom)) / z : 1e9f;
+        float lower = what ? static_cast<float>(what->lower) / z : 0.0f;
+        if (moving)
+        {
+            if (const Drawing* then = WorldLight::drawing(firstPicture + (index - firstPicture + 1) % frameCount); then && then->bottom && lowest < 1e8f)
+            {
+                lowest += (cy + static_cast<float>(moving->nextTop + then->bottom) / z - lowest) * part;
+                lower += (static_cast<float>(then->lower) / z - lower) * part;
+            }
+        }
         const uint32_t mark = !luce ? 0u : WorldLight::mark(
             flat ? inside ? WorldLight::Kind::Room : what && what->what & Drawing::Shaped ? WorldLight::Kind::Cliff
                 : house ? WorldLight::Kind::Deck : WorldLight::Kind::Flat
-            : inside ? static_cast<WorldLight::Kind>(static_cast<uint32_t>(stands) + static_cast<uint32_t>(WorldLight::Kind::Inside)) : stands, row,
-            what && what->bottom && count ? cy + (box[1] + static_cast<float>(what->bottom)) / z : 1e9f,
-            what ? static_cast<float>(what->lower) / z : 0.0f,
-            !what ? 0 : what->what & Drawing::Lantern && !house ? WorldLight::kWarm : WorldLight::volume(index, *what));
+            : inside ? static_cast<WorldLight::Kind>(static_cast<uint32_t>(stands) + static_cast<uint32_t>(WorldLight::Kind::Inside)) : stands, row, lowest, lower,
+            !what ? 0 : house ? WorldLight::volume(index, *what) : what->what & Drawing::Lantern ? WorldLight::kWarm
+                : WorldLight::bare(index) ? WorldLight::bare(index) : WorldLight::volume(index, *what));
         // The windows and open doors of a house: each has its own light, or none.
         Panes::Pane panes[Panes::kMost];
         const size_t glazed = what && house && !shines ? Panes::of(index, *reinterpret_cast<const int32_t*>(record + 0xE),
@@ -415,7 +556,30 @@ namespace
             *reinterpret_cast<const int32_t*>(record + 0x12)) : 1.0f;
         const float room = plant ? WorldLight::kBend / z : 0.0f;
         uint32_t texture = 0;
-        for (uint32_t i = 0; i < count; ++i, q += 9)
+        moving = plant || glazed ? nullptr : moving;
+        if (moving)
+        {
+            // Everything at once: the shader finds the pieces of both pictures. A pixel to the left and above, for those that begin before the
+            // drawing but have their middle in it.
+            Vertex v[4];
+            for (int c = 0; c < 4; ++c)
+            {
+                v[c].x = c < 2 ? moving->left / z + cx - 1.0f : moving->right / z + cx;
+                v[c].y = c & 1 ? moving->bottom / z + cy : moving->top / z + cy - 1.0f;
+                v[c].u = c < 2 ? moving->left - z : moving->right;
+                v[c].v = c & 1 ? moving->bottom : moving->top - z;
+                v[c].z = depth ? g.spriteDepth(view, v[c].y, height) : 0.0f;
+                v[c].rhw = 1.0f;
+                v[c].color = WorldLight::piece(0.0f, 0.0f, 1.0f, 1.0f);
+                v[c].specular = mark;
+            }
+            if (v[0].x < x1 && v[2].x > x0 && v[0].y < y1 && v[1].y > y0)
+            {
+                drawBetween(proxy, moving->number, *reinterpret_cast<const uint32_t*>(quads), v);
+                ++*reinterpret_cast<uint32_t*>(view + 0x97094);
+            }
+        }
+        for (uint32_t i = moving ? count : 0; i < count; ++i, q += 9)
         {
             const float left = q[-1] / z + cx, right = q[-3] / z + cx;
             const float top = q[0] / z + cy, bottom = q[-2] / z + cy;
@@ -600,6 +764,7 @@ namespace
 
     bool __cdecl drawEntry(uint8_t* view, const Entry* entry, IDirect3DDevice7* device, void* flags, const uint8_t* frame)
     {
+        Crowd::before(view, entry);
         return draw(view, entry, device, flags, frame, kObjects2);
     }
 
@@ -712,6 +877,40 @@ namespace
         }
     }
 
+    // A flame between two cells of its sheet: `pace`, as the game counts, four thousandths of a millisecond a thousandth of the round.
+    uint32_t flicker(uint32_t sheet, uint32_t pace, uint32_t cells, int32_t columns, int32_t wide, int32_t high)
+    {
+        struct Round
+        {
+            uint32_t sheet = 0, pace = 0, frame = 0, number = 0;
+        };
+        static Round s_rounds[8];
+        static uint32_t s_oldest = 0;
+        Round* round = std::find_if(std::begin(s_rounds), std::end(s_rounds), [&](const Round& r) { return r.sheet == sheet && r.pace == pace; });
+        if (round == std::end(s_rounds))
+        {
+            round = &s_rounds[s_oldest++ % std::size(s_rounds)];
+            *round = {sheet, pace};
+        }
+        if (!pace || (round->frame == Moves::frame() && round->number))
+        {
+            return pace ? round->number : 0;
+        }
+        float rest = 0.0f;
+        const uint32_t ms = static_cast<uint32_t>(clock(g.timer(), rest)), whole = pace * 1000;
+        const double at = (static_cast<double>((static_cast<uint64_t>(ms) << 2) % whole) + rest * 4.0) * cells / whole;
+        const uint32_t now = static_cast<uint32_t>(at) % cells;
+        IDirectDrawSurface7* surface = lookup(sheet);
+        const auto cell = [&](uint32_t n) {
+            return Moves::Piece{surface, 0, 0, static_cast<int16_t>(wide), static_cast<int16_t>(high), static_cast<uint8_t>(static_cast<int32_t>(n) % columns * wide),
+                static_cast<uint8_t>(static_cast<int32_t>(n) / columns * high)};
+        };
+        const Moves::Piece one = cell(now), two = cell((now + 1) % cells);
+        round->frame = Moves::frame();
+        round->number = Moves::ready(&one, 1) ? Moves::add(&one, 1, &two, 1, static_cast<float>(at - std::floor(at))) : 0;
+        return round->number;
+    }
+
     // A miniature (kind 2): one quad from a static record's own texture (its descriptor's +4), either a square cut out
     // of it (+0x2E, +0x2F the corner, +0x30 the size) or a cell of a grid of +0x2E x +0x2F cells animated over time
     // (record flag 0x40; +0x30 the rotation in steps, +0x31 / +0x32 the speed), lit per corner, and a glow over it
@@ -739,6 +938,7 @@ namespace
         const int32_t recordY = *reinterpret_cast<const int32_t*>(record + 0x12);
         float corner[4][2] = {};
         float u0, v0, u1, v1, r;
+        uint32_t moving = 0;        // Moves::add's
         const bool luce = WorldLight::active();
         const auto recordMiniature = [&](int32_t x, int32_t y, float width, float height) {
             const float radius = *reinterpret_cast<const uint16_t*>(desc + 0x32);
@@ -785,6 +985,12 @@ namespace
             u1 = cellW * texel + u0;
             v1 = cellH * texel + v0;
             r = cellW / z;
+            const uint32_t cells = record[0x32];
+            const int32_t wide = static_cast<int32_t>(cellW), high = static_cast<int32_t>(cellH);
+            if (luce && Config::render.smoothPictures && cells > 1 && static_cast<float>(wide) == cellW && static_cast<float>(high) == cellH)
+            {
+                moving = flicker(*reinterpret_cast<const uint32_t*>(desc + 4), static_cast<uint32_t>(record[0x31]) * static_cast<uint32_t>(columns), cells, columns, wide, high);
+            }
             if (descFlags & 0x20000)
             {
                 const int32_t y = ftol(static_cast<float>(recordY) + cellH * *g.halfFactor);
@@ -811,9 +1017,12 @@ namespace
                 recordMiniature(x, y, c, c);
             }
         }
-        // The animated ones and those with a light of their own are flames (candles, torches): under Ancaria's light they shine.
-        const bool flame = (record[8] & 0x40) || (descFlags & 0x20000);
-        const uint32_t mark = luce ? WorldLight::mark(flame ? WorldLight::Kind::Lava : WorldLight::Kind::Flat) : 0u;
+        // Those with a light of their own and the flames without one (MiniObjTex37 to 39) shine under Ancaria's light. What else is animated are
+        // small falls of water, painted with the rocks around them, and the faces of two old trees (27, 28): of those only the red eyes shine.
+        const uint32_t type = *reinterpret_cast<const uint32_t*>(record + 4);
+        const bool changes = (record[8] & 0x40) != 0, face = changes && (type == 1028 || type == 1029);
+        const bool flame = (descFlags & 0x20000) || (changes && type >= 1064 && type <= 1066) || face;
+        const uint32_t mark = luce ? WorldLight::mark(flame ? WorldLight::Kind::Lava : WorldLight::Kind::Flat, face ? 12000.0f : 0.0f) : 0u;
         Vertex v[4] = {};
         for (int i = 0; i < 4; ++i)
         {
@@ -832,11 +1041,12 @@ namespace
         v[2].u = u0; v[2].v = v1;
         v[3].u = u1; v[3].v = v1;
         const bool lit = frame[at.lit] != 0;
+        const uint32_t whole = !luce || flame ? 0xFFFFFFFF : WorldLight::piece(0.0f, 0.0f, 1.0f, 1.0f);
         for (int i = 0; i < 4; ++i)
         {
             if (luce)
             {
-                v[i].color = flame ? 0xFFFFFFFF : WorldLight::piece(0.0f, 0.0f, 1.0f, 1.0f);
+                v[i].color = whole;
             }
             else if (!(descFlags & 0x20000) && lit)
             {
@@ -855,8 +1065,20 @@ namespace
         g.renderFlag(flags, 1, 0);
         g.renderFlag(flags, 0x800, z > *g.linearZoom ? 1 : 0);
         g_batch.texture = *reinterpret_cast<const uint32_t*>(desc + 4);
-        g_batch.add(proxy, v);
-        g_batch.draw(proxy);
+        if (moving)
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                v[i].u = i & 1 ? *g.cellSpan / a : 0.0f;
+                v[i].v = i & 2 ? *g.cellSpan / b : 0.0f;
+            }
+            drawBetween(proxy, moving, g_batch.texture, v);
+        }
+        else
+        {
+            g_batch.add(proxy, v);
+            g_batch.draw(proxy);
+        }
         ++*reinterpret_cast<uint32_t*>(view + 0x9708C);
         static bool s_logged = false;
         if (!s_logged)
@@ -899,6 +1121,7 @@ namespace
 
     bool __cdecl drawMiniatureEntry(uint8_t* view, const Entry* entry, IDirect3DDevice7* device, void* flags, const uint8_t* frame)
     {
+        Crowd::before(view, entry);
         return drawMiniature(view, entry, device, flags, frame, kObjects2);
     }
 
@@ -939,14 +1162,9 @@ namespace
             g_origFootprint(view, device, desc, xBits, yBits);
             return;
         }
-        if (WorldLight::active())
-        {
-            return;     // the light casts the shadows
-        }
         float x, y;
         std::memcpy(&x, &xBits, 4);
         std::memcpy(&y, &yBits, 4);
-        void* flags = g.renderFlags();
         const float z = zoom(view);
         const float halfW = **g.shadowHalfW, halfH = **g.shadowHalfH;
         const float cx = (x - halfW) / z + halfW;
@@ -955,6 +1173,17 @@ namespace
         const float oy = static_cast<float>(*reinterpret_cast<const int16_t*>(desc + 0x5F)) * 2.0f;
         const float size = static_cast<float>(*reinterpret_cast<const uint16_t*>(desc + 0x64));
         const uint16_t cellIndex = *reinterpret_cast<const uint16_t*>(desc + 0x5B);
+        if (WorldLight::active())
+        {
+            // The light casts the shadows. But a tree is flat, and so is the shadow it would have: the sheet's first cells are the outlines
+            // of trees (the 47th is a gate), and the light lays them where the sun throws them.
+            if (desc[0x63] && cellIndex < 50 && cellIndex != 46)
+            {
+                WorldLight::casts(lookup(*reinterpret_cast<const uint32_t*>(view + 0x97070)), ox / z + cx, oy / z + cy, size / z, cellIndex);
+            }
+            return;
+        }
+        void* flags = g.renderFlags();
         Vertex* v = reinterpret_cast<Vertex*>(view + 0x96FF0);
         const uint32_t color = g.shadowColor(g.lightObject());
         for (int i = 0; i < 4; ++i)
@@ -1266,8 +1495,15 @@ namespace
         g.renderFlag(flags, 0x10, 0);
         const float halfW = **w.halfW, halfH = **w.halfH;
         const int32_t centerX = *w.centerX, centerY = *w.centerY;
+        // The game's cells lap over each other by a fifth of a pixel (48.2 and 24.2 instead of 48 and 24): where they do the water counts twice,
+        // and along the cells' edges ran lines of brighter dots. With the light they meet exactly.
+        const float* corners = reinterpret_cast<const float*>(view + 0xA90);
+        const bool laps = luce && std::abs(corners[6] * 24.2f - corners[5] * 48.2f) < 0.01f * std::abs(corners[6]);
+        const float narrower = laps ? 48.0f / 48.2f : 1.0f, lower = laps ? 24.0f / 24.2f : 1.0f;
         uint32_t texture = *batcherTexture;
         g_batch.texture = texture;
+        uint32_t moving[16] = {}, between = 0;      // Moves::add's of this frame, and the one that is on
+        bool asked[16] = {};
         for (int32_t i = 0; i < count; ++i)
         {
             uint8_t* cell = cells + i * 0x98;
@@ -1277,6 +1513,7 @@ namespace
                 continue;
             }
             int32_t frameIndex = 0;
+            float part = -1.0f;     // of the way to the picture after it
             if (*w.detail >= 1)
             {
                 const int32_t rate = *reinterpret_cast<const int32_t*>(m + 0xC8);
@@ -1286,6 +1523,14 @@ namespace
                 const uint32_t ms = static_cast<uint32_t>(counter * 1000 / frequency);
                 const int64_t phase = (ms >> 1) & 0x3FF;
                 frameIndex = static_cast<int32_t>(static_cast<double>(phase * rate) * *w.frameRate);
+                if (luce && Config::render.smoothPictures && rate > 1)
+                {
+                    float rest = 0.0f;
+                    const uint32_t exact = static_cast<uint32_t>(clock(t, rest));
+                    const double at = (static_cast<double>(exact & 0x7FF) + rest) * 0.5 * rate * *w.frameRate;
+                    part = static_cast<float>(at - std::floor(at));
+                    frameIndex = static_cast<int32_t>(at) % rate;
+                }
             }
             const float cellX = *reinterpret_cast<const float*>(cell + 0x4);
             const float cellY = *reinterpret_cast<const float*>(cell + 0x8);
@@ -1294,8 +1539,8 @@ namespace
             const float* offsets = reinterpret_cast<const float*>(view + 0xA90);
             for (int k = 0; k < 4; ++k)
             {
-                t[k].x = offsets[k * 2] + cellX;
-                t[k].y = cellY + offsets[k * 2 + 1];
+                t[k].x = offsets[k * 2] * narrower + cellX;
+                t[k].y = cellY + offsets[k * 2 + 1] * lower;
             }
             uint32_t colors[4] = {0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF};
             if (lit && !luce)
@@ -1324,6 +1569,20 @@ namespace
                 g_batch.texture = handle;
                 *batcherTexture = handle;
             }
+            const bool known = style >= 0 && style < static_cast<int32_t>(std::size(moving));
+            if (known && part >= 0.0f && !asked[style])
+            {
+                // The picture after this one, once a frame for each liquid there is.
+                const uint32_t* pictures = reinterpret_cast<const uint32_t*>(m);
+                asked[style] = true;
+                moving[style] = handle == pictures[frameIndex] ? Moves::add(lookup(pictures[(frameIndex + 1) % *reinterpret_cast<const int32_t*>(m + 0xC8)]), part) : 0;
+            }
+            if (const uint32_t wanted = known ? moving[style] : 0; wanted != between)
+            {
+                g_batch.draw(proxy);
+                between = wanted;
+                proxy->SetRenderState(static_cast<D3DRENDERSTATETYPE>(Moves::kState), between);
+            }
             if (onScreen(t))
             {
                 Vertex v[4] = {t[0], t[1], t[2], t[3]};
@@ -1335,6 +1594,22 @@ namespace
                     const uint8_t* region = *reinterpret_cast<uint8_t* const*>(view + 0x970B0 + *reinterpret_cast<const int16_t*>(cell + 0x14) * 4);
                     const int column = *reinterpret_cast<const int32_t*>(region + 0x44) + ix, row = *reinterpret_cast<const int32_t*>(region + 0x48) + iy;
                     what = 1000.0f + 100.0f * WorldLight::stillWater(column, row);
+                    // Blue says how much of a shore it gets at each corner (ff.hlsl, bank): all of it, or none where it is but a film.
+                    if (std::max({t[0].color >> 24, t[1].color >> 24, t[2].color >> 24, t[3].color >> 24}) < 77)
+                    {
+                        int much[3][3];
+                        for (int k = 0; k < 9; ++k)
+                        {
+                            much[k / 3][k % 3] = WorldLight::film(column + k % 3 - 1, row + k / 3 - 1);
+                        }
+                        constexpr int kCorner[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+                        for (int k = 0; k < 4; ++k)
+                        {
+                            const int x = kCorner[k][0], y = kCorner[k][1];
+                            const int sum = much[y][x] + much[y][x + 1] + much[y + 1][x] + much[y + 1][x + 1];
+                            v[k].color = (v[k].color & 0xFFFFFF00) | static_cast<uint32_t>(255 * (16 - sum) / 16);
+                        }
+                    }
                     if (Shoal::asks(column, row))
                     {
                         Shoal::cell(column, row, std::min({t[0].color >> 24, t[1].color >> 24, t[2].color >> 24, t[3].color >> 24}));
@@ -1349,6 +1624,10 @@ namespace
             ++*reinterpret_cast<uint32_t*>(view + 0x97098);
         }
         g_batch.draw(proxy);
+        if (between)
+        {
+            proxy->SetRenderState(static_cast<D3DRENDERSTATETYPE>(Moves::kState), 0);
+        }
         static bool s_logged = false;
         if (!s_logged)
         {
@@ -1510,6 +1789,19 @@ void WorldStatics::installWater()
     if (Patch::commit() && hooked)
     {
         LOG("World statics: SacredBild draws the water and lava surfaces");
+    }
+}
+
+const uint8_t* WorldStatics::record(const void* view, uint32_t id)
+{
+    return g.staticObject ? static_cast<const uint8_t*>(g.staticObject(*reinterpret_cast<void* const*>(static_cast<const uint8_t*>(view) + 4), id)) : nullptr;
+}
+
+void WorldStatics::flush(const void* view, IDirect3DDevice7* device)
+{
+    if (g.flush)
+    {
+        g.flush(static_cast<uint8_t*>(const_cast<void*>(view)) + g.batcherOffset, device);
     }
 }
 

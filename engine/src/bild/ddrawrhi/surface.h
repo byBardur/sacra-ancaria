@@ -104,6 +104,8 @@ namespace DDrawRhi
         // [Render] ModelMips: texture() with all its smaller levels: made on the GPU the first time, and again when the pixels change;
         // texture() itself where that can't be (not loaded yet, a picture that brings levels of its own).
         nvrhi::ITexture* mipped();
+        // [Render] Figures: what a character's texture is made of (ddrawrhi/figures.h), from mipped(); null: not there yet.
+        nvrhi::ITexture* wears();
         // Ancaria's light (luce.h): the relief of a streamed picture (ancaria_pack.h; ff.hlsl's psLuce reads it), or null.
         nvrhi::ITexture* relief() const { return m_relief; }
         // One of Ancaria's pictures: more texels or colors than the surface says, so it is drawn with itself, never from an atlas copy.
@@ -293,6 +295,10 @@ namespace DDrawRhi
         nvrhi::TextureHandle m_mipped;                  // mipped()'s, made from m_mippedFrom when m_uniqueness was m_mippedOf
         const nvrhi::ITexture* m_mippedFrom = nullptr;
         DWORD m_mippedOf = 0;
+        nvrhi::TextureHandle m_wears;                   // wears()'s, made when m_uniqueness was m_wearsOf
+        DWORD m_wearsOf = 0;
+        bool m_wearsMade = false;
+        uint8_t m_hints = Figures::kUnknown;            // what the texture's name tells of it
         nvrhi::TextureHandle m_stale[2];                // a picture's textures the CPU took the place of: let go by ensureGpu
         Surface* m_depth = nullptr;                     // attached z-buffer (holds a reference)
         nvrhi::StagingTextureHandle m_staging;          // render target read-back

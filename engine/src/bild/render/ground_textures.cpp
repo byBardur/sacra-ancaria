@@ -23,6 +23,22 @@ namespace GroundTextures
             return texture ? texture->surface : nullptr;
         }
 
+        // The game has no texture for a sheet: with little memory left it may have one a moment later. Asked for again for a second before the
+        // tiles are taken to have none.
+        class Missing
+        {
+        public:
+            bool again(uint32_t handle)
+            {
+                const uint64_t now = GetTickCount64();
+                return handle && now - m_since.try_emplace(handle, now).first->second < 1000;
+            }
+            void clear() { m_since.clear(); }
+
+        private:
+            std::unordered_map<uint32_t, uint64_t> m_since;
+        };
+
         // Atlas pages of ground textures: 256x256 sheets with a one-texel gutter (wrap addressing), on a fixed grid.
         constexpr int kAtlasSize = 4096;
         constexpr int kAtlasCell = 258;
@@ -71,6 +87,10 @@ namespace GroundTextures
                         return r;
                     }
                 }
+                else if (m_missing.again(handle))
+                {
+                    return Result::Unsupported;
+                }
                 out = &m_textures.emplace(handle, texture).first->second;
                 return Result::Ok;
             }
@@ -83,6 +103,7 @@ namespace GroundTextures
             void reset() override
             {
                 m_textures.clear();
+                m_missing.clear();
                 for (Page& page : m_pages)
                 {
                     page.used = 0;     // the pages stay, emptied
@@ -236,6 +257,7 @@ namespace GroundTextures
             Page m_pages[kMaxPages];
             IDirectDraw7* m_ddraw = nullptr;
             std::unordered_map<uint32_t, Texture> m_textures;
+            Missing m_missing;
         };
 
         // The quads name the game's textures themselves; a reference on each keeps the texture and its table entry
@@ -271,6 +293,10 @@ namespace GroundTextures
                     held.surface = surface;
                     m_any = surface;
                 }
+                else if (m_missing.again(handle))
+                {
+                    return Result::Unsupported;
+                }
                 out = &m_textures.emplace(handle, held).first->second.texture;
                 return Result::Ok;
             }
@@ -289,6 +315,7 @@ namespace GroundTextures
                     }
                 }
                 m_textures.clear();
+                m_missing.clear();
                 m_any = nullptr;
             }
 
@@ -303,6 +330,7 @@ namespace GroundTextures
 
             IDirect3DDevice7* m_device;
             std::unordered_map<uint32_t, Held> m_textures;
+            Missing m_missing;
             IDirectDrawSurface7* m_any = nullptr;
         };
     }
@@ -349,6 +377,10 @@ namespace GroundTextures
                         m_any = surface;
                     }
                 }
+                else if (m_missing.again(handle))
+                {
+                    return Result::Unsupported;
+                }
                 out = &m_textures.emplace(handle, texture).first->second;
                 return Result::Ok;
             }
@@ -391,6 +423,7 @@ namespace GroundTextures
             void reset() override
             {
                 m_textures.clear();
+                m_missing.clear();
                 Ground::resetArrays(m_device);
                 if (m_any)
                 {
@@ -405,6 +438,7 @@ namespace GroundTextures
         private:
             IDirect3DDevice7* m_device;
             std::unordered_map<uint32_t, Texture> m_textures;
+            Missing m_missing;
             IDirectDrawSurface7* m_any = nullptr;
         };
     }

@@ -279,6 +279,25 @@ void Footprints::posed(const void* skeleton)
     g.found = look(s, rig) && rig.walks && read(s, rig, g.pose);
 }
 
+void Footprints::posed(const float (&marks)[5][3])
+{
+    if (!g.drawing || g.found)
+    {
+        return;
+    }
+    g.pose = Pose();
+    for (int l = 0; l < 2; ++l)
+    {
+        std::memcpy(g.pose.ankle[l], marks[2 * l], 12);
+        std::memcpy(g.pose.tip[l], marks[2 * l + 1], 12);
+        g.pose.has[l] = true;
+    }
+    std::memcpy(g.pose.head, marks[4], 12);
+    g.pose.hasHead = true;
+    g.legs = Legs::Seen;
+    g.found = true;
+}
+
 bool Footprints::found()
 {
     return g.drawing && g.found;

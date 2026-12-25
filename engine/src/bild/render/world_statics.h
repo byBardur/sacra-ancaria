@@ -1,4 +1,7 @@
 #pragma once
+#include <cstdint>
+
+struct IDirect3DDevice7;
 
 // Draw-list take-over, static objects (docs/NvrhiRenderer.md stage 7): the world view's object pass (objects2,
 // 0x62FF60) walks five draw lists; for an entry of a static object (kind 1: buildings, trees, props) the game picks the
@@ -14,4 +17,8 @@ namespace WorldStatics
     bool ready();
     // The water pass (a detour of its own, in a transaction before Resolution's hook of the same function).
     void installWater();
+
+    // For who is drawn between the objects (crowd.h): an object's record of 0x37 bytes or null, and what the game's own batcher holds, drawn.
+    const uint8_t* record(const void* view, uint32_t id);
+    void flush(const void* view, IDirect3DDevice7* device);
 }

@@ -69,6 +69,11 @@ namespace FramePace
         // Once a frame: what it took and how long it waited for the monitor (seconds), at `least` refreshes a frame.
         void frame(double took, double waited, int hz, int least, int floor = 59)
         {
+            if (hz != m_hz)
+            {
+                reset();                                // another monitor: three refreshes of 360 a second are not three of 75
+                m_hz = hz;
+            }
             m_most = std::max(m_most, least);
             const double refresh = 1.0 / std::max(hz, 1);
             if (took > 0.1 || took <= 0.0)
@@ -112,6 +117,6 @@ namespace FramePace
         static constexpr double kRest = 3.0, kLongest = 48.0;      // seconds
         double m_since = kLongest, m_rest = kRest;                 // since the last change; how long a slower pace lasts at least
         int m_most = 1;
-        int m_seen = 0, m_missed = 0, m_roomy = 0;
+        int m_seen = 0, m_missed = 0, m_roomy = 0, m_hz = 0;
     };
 }

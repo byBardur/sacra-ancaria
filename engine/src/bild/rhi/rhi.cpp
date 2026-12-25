@@ -7,7 +7,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstring>
 #include <deque>
+#include <fstream>
+#include <iterator>
 #include <mutex>
 #include <set>
 #include <string>
@@ -483,6 +486,13 @@ namespace Rhi
         }
     }
 
+    namespace
+    {
+        std::wstring g_shaders;
+    }
+
+    void shadersFrom(const std::wstring& folder) { g_shaders = folder; }
+
     nvrhi::ShaderHandle createShader(nvrhi::ShaderType type, const char* entry, const void* dxil, size_t dxilSize,
         const void* spirv, size_t spirvSize)
     {
@@ -491,6 +501,18 @@ namespace Rhi
             return nullptr;
         }
         const bool vulkan = g_settings.api == Api::Vulkan;
+        std::vector<char> tried;
+        if (!g_shaders.empty() && !vulkan)
+        {
+            std::ifstream file(g_shaders + L"\\" + std::wstring(entry, entry + std::strlen(entry)) + L".dxil", std::ios::binary);
+            tried.assign(std::istreambuf_iterator<char>(file), {});
+            if (!tried.empty())
+            {
+                LOG("RHI: shader {} from its file, {} bytes", entry, tried.size());
+                dxil = tried.data();
+                dxilSize = tried.size();
+            }
+        }
         nvrhi::ShaderDesc desc;
         desc.shaderType = type;
         desc.entryName = entry;

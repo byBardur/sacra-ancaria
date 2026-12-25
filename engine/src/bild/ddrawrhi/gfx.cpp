@@ -10,6 +10,7 @@
 #include "bild_gfx.h"
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/device.h"
+#include "ddrawrhi/pipelines.h"
 #include "ddrawrhi/surface.h"
 #include "render/device_proxy.h"
 #include "render/ui_quads.h"
@@ -297,7 +298,7 @@ namespace
             .setSrcBlend(premultiplied ? nvrhi::BlendFactor::One : nvrhi::BlendFactor::SrcAlpha)
             .setDestBlend(nvrhi::BlendFactor::InvSrcAlpha).setSrcBlendAlpha(nvrhi::BlendFactor::One)
             .setDestBlendAlpha(nvrhi::BlendFactor::InvSrcAlpha);
-        g_gpu.pipelines.emplace_back(key, Rhi::device()->createGraphicsPipeline(desc, info));
+        g_gpu.pipelines.emplace_back(key, DDrawRhi::Pipelines::get(desc, info));
         return g_gpu.pipelines.back().second;
     }
 

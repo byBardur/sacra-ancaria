@@ -3,6 +3,7 @@
 #include "ddrawrhi/titolo.h"
 #include "ddrawrhi/anc.h"
 #include "ddrawrhi/luce.h"
+#include "ddrawrhi/pipelines.h"
 #include "rhi/rhi.h"
 #include "log.h"
 
@@ -120,7 +121,7 @@ namespace DDrawRhi::Titolo
             nvrhi::IBindingLayout* layout)
         {
             const nvrhi::ShaderHandle cs = Rhi::createShader(nvrhi::ShaderType::Compute, entry, dxil, dxilSize, spirv, spirvSize);
-            return cs && layout ? Context::device()->createComputePipeline(nvrhi::ComputePipelineDesc().setComputeShader(cs).addBindingLayout(layout)) : nullptr;
+            return cs && layout ? Pipelines::get(nvrhi::ComputePipelineDesc().setComputeShader(cs).addBindingLayout(layout)) : nullptr;
         }
 
         bool init()

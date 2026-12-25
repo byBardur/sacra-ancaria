@@ -79,11 +79,16 @@ namespace DDrawRhi
             // one's follow (passes one after the other with the same set may run together).
             void dispatch(nvrhi::IComputePipeline* pipeline, nvrhi::IBindingSet* set, const void* push, size_t pushBytes,
                 uint32_t x, uint32_t y, uint32_t z = 1, nvrhi::ITexture* after = nullptr);
+            // The dispatches that come, with these binding sets, touch nothing of one another: what they read and write is made ready here all at
+            // once, and the card may run them side by side. Until together(nullptr, 0).
+            void together(nvrhi::IBindingSet* const* sets, uint32_t count);
             // Before a draw that reads `texture` through the bindless table, which NVRHI's state tracking doesn't see: puts
             // it back into the shader-resource state if this list wrote or copied it, or if it is a render target.
             void sample(nvrhi::ITexture* texture);
             // The same for every texture this list wrote or copied: before a draw whose vertices name their textures.
             void sampleMoved();
+            // Whether this list wrote or copied any that was not asked for since.
+            bool anyMoved() const { return !m_moved.empty(); }
             void beginTimerQuery(nvrhi::ITimerQuery* query);
             void endTimerQuery(nvrhi::ITimerQuery* query);
             // [Debug] RhiDred: names what comes next, up to mark(nullptr), in the log's report about a card that stopped. A literal.
