@@ -79,16 +79,24 @@ namespace SacraAncaria
             Task.Run(() =>
             {
                 var r = Online.Newer(m, Home.Mine, log, CancellationToken.None); var t = Online.News(m, log, CancellationToken.None); var l = Online.Suggested(m, log, CancellationToken.None);
-                Later(() => { newer = r; if (t != null) mem.news = t; if (l != null) mem.tips = l; if (t != null || l != null) Home.Save(mem); if (!busy) Refresh(); });
+                Later(() => { newer = r; if (t != null) mem.news = t; if (l != null) mem.tips = l; if ((t != null || l != null) && Home.There) Home.Save(mem); if (!busy) Refresh(); });
             });
         }
         void Later(Action a) { W.Dispatcher.BeginInvoke(a); }
         void Turn(string p) { if (parcel != null) { parcel.Dispose(); parcel = null; } page = p; flash = null; listed = null; Show(); }
 
-        async void Search(Action then = null)
+        bool Good(string dir) { return GameExe.Good(m, dir); }
+        // far: asked for with the button. Then a Sacred that will not do is no answer: first the folder that is open, where the right one may be back, then the usual places, then every disk.
+        string Hunt(string now, bool far, CancellationToken t)
         {
-            scene = Scene.Search; busy = true; stop = new CancellationTokenSource(); Show(); var t = stop.Token;
-            string found = await Task.Run(() => Finder.Find() ?? Finder.Everywhere(Finder.Disks(), d => m.exes.Exists(x => x.stamp == Util.PeStamp(Path.Combine(d, "Sacred.exe"))), t));
+            if (!Finder.IsGame(now)) now = null; if (now != null && Good(now)) return now;
+            string near = Finder.Find(Good); if (near != null && (!far || Good(near))) return near;
+            string any = Finder.Everywhere(Finder.Disks(), Good, t); return any != null && Good(any) ? any : now ?? near ?? any;
+        }
+        async void Search(Action then = null, bool far = false)
+        {
+            scene = Scene.Search; busy = true; stop = new CancellationTokenSource(); Show(); var t = stop.Token; string now = game;
+            string found = await Task.Run(() => Hunt(now, far, t));
             busy = false; if (leaving) { W.Close(); return; }
             Open(found); if (then != null && found != null) then();
         }
@@ -99,10 +107,10 @@ namespace SacraAncaria
             if (game != null)
                 try
                 {
-                    engine = new Engine(m, game) { Log = log };
+                    engine = new Engine(m, game) { Log = log }; log(GameExe.Of(m, game).Say()); if (engine.Exe() == null) log("beside it: " + GameExe.Beside(game));
                     if (engine.Finish()) { engine = new Engine(m, game) { Log = log }; notes.Add("finished"); }
                     if (Playable && !engine.Running()) { try { Mods.Settle(game, log); Languages.Settle(engine); engine.Ways(); notes.AddRange(engine.Notes); } catch (Exception e) { log(e.ToString()); } string g = game; Task.Run(() => { try { Mods.Mark(g, log); var l = Mods.Altered(g); Later(() => { if (game == g) { altered = l; if (!busy) Words(); } }); } catch (Exception e) { log(e.ToString()); } }); }
-                    if (mem.game != game) { mem.game = game; if (Home.AtHome || Directory.Exists(Home.Dir)) Home.Save(mem); }
+                    if (mem.game != game) { mem.game = game; if (Home.There) Home.Save(mem); }
                     mode = Modes.Get(game); Letters(game); log("game: " + game + ", " + engine.Phase + (engine.ByHand ? ", by hand" : "") + ", " + mode);
                 }
                 catch (Exception e) { log(e.ToString()); reason = Texts.Of(e); }
@@ -119,8 +127,11 @@ namespace SacraAncaria
             if (!Playable || scene == Scene.Running) return; string g = game;
             Task.Run(() => { if (Copies.Make(g, log) > 0) Later(() => { if (page == "saves" || page == "copies") Show(); }); });
         }
+        // No game, or one this version cannot work with: whoever is stopped there would never hear of a version that can.
+        bool Stuck { get { return game == null || reason == null && engine != null && engine.Exe() == null; } }
         Scene Look()
         {
+            if (Stuck && newer != null && !later) return Scene.Update;
             if (game == null) return Scene.NoGame;
             if (reason != null || engine == null) return Scene.Problem;
             if (engine.Exe() == null) return Scene.BadExe;
@@ -163,7 +174,7 @@ namespace SacraAncaria
         async void Work(bool repair, bool? elf = null)
         {
             page = ""; if (newer != null && !later) { Renew(); return; }
-            if (!await Allowed()) { again = () => Work(repair, elf); return; } Home.Settle(game); removed = false;      // from here on the program stays, also when the window is closed half way
+            if (!await Allowed()) { again = () => Work(repair, elf); return; } Home.Settle(game); Home.Save(mem); removed = false;      // from here on the program stays, also when the window is closed half way, and remembers the folder
             var o = Chosen(); if (elf != null) o.Elf = elf.Value; bool first = engine.Phase == "none", same = engine.Phase == "installed" && engine.Installed == m.version;
             if (await Run(Scene.Work, e => { Copies.Make(e.Game, log); e.Install(o, repair); })) { fresh = first || !same; if (same && elf == null) notes.Insert(0, "done_repair"); removed = false; mode = Modes.Get(game); Home.SizeIs(m.files.Sum(i => i.size)); Refresh(); }
             else again = () => Work(repair, elf);
@@ -300,9 +311,10 @@ namespace SacraAncaria
         {
             string d = Folder.Pick(W, T("choose")); if (d == null) return;
             for (string u = d; u != null; u = Path.GetDirectoryName(u)) if (Finder.IsGame(u)) { d = u; break; }                  // a folder inside the game is fine too
-            later = fresh = removed = false; if (Finder.IsGame(d)) { Open(d); return; }
-            string inside = null; Mouse.OverrideCursor = Cursors.Wait; try { inside = Finder.Everywhere(new[] { d }, x => true, new CancellationTokenSource(20000).Token); } finally { Mouse.OverrideCursor = null; }
-            if (inside != null) Open(inside); else { flash = T("no_game", d); Show(); }
+            log("shown by hand: " + d); later = fresh = removed = false; if (Finder.IsGame(d)) { Open(d); return; }
+            string inside = null; Mouse.OverrideCursor = Cursors.Wait; try { inside = Finder.Everywhere(new[] { d }, Good, new CancellationTokenSource(20000).Token); } finally { Mouse.OverrideCursor = null; }
+            if (inside != null) { Open(inside); return; }
+            string twin = GameExe.Twin(m, d); log("no Sacred.exe there; beside: " + GameExe.Beside(d)); flash = twin != null ? T("n_exe_twin", twin, T("search")) : T("no_game", d); Show();
         }
 
         // ------------------------------------------------------------------ showing it
@@ -346,8 +358,8 @@ namespace SacraAncaria
             {
                 case Scene.Search: big = T("h_search"); note = T("n_search"); break;
                 case Scene.NoGame: big = T("h_nogame"); note = T("n_nogame"); break;
-                case Scene.BadExe: big = T("h_badexe"); note = T("n_badexe"); break;
-                case Scene.Ready: big = T("h_ready"); note = T("n_ready"); break;
+                case Scene.BadExe: big = T("h_badexe"); note = Unfit(); break;
+                case Scene.Ready: big = T("h_ready"); note = T("n_ready") + (engine.Exe() != null && engine.Exe().name == GameExe.Known ? " " + T("n_untested") : ""); break;
                 case Scene.NoSpace: big = T("h_space"); note = T("n_space", Engine.Size(Need()), Engine.Size(engine.Free()), (Path.GetPathRoot(game) ?? "").TrimEnd('\\')); break;
                 case Scene.Half: big = T("h_half"); note = T("n_half"); break;
                 case Scene.Work: big = T("h_work", percent); note = left < 0 ? T("n_work0") : T("n_work", Texts.Time(left)); break;
@@ -371,6 +383,12 @@ namespace SacraAncaria
             bool still = scene == Scene.Play && page == "" && flash == null && altered.Count > 0 && Modes.Four(game) && !Modes.WithMods(game, mode); if (still) note = T("w_altered", string.Join(", ", altered.Take(4)) + (altered.Count > 4 ? "…" : ""));
             Put("Big", big); Put("Note", flash ?? note); E<TextBlock>("Note").Foreground = (Brush)W.FindResource(scene == Scene.Problem || flash != null || still ? "Amber" : "Yellow");
         }
+        // The folder is right, the program in it is not: whose it is, and how the right one comes back.
+        string Unfit()
+        {
+            var g = GameExe.Of(m, game ?? ""); string twin = GameExe.Twin(m, game ?? ""), again = T("search"); bool other = g.Whole(m);      // whole: the shop itself sells it like that, to check it would change nothing
+            return twin != null ? T("n_exe_twin", twin, again) : g.pure ? T("n_exe_pure", again) : !other && Play.Steam(game) ? T("n_exe_steam", again) : !other && Play.Gog(game) ? T("n_exe_gog", again) : T("n_badexe", "0x" + g.stamp.ToString("X8") + ", " + g.size);
+        }
         string Notes(string t) { return string.Join(" ", new[] { t }.Concat(notes.Select(n => n.Contains("|") ? T(n.Split('|')[0], n.Split('|')[1]) : T(n))).Where(x => x != "")); }
         // No games in this mode yet, and some in another from which they can be brought: that one.
         string Source { get { return Modes.Every.Where(m => Modes.Brings(m, mode) && Modes.Has(game, m)).OrderBy(m => m == Modes.Twin(mode) ? 0 : 1).FirstOrDefault(m => Modes.Files(game, m, false).Count > 0); } }
@@ -393,8 +411,9 @@ namespace SacraAncaria
             }
             var go = E<Button>("Go"); go.Visibility = t == null ? Visibility.Hidden : Visibility.Visible; if (t != null) { go.Content = T(t); go.SetResourceReference(Control.FontFamilyProperty, TitleFont(T(t))); } go.IsEnabled = !(busy && (page == "mods" || stop != null && stop.IsCancellationRequested));
             var l = new List<KeyValuePair<string, Action>>(); Action<string, Action> add = (k, a) => l.Add(new KeyValuePair<string, Action>(k, a));
-            if (scene == Scene.NoGame || scene == Scene.BadExe) add("search", () => Search());
-            if (scene == Scene.Update) add("anyway", () => { later = true; Refresh(); });
+            if (scene == Scene.NoGame || scene == Scene.BadExe) add("search", () => Search(null, true));
+            if (scene == Scene.Update && Stuck) { add("search", () => { later = true; Search(null, true); }); add("choose", Browse); }
+            else if (scene == Scene.Update) add("anyway", () => { later = true; Refresh(); });
             if (Playable && scene != Scene.Problem && page == "")
             {
                 if (scene == Scene.Play && Empty) add("bring", () => Turn("saves"));
@@ -438,14 +457,14 @@ namespace SacraAncaria
             Row(pic, (s.Hero == "" ? s.Own : s.Hero) + (s.Level > 0 ? ", " + T("s_level", s.Level) : ""), (where ?? Modes.Name(s.Mode)) + " · " + T(s.IsHero ? "k_hero" : "s_when", s.When), button == null ? null : T(button), a);
         }
 
-        // The patch notes (PATCHNOTES.md): what the newest version brought stands on the first page, all the versions on a page of their own. The list on the page of the project may
+        // The patch notes (PATCHNOTES.md): what the newest version brought stands on the first page, with those that came out on the same day; all the versions on a page of their own. The list on the page of the project may
         // be older than the one in this program, or not be here yet: the one that knows the newer version counts.
         List<Edition> editions = new List<Edition>(); string editionsOf, editionsIn;
         void Tell()
         {
             if (editionsIn == Texts.Code && ReferenceEquals(editionsOf, mem.news)) return; editionsIn = Texts.Code; editionsOf = mem.news;
             var there = Online.Read(mem.news, Texts.Code); editions = Online.Read(Manifest.Text("PATCHNOTES.md"), Texts.Code); if (there.Count > 0 && Online.Top(there) >= Online.Top(editions)) editions = there;
-            var first = editions.TakeWhile(x => x.Version == "").Concat(editions.Where(x => x.Version != "").Take(1)).ToList();
+            var first = editions.TakeWhile(x => x.Version == "").ToList(); var numbered = editions.Where(x => x.Version != "").ToList(); first.AddRange(numbered.TakeWhile(x => x.When == numbered[0].When));
             foreach (var n in new[] { "News1", "News2" }) { var p = E<StackPanel>(n); p.Children.Clear(); foreach (var x in first) Put(p, x, false); }
         }
         void Changes() { Page(T("pn"), null); foreach (var x in editions) Put(E<StackPanel>("Rows"), x, true); }
@@ -639,7 +658,7 @@ namespace SacraAncaria
         string Theirs() { try { return string.Join("; ", Mods.In(game, engine, log).Select(m => m.name + (m.by == "" ? "" : " (" + m.by + ")") + ", " + m.kind + (m.on ? "" : ", off") + (m.added ? ", added" : "") + (m.kind == "changed" ? ": " + m.Note : ""))); } catch (Exception e) { return e.Message; } }
         void Ask()
         {
-            string facts = "launcher " + Home.Mine + "\r\n" + Environment.OSVersion + (Environment.Is64BitOperatingSystem ? ", 64 bit" : ", 32 bit") + ", power: " + SystemParameters.PowerLineStatus + "\r\nDirectX 12: " + dx12 + "\r\ngame: " + (game ?? "not found") + "\r\n" + (engine == null ? "" : "state: " + engine.Phase + " " + engine.Installed + (engine.ByHand ? ", by hand" : "") + ", " + mode + "\r\nlanguage: " + Texts.Code + ", of the game: " + speaks + "\r\nmods: " + Theirs() + "\r\nfree: " + Engine.Size(engine.Free()) + "\r\nmissing: " + string.Join(", ", engine.Broken()));
+            string facts = "launcher " + Home.Mine + "\r\n" + Environment.OSVersion + (Environment.Is64BitOperatingSystem ? ", 64 bit" : ", 32 bit") + ", power: " + SystemParameters.PowerLineStatus + "\r\nDirectX 12: " + dx12 + "\r\ngame: " + (game ?? "not found") + "\r\n" + (game == null ? "" : GameExe.Of(m, game).Say() + "\r\nbeside it: " + GameExe.Beside(game) + "\r\n") + (engine == null ? "" : "state: " + engine.Phase + " " + engine.Installed + (engine.ByHand ? ", by hand" : "") + ", " + mode + "\r\nlanguage: " + Texts.Code + ", of the game: " + speaks + "\r\nmods: " + Theirs() + "\r\nfree: " + Engine.Size(engine.Free()) + "\r\nmissing: " + string.Join(", ", engine.Broken()));
             try { flash = T("l_done", Report.Make(game, logFile, Home.Desktop, facts)); } catch (Exception e) { log(e.ToString()); flash = Texts.Of(e); Show(); return; }
             if (!string.IsNullOrEmpty(m.page)) try { Play.Web(m.page.Replace("/releases", "/issues/new?template=problem.md")); flash += " " + T("l_send"); } catch (Exception e) { log("the page for the help: " + e.Message); }
             Show();
@@ -697,8 +716,10 @@ namespace SacraAncaria
         }
         [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         interface IShellItem { void BindToHandler(IntPtr a, ref Guid b, ref Guid c, out IntPtr d); void GetParent(out IShellItem i); void GetDisplayName(uint kind, [MarshalAs(UnmanagedType.LPWStr)] out string s); }
+        public static string Shown;                                              // the tests choose without the window of Windows
         public static string Pick(Window w, string title)
         {
+            if (Shown != null) return Shown;
             var d = (IFileDialog)new Dialog(); uint o; d.GetOptions(out o); d.SetOptions(o | 0x20 | 0x40); d.SetTitle(title);                    // folders only, on a disk
             if (d.Show(new WindowInteropHelper(w).Handle) != 0) return null; IShellItem i; string s; d.GetResult(out i); i.GetDisplayName(0x80058000, out s); return s;
         }

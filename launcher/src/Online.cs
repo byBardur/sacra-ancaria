@@ -105,7 +105,7 @@ namespace SacraAncaria
             var l = new List<Edition>(); if (text == null) return l; Edition e = null; bool only = false; var said = new Dictionary<string, string>();
             Action close = () =>
             {
-                if (said.Count == 0) return; string t; if (!said.TryGetValue(lang, out t) && !said.TryGetValue("en", out t)) t = said.Values.First();
+                if (said.Count == 0) return; string t; if (said.TryGetValue(lang, out t)) t = Texts.Tied(t, lang); else if (!said.TryGetValue("en", out t)) t = said.Values.First();
                 var p = t.Split(new[] { '|' }, 3); e.Things.Add(new Told { OnlyNew = only, Title = p[0].Trim(), Text = p.Length > 1 ? p[1].Trim() : "", More = p.Length > 2 ? p[2].Trim() : "" }); said.Clear();
             };
             foreach (var r in text.Replace("\r", "").Split('\n'))

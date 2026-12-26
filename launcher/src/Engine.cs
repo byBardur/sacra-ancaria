@@ -62,7 +62,7 @@ namespace SacraAncaria
 
         public ExeInfo Exe()
         {
-            long s = Util.PeStamp(G("Sacred.exe")); return M.exes.Find(e => e.stamp == s);
+            return GameExe.Of(M, Game).info;
         }
 
         // The folder as Windows names it for the programs that run in it: the player's path may go through a link or a drive made with «subst».
@@ -183,7 +183,7 @@ namespace SacraAncaria
         public void Check(Options o, Source src)
         {
             if (!File.Exists(G("Sacred.exe"))) throw new SetupError("no_game", Game);
-            if (Exe() == null) throw new SetupError("unknown_exe", "0x" + Util.PeStamp(G("Sacred.exe")).ToString("X8"));
+            if (Exe() == null) { Log(GameExe.Of(M, Game).Say()); throw new SetupError("unknown_exe", "0x" + Util.PeStamp(G("Sacred.exe")).ToString("X8")); }
             if (Running()) throw new SetupError("running");
             foreach (var d in new[] { "ancaria", "remaster", "remaster\\Pak", "ancaria\\film", KEEP }.Concat(Modes.Every.Select(Modes.Folder)))          // a link leads out of the game: never through it
                 if (Util.IsLink(G(d))) throw new SetupError("link", G(d));

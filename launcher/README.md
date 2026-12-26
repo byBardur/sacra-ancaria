@@ -9,7 +9,7 @@ tells when there is something new, and puts it all back when asked.
   open behind the game, asleep; it comes forward when the game is over.
 - `src/Engine.cs`: check, install, repair, remove, and finishing what was interrupted.
 - `src/Source.cs`: the parts, next to the program or downloaded from the release (with resume).
-- `src/Finder.cs`: finds the game: Steam, GOG, the list of the apps of Windows, then every disk.
+- `src/Finder.cs`: finds the game: Steam, GOG, the list of the apps of Windows, then every disk. `src/GameExe.cs`: which `Sacred.exe` is there, and whether the engine can work with it.
 - `src/Modes.cs`: the four ways to play (Vanilla and Sacra Ancaria, each on its own or with the player's mods), the saved games of each, starting the game, the file to send when something is wrong.
 - `src/Nuova.cs`: builds the files of Sacra Ancaria (Nuova Ancaria up to 0.9.4.1, and so its folder is still called) out of the player's own ones. None of the game's files is given away.
 - `src/Stables.cs`: where the beasts are on sale. In new games it adds a record for each of them to the player's own scripts; in a copy of

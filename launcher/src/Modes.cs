@@ -181,6 +181,7 @@ namespace SacraAncaria
             try { var d = new DirectoryInfo(game); return d.Parent != null && d.Parent.Parent != null && d.Parent.Name.Equals("common", StringComparison.OrdinalIgnoreCase) && d.Parent.Parent.GetFiles("appmanifest_12320.acf").Length > 0; }
             catch (Exception) { return false; }
         }
+        public static bool Gog(string game) { try { return Directory.GetFiles(game, "goggame-*").Length > 0; } catch (Exception) { return false; } }
         // With Steam the game has to be started by Steam; the other editions start from their own folder.
         public static void Start(string game)
         {
@@ -218,7 +219,7 @@ namespace SacraAncaria
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetShortPathName(string path, StringBuilder to, int size);
         public static string Clean(string t)
         {
-            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile); var s = new StringBuilder(300); string brief = home != "" && GetShortPathName(home, s, 300) > 0 ? s.ToString() : "";      // «C:\Users\MARIOR~1»: that is how the folder of temporary files is called at times
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile); var s = new StringBuilder(300); string brief = home != "" && GetShortPathName(home, s, 300) > 0 ? s.ToString() : "";      // its short name too, eight letters with «~1» at the end: that is how the folder of temporary files is called at times
             foreach (var x in new[] { home, brief, Path.GetFileName(brief), Environment.UserName, Environment.MachineName })
                 if (!string.IsNullOrEmpty(x) && x.Length > 2) { t = Regex.Replace(t, Regex.Escape(x), "(...)", RegexOptions.IgnoreCase); t = Regex.Replace(t, Regex.Escape(x.Replace("\\", "\\\\")), "(...)", RegexOptions.IgnoreCase); }
             return t;

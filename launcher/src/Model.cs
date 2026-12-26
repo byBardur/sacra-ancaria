@@ -35,7 +35,8 @@ namespace SacraAncaria
     public class Manifest
     {
         public string mod, version, tag, url, page; public int block;
-        public List<Part> parts; public List<Item> files; public List<ExeInfo> exes; public List<string> generated; public List<ModelInfo> models;
+        public List<Part> parts; public List<Item> files; public List<ExeInfo> exes; public List<string> signs; public List<long> originals;      // signs: the code the engine looks for in the game, see GameExe.cs; originals: how long the programs of Steam and GOG are
+        public List<string> generated; public List<ModelInfo> models;
         public Recipe nuova;                                             // how the files of Sacra Ancaria are built, see Nuova.cs
         public string latest, news, tips, key;                           // where the newest version, the news and the mods we suggest are, and the public key of who makes them
         public Dictionary<string, string[][]> set, force, choices;       // set: section, key, value; force: section, key; choices: section, key, SacredBild's own value

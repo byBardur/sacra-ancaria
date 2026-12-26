@@ -50,7 +50,7 @@ The pictures are taken in the game, at 2560x1440.
 
 ## What you need
 
-- **Sacred Gold** from Steam or GOG, the English edition; you can then play it in any of the nine languages. The mod does not contain the game.
+- **Sacred Gold** from Steam or GOG. The English edition is the one I have and try everything with; you can then play it in any of the nine languages. The mod does not contain the game.
 - **Windows 10 or 11**, 64 bit.
 - **A graphics card with DirectX 12.** Without one the game still runs, with the world and the light of before. I can test the mod on one PC only, with an RTX 4090: tell me how it goes on yours.
 - **About 13 GB** of free space.
@@ -115,6 +115,8 @@ Each of them is sold once in a game, so take care of it. The skill Trading lower
 
 **Does it work with other mods?** Yes, in *Vanilla Modded* and in *Sacra Ancaria MOD*. The launcher has a page for them, **Other mods**: it recognizes those you already have and switches each of them on and off, and it adds the ones you download (a zip, rar or 7z file: drag it in). Sacred Gear, also by kirides, starts together with our engine, as it does with SacredBild; we have not tried each of its mods. The game's own files never change, and a skin or a set of windows that you add is not covered by our pictures. Mods that bring graphics of their own (SacredBild, Ancaria Reforged, dgVoodoo2 and others) cannot run together with this one: the launcher puts them aside, and Remove puts them back. ReBorn is a game apart, with its own program: it stays as it is, without our graphics.
 
+**The launcher does not find my game, or says that its `Sacred.exe` is not the right one.** Take the newest launcher from this page: up to 0.9.4.2 it refused some editions. It says what is wrong and what to do: usually another mod has put a program of its own in the place of `Sacred.exe`, and Steam (*Properties*, *Installed Files*, *Verify*) or GOG Galaxy (*Manage installation*, *Verify / Repair*) puts the right one back. If it still says no, press **Help**, then *Prepare it*, and send me the file: it says which edition you have.
+
 **Steam repaired or updated the game and the mod is gone.** Open the launcher: it notices, and one press puts the files back.
 
 **Is AI involved?** Yes. The textures are repainted by AI models on my own PC, always starting from the original art, and the code is written with an AI assistant (Claude), under my direction.
@@ -124,7 +126,7 @@ Each of them is sold once in a game, so take care of it. The skill Trading lower
 - **Wood elf:** some of the game's armours do not fit the new model yet, and the body shows through in places. So she stays as in the game unless you choose the new one, in the launcher under **Help**.
 - **Characters and monsters** have finer pictures, which shows only from very close: their shapes are still those of the original game.
 - **A graphics card that stops:** on a player's laptop (RTX 4050) the card stopped within a second after the game came back from a film or from the map, most likely while it went from rest to full power. Should yours stop, the game says so and closes. From the next start on it uses the card more carefully and, since 0.9.2, asks an NVIDIA card to stay awake while the game is open. If it stops again, please send me the report (*Help*): it says what the card was doing. On a laptop this can help too: NVIDIA Control Panel, *Manage 3D settings*, `Sacred.exe`, *Power management mode*, *Prefer maximum performance*.
-- **The German edition** of the game, which has a program file of its own, is accepted but has not been tried. Other editions are refused. This has nothing to do with the language you play in.
+- **Editions other than the English one** have a program file of their own. The German one is accepted, and since 0.9.5 the launcher recognises the others by their code: the French and the Russian ones from GOG should work. I do not have any of them, so I have not tried them; tell me how it goes. Old disc editions whose program is protected are still refused. This has nothing to do with the language you play in.
 - **Polish, Czech, Japanese and Portuguese:** I wrote the words that are ours (options, messages, the launcher) with an AI, and no native speaker has read them yet. If something sounds wrong, please tell me.
 - **The settings panel** (a small program, next to the game) is only in Italian for now, and is installed only if you choose Italian. The options inside the game are in all nine languages.
 - **Online play** has not been tested.
@@ -160,7 +162,7 @@ Sacred was created by Ascaron. This is an unofficial fan project; all rights to 
 
 **Se Windows avvisa** che il programma è di un autore sconosciuto: manca una firma a pagamento. Se l'hai scaricato da questa pagina, premi *Ulteriori informazioni* e poi *Esegui comunque*.
 
-**Serve** Sacred Gold nell'edizione inglese (Steam o GOG), Windows 10 o 11 e una scheda grafica con DirectX 12.
+**Servono** Sacred Gold di Steam o di GOG (io ho e provo quella inglese; dalla 0.9.5 dovrebbero andare anche quelle GOG in francese e in russo), Windows 10 o 11 e una scheda grafica con DirectX 12. Se il launcher non riconosce il tuo gioco, scarica quello più nuovo da qui: dice che cosa non va e che cosa fare.
 
 **La lingua:** nel launcher premi **Lingua** e scegli: gioco, opzioni e launcher cambiano insieme. Sono nove: inglese, italiano, tedesco, francese, spagnolo, polacco, ceco, giapponese e portoghese; le voci sono tradotte in italiano, tedesco e spagnolo. I testi sono del gioco e non li distribuiamo noi: se al tuo manca la lingua che vuoi, il launcher ti apre la pagina del pacchetto lingue su ModDB (1,4 GB) e poi prende da lì solo quella.
 

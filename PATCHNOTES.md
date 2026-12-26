@@ -5,6 +5,18 @@ In it one thing after the other, each said once in every language: `language: ti
 with all the versions the rest too. After `### Nuova Ancaria` come those that are only there.
 The whole list, in English: [CHANGELOG.md](CHANGELOG.md).
 
+## 0.9.5 | 2026-12-26
+
+it: Riconosce altre edizioni di Sacred | Il launcher adesso riconosce il gioco dal suo codice: dovrebbero andare anche le edizioni GOG in francese e in russo, che prima rifiutava. | Se il Sacred.exe della cartella non va bene, dice perché e che cosa fare. «Cerca di nuovo» guarda in tutti i dischi.
+en: It knows more editions of Sacred | The launcher now recognises the game by its code: the French and Russian editions from GOG, which it used to refuse, should work too. | If the Sacred.exe in the folder will not do, it says why and what to do. “Search again” looks through every disk.
+de: Erkennt weitere Ausgaben von Sacred | Der Launcher erkennt das Spiel jetzt an seinem Code: Auch die französische und die russische Ausgabe von GOG, die er bisher ablehnte, sollten funktionieren. | Passt die Sacred.exe im Ordner nicht, sagt er, warum und was zu tun ist. „Erneut suchen“ durchsucht alle Festplatten.
+fr: Il reconnaît d'autres éditions de Sacred | Le launcher reconnaît maintenant le jeu à son code : les éditions française et russe de GOG, qu'il refusait, devraient fonctionner aussi. | Si le Sacred.exe du dossier ne convient pas, il dit pourquoi et quoi faire. « Chercher encore » parcourt tous les disques.
+es: Reconoce más ediciones de Sacred | El launcher reconoce ahora el juego por su código: las ediciones de GOG en francés y en ruso, que antes rechazaba, también deberían funcionar. | Si el Sacred.exe de la carpeta no sirve, dice por qué y qué hacer. «Buscar otra vez» mira en todos los discos.
+pl: Rozpoznaje więcej wydań Sacred | Launcher rozpoznaje teraz grę po jej kodzie: francuskie i rosyjskie wydanie z GOG-a, które wcześniej odrzucał, też powinny działać. | Jeśli Sacred.exe w folderze się nie nadaje, mówi dlaczego i co zrobić. „Szukaj ponownie” przeszukuje wszystkie dyski.
+cs: Pozná další vydání Sacred | Launcher teď pozná hru podle jejího kódu: fungovat by měla i francouzská a ruská vydání z GOGu, která dřív odmítal. | Když Sacred.exe ve složce nevyhovuje, řekne proč a co dělat. „Hledat znovu“ projde všechny disky.
+ja: 対応する Sacred の版が増えました | ランチャーがゲームをコードで見分けるようになりました。これまで使えなかった GOG のフランス語版とロシア語版も、動くはずです。 | フォルダーの Sacred.exe が合わないときは、理由と対処方法を表示します。「もう一度探す」は、すべてのディスクを調べます。
+pt: Reconhece mais edições do Sacred | O launcher agora reconhece o jogo pelo código: as edições francesa e russa da GOG, que ele recusava, também devem funcionar. | Se o Sacred.exe da pasta não servir, ele diz por quê e o que fazer. “Procurar de novo” olha em todos os discos.
+
 ## 0.9.4 | 2026-12-26
 
 0.9.4.2

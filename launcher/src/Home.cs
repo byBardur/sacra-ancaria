@@ -31,6 +31,8 @@ namespace SacraAncaria
         public static string Exe { get { return Path.Combine(Dir, "Sacra Ancaria.exe"); } }
         static string Icon { get { return Path.Combine(Desktop, "Sacra Ancaria.lnk"); } }
         static string Notes { get { return Path.Combine(Dir, "launcher.json"); } }
+        // The program has a place on this computer: before the first Install nothing is written down.
+        public static bool There { get { return AtHome || Directory.Exists(Dir); } }
         public static bool AtHome { get { return string.Equals(Me, Exe, StringComparison.OrdinalIgnoreCase); } }
 
         public static Memory Load()

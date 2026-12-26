@@ -1,5 +1,16 @@
 # Changes
 
+## 0.9.5, beta
+
+Only the launcher; the game is the same in all four ways to play.
+
+- **Other editions of the game.** Up to 0.9.4.2 the launcher knew two programs of Sacred Gold by the date inside them, the English one and the German one, and refused all the others: whoever had the French or the Russian edition from GOG was told that the folder would not do, however often they showed it. Now it looks into a program it does not know for the 137 pieces of code that the engine needs. If they are all there, the mod can be installed. Those two editions should pass; I do not have them, so I could not try.
+- **When the `Sacred.exe` in the folder will not do**, the launcher says whose it is and what to do about it: have Steam or GOG Galaxy verify the files, put the game's own program back where PureHD's has taken its place, give the original its name back.
+- **Search again** looks in the open folder first, then in the usual places, then through every disk. Before, it always came back to the first `Sacred.exe` it met, even when that one would not do.
+- **A newer launcher** is now offered also to whoever is stopped because the game is not found or not recognised.
+- The file that *Help* prepares says which program is in the folder, and the names and sizes of the programs and libraries beside it.
+- Opening the launcher and closing it again leaves nothing on the computer; before, a small file with the news could stay.
+
 ## 0.9.4.2, beta
 
 The same in every way to play:

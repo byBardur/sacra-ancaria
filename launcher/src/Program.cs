@@ -48,9 +48,10 @@ namespace SacraAncaria
             if (a.ContainsKey("no-start")) Play.Open = i => log("would open " + i.FileName + " " + i.Arguments); if (a.TryGetValue("virtual", out x)) Modes.Virtual = x; if (a.TryGetValue("most", out x)) Copies.Most = long.Parse(x); if (a.TryGetValue("spare", out x)) Copies.Spare = long.Parse(x);
             if (a.TryGetValue("patience", out x)) MainWindow.Patience = int.Parse(x); if (a.TryGetValue("soon", out x)) MainWindow.Soon = int.Parse(x); if (a.ContainsKey("picture")) MainWindow.Raise = w => log("the window comes forward");      // a trial never takes the keyboard
             MainWindow.Yes = a.ContainsKey("yes"); Home.Admin = w => { log("administrator: " + w); if (a.ContainsKey("no-admin")) return false; using (var p = Process.Start(new ProcessStartInfo(Home.Me, w) { UseShellExecute = false })) { p.WaitForExit(); return p.ExitCode == 0; } };
-            MainWindow.More = string.Concat(new[] { "log", "desktop", "entry", "latest", "news", "tips", "page", "key", "virtual", "originals", "downloads", "picture", "end" }.Where(a.ContainsKey).Select(k => " --" + k + " \"" + a[k] + "\"")) + (a.ContainsKey("no-start") ? " --no-start" : "");
-            if (a.TryGetValue("steam", out x)) { log("found " + Finder.InSteam(x)); return 0; }
-            if (a.TryGetValue("disks", out x)) { log("found " + Finder.Everywhere(x.Split('|'), d => m.exes.Exists(e => e.stamp == Util.PeStamp(Path.Combine(d, "Sacred.exe"))), CancellationToken.None)); return 0; }
+            MainWindow.More = string.Concat(new[] { "log", "desktop", "entry", "latest", "news", "tips", "page", "key", "virtual", "originals", "downloads", "places", "roots", "pick", "picture", "end" }.Where(a.ContainsKey).Select(k => " --" + k + " \"" + a[k] + "\"")) + (a.ContainsKey("no-start") ? " --no-start" : "");
+            if (a.TryGetValue("places", out x)) { string l = x; Finder.Places = () => l.Split('|').Where(Finder.IsGame); } if (a.TryGetValue("roots", out x)) { string l = x; Finder.Disks = () => l.Split('|'); } if (a.TryGetValue("pick", out x)) Folder.Shown = x;      // where a trial looks, and the folder it shows by hand
+            if (a.TryGetValue("steam", out x)) { log("found " + Finder.InSteam(x).FirstOrDefault()); return 0; }
+            if (a.TryGetValue("disks", out x)) { log("found " + Finder.Everywhere(x.Split('|'), d => GameExe.Good(m, d), CancellationToken.None)); return 0; }
             if (a.TryGetValue("copy", out x)) { bool plain; x = Save.Copy(x, new List<string> { a["to"] }, m.nuova, log, out plain); log("copied " + x + (plain ? " plain" : "")); return 0; }
             if (a.TryGetValue("script", out x)) { try { Util.WriteAll(a["to"], Stables.Script(Util.Read(x), m.nuova)); log("script done"); } catch (NotThese e) { log("script left as it is: " + e.Message); } return 0; }
             if (a.ContainsKey("saves")) { foreach (var s in Copies.Now(a["game"], true, log)) log("save " + s.Name + "|" + s.Hero + "|" + s.Level + "|" + s.When.ToString("s") + "|" + (s.Picture != null) + "|" + s.Mode + "|" + s.Path); return 0; }
@@ -91,7 +92,7 @@ namespace SacraAncaria
                 if (a.ContainsKey(verb))
                     try
                     {
-                        var e = new Engine(m, game ?? Finder.Find()) { Log = log };
+                        var e = new Engine(m, game ?? Finder.Find(d => GameExe.Good(m, d))) { Log = log };
                         if (e.Finish()) e = new Engine(m, e.Game) { Log = log };
                         if (verb == "remove") { if (e.Phase != "none") e.Remove(); else if (!a.ContainsKey("quiet")) throw new SetupError("not_installed"); }
                         else if (verb == "status") log("status " + e.Phase + " " + e.Installed + (e.HasNew ? " new" : "") + (e.Broken().Count > 0 ? " broken " + string.Join(", ", e.Broken()) : ""));

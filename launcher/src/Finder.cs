@@ -34,44 +34,47 @@ namespace SacraAncaria
             return l;
         }
 
-        public static string InSteam(string steam)
+        public static List<string> InSteam(string steam)
         {
+            var l = new List<string>();
             foreach (var lib in SteamLibraries(steam))
                 try
                 {
                     string apps = Path.Combine(lib, "steamapps"), dir = "Sacred Gold", acf = Path.Combine(apps, "appmanifest_" + App + ".acf");
                     if (File.Exists(acf)) { var m = Regex.Match(File.ReadAllText(acf), "\"installdir\"\\s+\"([^\"]+)\""); if (m.Success) dir = m.Groups[1].Value; }
-                    string g = Path.Combine(apps, "common", dir); if (IsGame(g)) return g;
+                    string g = Path.Combine(apps, "common", dir); if (IsGame(g)) l.Add(g);
                 }
                 catch (Exception) { }
-            return null;
+            return l;
         }
 
-        static string InGog()
+        static List<string> InGog()
         {
+            var l = new List<string>();
             foreach (var view in new[] { RegistryView.Registry32, RegistryView.Registry64 })
                 try
                 {
                     using (var b = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view)) using (var k = b.OpenSubKey(@"SOFTWARE\GOG.com\Games"))
-                        if (k != null) foreach (var n in k.GetSubKeyNames()) using (var g = k.OpenSubKey(n)) { var p = g.GetValue("path") as string; if (IsGame(p)) return p; }
+                        if (k != null) foreach (var n in k.GetSubKeyNames()) using (var g = k.OpenSubKey(n)) { var p = g.GetValue("path") as string; if (IsGame(p)) l.Add(p); }
                 }
                 catch (Exception) { }
-            return null;
+            return l;
         }
 
-        public static string Find()
+        // Where a Sacred may be, the most likely first: beside this program, where it was the last time, Steam, GOG, the list of the apps of Windows.
+        public static Func<IEnumerable<string>> Places = () =>
         {
-            string here = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'), up = Path.GetDirectoryName(here);
-            if (IsGame(here)) return here;
-            if (IsGame(up)) return up;
-            string old = Home.Load().game; if (IsGame(old)) return old;
-            return new[] { Reg(RegistryHive.CurrentUser, @"Software\Valve\Steam", "SteamPath"), Reg(RegistryHive.LocalMachine, @"SOFTWARE\Valve\Steam", "InstallPath") }.Select(InSteam).FirstOrDefault(x => x != null)
-                ?? new[] { Reg(RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App " + App, "InstallLocation") }.FirstOrDefault(IsGame) ?? InGog() ?? InApps();
-        }
+            string here = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'); var l = new List<string> { here, Path.GetDirectoryName(here), Home.Load().game };
+            foreach (var s in new[] { Reg(RegistryHive.CurrentUser, @"Software\Valve\Steam", "SteamPath"), Reg(RegistryHive.LocalMachine, @"SOFTWARE\Valve\Steam", "InstallPath") }) l.AddRange(InSteam(s));
+            l.Add(Reg(RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App " + App, "InstallLocation")); l.AddRange(InGog()); l.AddRange(InApps()); return l.Where(IsGame).Distinct(StringComparer.OrdinalIgnoreCase);
+        };
+        // The first one the mod can work with; without one, the first there is: the window then says what is wrong with it.
+        public static string Find(Func<string, bool> good) { var l = Places().ToList(); return l.FirstOrDefault(good) ?? l.FirstOrDefault(); }
 
         // Any other edition that told Windows where it is.
-        static string InApps()
+        static List<string> InApps()
         {
+            var l = new List<string>();
             foreach (var hive in new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser }) foreach (var view in new[] { RegistryView.Registry32, RegistryView.Registry64 })
                 try
                 {
@@ -82,12 +85,12 @@ namespace SacraAncaria
                                 foreach (var v in new[] { "InstallLocation", "DisplayIcon", "UninstallString" })
                                 {
                                     string p = (a.GetValue(v) as string ?? "").Split(',')[0].Trim().Trim('"'); if (p == "") continue;
-                                    if (IsGame(p)) return p; try { p = Path.GetDirectoryName(p); } catch (Exception) { continue; } if (IsGame(p)) return p;
+                                    if (IsGame(p)) l.Add(p); try { p = Path.GetDirectoryName(p); } catch (Exception) { continue; } if (IsGame(p)) l.Add(p);
                                 }
                             }
                 }
                 catch (Exception) { }
-            return null;
+            return l;
         }
 
         static readonly HashSet<string> Skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Windows", "Windows.old", "$Recycle.Bin", "System Volume Information", "Recovery", "$WinREAgent", "PerfLogs", "AppData", "WindowsApps", "WinSxS", "node_modules", ".git", "MSOCache" };
@@ -119,9 +122,10 @@ namespace SacraAncaria
             foreach (var t in work) while (!t.Join(100)) if (good != null) return good;
             return good ?? other;
         }
-        public static IEnumerable<string> Disks()
+        public static Func<IEnumerable<string>> Disks = () =>
         {
-            foreach (var d in DriveInfo.GetDrives()) { bool ok = false; try { ok = d.IsReady && (d.DriveType == DriveType.Fixed || d.DriveType == DriveType.Removable); } catch (Exception) { } if (ok) yield return d.RootDirectory.FullName; }
-        }
+            var l = new List<string>(); foreach (var d in DriveInfo.GetDrives()) try { if (d.IsReady && (d.DriveType == DriveType.Fixed || d.DriveType == DriveType.Removable)) l.Add(d.RootDirectory.FullName); } catch (Exception) { }
+            return l;
+        };
     }
 }
