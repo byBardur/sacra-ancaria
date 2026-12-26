@@ -7,6 +7,7 @@
 #include "controller/gamepad.h"
 #include "controller/input_mode.h"
 #include "settings/config/ddraw.h"
+#include "ui/note.h"
 #include "ui/pointer.h"
 #include "log.h"
 
@@ -30,6 +31,7 @@ namespace
     std::atomic<DWORD> g_lastPresent{0};            // presents pass by: the overlay can show
     std::atomic<bool> g_gamepadNavigation{true};
     std::atomic<bool> g_gamePointer{false};         // the open screen wants the game's pointer
+    std::atomic<bool> g_opened{false};              // its first frame is still to come
 
     d9::IDirect3DDevice9Ex* g_device = nullptr;     // ImGui's backends are initialized for it
     HWND g_window = nullptr;
@@ -53,6 +55,36 @@ namespace
         return (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST) || message == WM_KEYDOWN || message == WM_KEYUP ||
             message == WM_SYSKEYDOWN || message == WM_SYSKEYUP || message == WM_CHAR || message == WM_SYSCHAR ||
             message == WM_DEADCHAR || message == WM_UNICHAR;
+    }
+
+    // Client pixels of a resized window, or of one with bars beside the picture, to back buffer pixels: as the game's own mouse, or a click in the
+    // frame of a move would land beside what the pointer is on.
+    POINT toPicture(HWND window, POINT mouse)
+    {
+        RECT client = {};
+        const int width = g_backWidth, height = g_backHeight;
+        if (width <= 0 || height <= 0 || !GetClientRect(window, &client) || client.right <= 0 || client.bottom <= 0 || (client.right == width && client.bottom == height))
+        {
+            return mouse;
+        }
+        return WindowFit::scaled() ? WindowFit::clientToGame(mouse) : POINT{mouse.x * width / client.right, mouse.y * height / client.bottom};
+    }
+
+    // A click or a key that closes a screen does so going down: its coming up is the game's, and ImGui would take it for held from then on. In the
+    // next screen the first click, or the first Esc, would then be none. So nothing is held as a screen opens, nor once it has closed, which also gives
+    // the capture of the mouse back.
+    void letGo(HWND window)
+    {
+        for (const UINT up : {WM_LBUTTONUP, WM_RBUTTONUP, WM_MBUTTONUP})
+        {
+            ImGui_ImplWin32_WndProcHandler(window, up, 0, 0);
+        }
+        ImGui_ImplWin32_WndProcHandler(window, WM_XBUTTONUP, MAKEWPARAM(0, XBUTTON1), 0);
+        ImGui_ImplWin32_WndProcHandler(window, WM_XBUTTONUP, MAKEWPARAM(0, XBUTTON2), 0);
+        ImGuiIO& io = ImGui::GetIO();
+        io.ClearEventsQueue();
+        io.ClearInputKeys();
+        io.ClearInputMouse();
     }
 
     // Dark, with the gold of the game's own windows.
@@ -275,6 +307,11 @@ namespace
     // One ImGui frame of the open screen; false closes it.
     bool frame(Overlay::DrawFn draw, HWND window)
     {
+        const bool opened = g_opened.exchange(false);
+        if (opened)
+        {
+            letGo(window);
+        }
         {
             std::vector<Message> queue;
             {
@@ -297,10 +334,10 @@ namespace
             io.DisplaySize = ImVec2(static_cast<float>(g_backWidth), static_cast<float>(g_backHeight));   // not the client's
         }
         POINT mouse = {};
-        if (WindowFit::scaled() && GetForegroundWindow() == window && GetCursorPos(&mouse) && ScreenToClient(window, &mouse))
+        if ((opened || WindowFit::scaled()) && GetForegroundWindow() == window && GetCursorPos(&mouse) && ScreenToClient(window, &mouse))
         {
-            // Until ImGui has seen the mouse move it asks Windows for it: in the window's pixels.
-            mouse = WindowFit::clientToGame(mouse);
+            // Until ImGui has seen the mouse move it asks Windows for it: in the window's pixels. A screen just opened is told where the mouse is.
+            mouse = toPicture(window, mouse);
             io.AddMousePosEvent(static_cast<float>(mouse.x), static_cast<float>(mouse.y));
         }
         dropBackendGamepad();
@@ -319,7 +356,14 @@ namespace
         io.ConfigNavCursorVisibleAlways = controller;
         ImGui::NewFrame();
         const bool keep = draw();
+        const bool arrow = io.MouseDrawCursor;      // ImGui's own; read while rendering, and by its window messages between the frames
+        io.MouseDrawCursor = arrow && !(g_gamePointer.load(std::memory_order_relaxed) && Pointer::drawOver());
         ImGui::Render();
+        io.MouseDrawCursor = arrow;
+        if (!keep)
+        {
+            letGo(window);
+        }
         return keep;
     }
 
@@ -398,7 +442,7 @@ namespace
     {
         g_lastPresent = GetTickCount();
         rearmDemo();
-        return g_draw.load(std::memory_order_acquire) || Prompts::pending();
+        return g_draw.load(std::memory_order_acquire) || Prompts::pending() || Note::pending();
     }
 
     void renderRhi(nvrhi::ITexture* target, HWND window)
@@ -412,6 +456,7 @@ namespace
         }
         const bool keep = draw ? frame(draw, window) : true;
         Prompts::drawRhi(target);
+        Note::drawRhi(target);
         if (draw)
         {
             ImGuiRhi::render(ImGui::GetDrawData(), target);
@@ -481,6 +526,7 @@ void Overlay::open(DrawFn draw, bool gamePointer)
     }
     g_gamepadNavigation = true;
     g_lastPresent = GetTickCount();
+    g_opened = true;
     g_draw.store(draw, std::memory_order_release);
 }
 
@@ -505,16 +551,10 @@ bool Overlay::message(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
     {
         return false;
     }
-    RECT client = {};
-    const int backWidth = g_backWidth, backHeight = g_backHeight;
-    if (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST && message != WM_MOUSEWHEEL && message != WM_MOUSEHWHEEL &&
-        backWidth > 0 && backHeight > 0 && GetClientRect(window, &client) && client.right > 0 && client.bottom > 0 &&
-        (client.right != backWidth || client.bottom != backHeight))
+    if (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST && message != WM_MOUSEWHEEL && message != WM_MOUSEHWHEEL)
     {
-        // Client pixels of a resized window to back buffer pixels.
-        const int x = GET_X_LPARAM(lParam) * backWidth / client.right;
-        const int y = GET_Y_LPARAM(lParam) * backHeight / client.bottom;
-        lParam = MAKELPARAM(static_cast<WORD>(static_cast<SHORT>(x)), static_cast<WORD>(static_cast<SHORT>(y)));
+        const POINT at = toPicture(window, {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+        lParam = MAKELPARAM(static_cast<WORD>(static_cast<SHORT>(at.x)), static_cast<WORD>(static_cast<SHORT>(at.y)));
     }
     std::scoped_lock lock(g_queueLock);
     if (g_queue.size() < 4096)

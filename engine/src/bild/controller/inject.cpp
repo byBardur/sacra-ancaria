@@ -1,6 +1,7 @@
 #include "inject.h"
 #include "gear_nav.h"
 #include "display/zoom.h"
+#include "render/world_map.h"
 
 #include <atomic>
 #include <cstdint>
@@ -188,7 +189,7 @@ bool Inject::unwrap(HWND window, UINT message, WPARAM wParam, LPARAM lParam, WND
         {
             // The controller's wheel (right stick) scrolls a mod's widget under the cursor first (Sacred Gear).
             const SHORT delta = static_cast<SHORT>(HIWORD(static_cast<DWORD>(lParam)));
-            if (GearNav::wheel(delta) || Zoom::wheel(delta))
+            if (GearNav::wheel(delta) || WorldMap::wheel(delta) || Zoom::wheel(delta))
             {
                 result = 0;
                 return true;

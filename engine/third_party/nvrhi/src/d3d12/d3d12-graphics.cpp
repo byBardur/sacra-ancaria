@@ -323,7 +323,13 @@ namespace nvrhi::d3d12
             assert(texture->desc.height == fb->rtHeight);
 
             DescriptorIndex index = m_Resources.renderTargetViewHeap.allocateDescriptor();
+            if (index == c_InvalidDescriptorIndex)
+            {
+                delete fb;      // sacred-bild: its view would lie outside the heap
+                return nullptr;
+            }
 
+            const auto writing = m_Resources.renderTargetViewHeap.writing();
             const D3D12_CPU_DESCRIPTOR_HANDLE descriptorHandle = m_Resources.renderTargetViewHeap.getCpuHandle(index);
             texture->createRTV(descriptorHandle.ptr, attachment.format, attachment.subresources);
 
@@ -338,7 +344,13 @@ namespace nvrhi::d3d12
             assert(texture->desc.height == fb->rtHeight);
 
             DescriptorIndex index = m_Resources.depthStencilViewHeap.allocateDescriptor();
+            if (index == c_InvalidDescriptorIndex)
+            {
+                delete fb;
+                return nullptr;
+            }
 
+            const auto writing = m_Resources.depthStencilViewHeap.writing();
             const D3D12_CPU_DESCRIPTOR_HANDLE descriptorHandle = m_Resources.depthStencilViewHeap.getCpuHandle(index);
             texture->createDSV(descriptorHandle.ptr, desc.depthAttachment.subresources, desc.depthAttachment.isReadOnly);
 

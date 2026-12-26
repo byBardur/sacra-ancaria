@@ -326,6 +326,16 @@ namespace Sacred::Addr
     // ENG 00693510
     inline Thiscall<int16_t(cMSS* self, uint32_t sound, int force, float pitch, float pan, int placed, int32_t place, float unknown, int loop, int unknown2)> cMSS_play{};
 
+    // How loud its effects, its speech and the music are, 0..1: what plays already changes too. The game calls them when it starts and
+    // while one of the three sliders of its options window is dragged (ENG 00716E00), not on OK.
+    inline Thiscall<void(cMSS* self, float volume)> cMSS_setEffects{};      // ENG 00677A60
+    inline Thiscall<void(cMSS* self, float volume)> cMSS_setSpeech{};       // ENG 00677FB0
+    inline Thiscall<void(cMSS* self, float volume)> cMSS_setMusic{};        // ENG 00677750
+    // Sound on or off: all three, one after the other, at a click on that window's box (ENG 007172F0).
+    inline Thiscall<void(cMSS* self, int off)> cMSS_mute{};                 // ENG 006902F0
+    inline Thiscall<void(cMSS* self, int on)> cMSS_turn{};                  // ENG 00678180
+    inline Thiscall<void(cMSS* self, int on)> cMSS_turnToo{};               // ENG 006781A0
+
     // World pick: thiscall on the world view (x, y, excludeId, int32 outRect[3]) -> object id, 0 for none. Scans the
     // view's list of what can be picked on the screen (cWorldView::pickBegin), ranks the hits under (x, y) by
     // category (object vtable +0x24) and distance to their centers. Called by cEngine_updateWorldCursor (the hovered

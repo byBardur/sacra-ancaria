@@ -10,6 +10,7 @@
 #include "controller/input_mode.h"
 #include "overlay/overlay.h"
 #include "render/frame_hooks.h"
+#include "render/world_map.h"
 #include "sacred/engine.h"
 #include "settings/config/ddraw.h"
 #include "settings/config/display.h"
@@ -39,6 +40,7 @@ namespace
     std::atomic<WNDPROC> g_origWindowProc{nullptr};
     std::mutex g_clipMutex;
     bool g_clipped = false;
+    std::atomic<bool> g_fetch{false};   // the window has come to the front: the pointer comes along, from another monitor too
     RECT g_target = {};     // the client area clipped to
     RECT g_clip = {};       // what Windows made of it
 
@@ -273,6 +275,7 @@ namespace
         }
         // The game's screen coordinates (WindowFit): the real cursor goes to that spot of the scaled frame.
         const POINT target = WindowFit::gameToScreen({x, y});
+        InputMode::mousePlaced(target.x, target.y);
         return g_origSetCursorPos(target.x, target.y);
     }
 
@@ -361,6 +364,7 @@ namespace
         if (message == WM_ACTIVATEAPP || (message == WM_ACTIVATE && LOWORD(wParam) != WA_INACTIVE))
         {
             went(!wParam);
+            g_fetch = wParam != 0;
         }
         if (message == WM_MOUSEACTIVATE && g_still && LOWORD(lParam) == HTCLIENT)
         {
@@ -380,9 +384,9 @@ namespace
         {
             return 0;
         }
-        if (message == WM_MOUSEWHEEL && Zoom::wheel(GET_WHEEL_DELTA_WPARAM(wParam)))
+        if (message == WM_MOUSEWHEEL && (WorldMap::wheel(GET_WHEEL_DELTA_WPARAM(wParam)) || Zoom::wheel(GET_WHEEL_DELTA_WPARAM(wParam))))
         {
-            return 0;   // over the world the wheel zooms
+            return 0;   // on the world map and over the world the wheel zooms
         }
         if ((message == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE) || (message == WM_ACTIVATEAPP && !wParam) ||
             message == WM_ENTERSIZEMOVE || message == WM_ENTERMENULOOP || message == WM_DESTROY)
@@ -565,10 +569,16 @@ void Focus::onFrame()
     }
     if (!g_clipped)
     {
-        // Only once the cursor is over the client area: a windowed game activated by a click on its title bar can
-        // still be dragged.
+        // The window came to the front while the pointer was on another monitor, where the launcher was: there it would not be seen, and a
+        // click would only send the game away again. Else only once it is over the picture: whoever led it out with Alt has it outside.
         POINT cursor;
-        if (!GetCursorPos(&cursor) || !PtInRect(&rect, cursor))
+        const bool inside = GetCursorPos(&cursor) && PtInRect(&rect, cursor);
+        if (g_fetch.exchange(false) && !inside && g_origSetCursorPos && !Controller::ownsCursor())
+        {
+            LOG("Focus: the pointer was at {},{}, outside the game's window: fetched", cursor.x, cursor.y);
+            g_origSetCursorPos((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
+        }
+        else if (!inside)
         {
             return;
         }

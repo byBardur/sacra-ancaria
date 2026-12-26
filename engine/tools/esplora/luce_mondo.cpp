@@ -24,6 +24,12 @@ void Gioco::Light::connect()
     g_clock = reinterpret_cast<uintptr_t>(&clockObject);
 }
 
+void Gioco::Light::sky(FILE* out, double seconds)
+{
+    const DDrawRhi::Luce::View& v = g.light;
+    std::fprintf(out, "%.3f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.3f %.3f %.3f\n", seconds, v.hour, v.rain, v.fog, v.snow, v.cover, v.wet, v.wind, v.flash, v.slips, v.drift);
+}
+
 void Gioco::Light::tell(FILE* out, int frame)
 {
     for (uint32_t i = 0; i < g.light.lamps; ++i)

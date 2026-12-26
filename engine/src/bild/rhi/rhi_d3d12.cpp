@@ -1,4 +1,5 @@
 #include "rhi/backend.h"
+#include "background.h"
 #include "rhi/nvidia.h"
 
 #include "log.h"
@@ -311,6 +312,11 @@ namespace Rhi::Detail
                         : "the card reads what is written for it from the PC's memory (no Resizable BAR here)");
                 }
                 deviceDesc.pGraphicsCommandQueue = m_queue.p;
+                // Room enough from the start: a heap that has to grow does it while the render thread records (NVRHI's 1024 samplers
+                // and 1024 targets were full after a few minutes). 2048 samplers are all Direct3D 12 allows.
+                deviceDesc.samplerHeapSize = D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE;
+                deviceDesc.renderTargetViewHeapSize = 8192;
+                deviceDesc.shaderResourceViewHeapSize = 32768;
                 if (settings.validation)
                 {
                     m_d3d->QueryInterface(IID_PPV_ARGS(m_infoQueue.put()));
@@ -434,7 +440,10 @@ namespace Rhi::Detail
                     if (monitor != m_lookedAt || (front && !m_wasFront) || !s_look.factory || !s_look.factory->IsCurrent())
                     {
                         s_look.busy = true;
-                        std::thread(&lookAt, std::ref(s_look), monitor).detach();
+                        if (!background(&lookAt, std::ref(s_look), monitor))
+                        {
+                            s_look.busy = false;
+                        }
                     }
                     m_lookedAt = monitor;
                     m_wasFront = front;
@@ -475,7 +484,11 @@ namespace Rhi::Detail
                     QueryPerformanceCounter(&from);
                     QueryPerformanceFrequency(&second);
                     const bool holding = m_vsync && m_hold > m_vsync && m_hz > 1 && m_presented && signal();    // the card draws the frame's pictures now
-                    WaitForSingleObjectEx(m_waitable, 1000, TRUE);
+                    if (WaitForSingleObjectEx(m_waitable, 1000, TRUE) == WAIT_TIMEOUT && m_late < 5)
+                    {
+                        ++m_late;    // the last line before a card that stops: Windows gives up on it a second later
+                        LOG("RHI: Direct3D 12: the card has not taken a picture for a second");
+                    }
                     const bool ready = !holding || holdOn(static_cast<double>(from.QuadPart), static_cast<double>(second.QuadPart));
                     QueryPerformanceCounter(&to);
                     // A wait while the card still draws is no time to spare.
@@ -960,6 +973,7 @@ namespace Rhi::Detail
             std::string m_adapterName;
             uint64_t m_videoMemory = 0;
             HANDLE m_waitable = nullptr;
+            int m_late = 0;
             UINT m_swapFlags = 0;
             bool m_tearing = false;
             std::atomic<int> m_vsync{1};            // refreshes a frame stays for; 0: presenting doesn't wait

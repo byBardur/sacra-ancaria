@@ -23,10 +23,6 @@ namespace SacraAncaria
 {
     static class Program
     {
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string kind, string title);
-        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr w, int how);
-        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
-
         [STAThread]
         static int Main(string[] args)
         {
@@ -46,10 +42,11 @@ namespace SacraAncaria
             Home.Log = log; AppDomain.CurrentDomain.UnhandledException += (o, e) => log(e.ExceptionObject.ToString());
 #if TEST
             if (a.TryGetValue("fail-after", out x)) Engine.FailAfter = long.Parse(x); if (a.TryGetValue("fail-code", out x)) Engine.FailCode = Convert.ToInt32(x, 16);
-            a.TryGetValue("die-at", out Engine.DieAt); if (a.TryGetValue("free", out x)) Engine.FreeSpace = long.Parse(x); if (a.TryGetValue("choices", out x)) Engine.ChoicesDir = x;
+            a.TryGetValue("die-at", out Engine.DieAt); if (a.TryGetValue("free", out x)) Engine.FreeSpace = long.Parse(x); if (a.TryGetValue("choices", out x)) Engine.ChoicesDir = x; a.TryGetValue("disk", out Engine.Disk);
             if (a.TryGetValue("desktop", out x)) Home.Desktop = x; if (a.TryGetValue("entry", out x)) Home.Entry = x; if (a.TryGetValue("latest", out x)) m.latest = x; if (a.TryGetValue("news", out x)) m.news = x; if (a.TryGetValue("tips", out x)) m.tips = x; if (a.TryGetValue("key", out x)) m.key = File.ReadAllText(x);
             Play.Page = u => log("would open " + u); if (a.TryGetValue("page", out x)) m.page = x;                // a trial never opens the browser
             if (a.ContainsKey("no-start")) Play.Open = i => log("would open " + i.FileName + " " + i.Arguments); if (a.TryGetValue("virtual", out x)) Modes.Virtual = x; if (a.TryGetValue("most", out x)) Copies.Most = long.Parse(x); if (a.TryGetValue("spare", out x)) Copies.Spare = long.Parse(x);
+            if (a.TryGetValue("patience", out x)) MainWindow.Patience = int.Parse(x); if (a.TryGetValue("soon", out x)) MainWindow.Soon = int.Parse(x); if (a.ContainsKey("picture")) MainWindow.Raise = w => log("the window comes forward");      // a trial never takes the keyboard
             MainWindow.Yes = a.ContainsKey("yes"); Home.Admin = w => { log("administrator: " + w); if (a.ContainsKey("no-admin")) return false; using (var p = Process.Start(new ProcessStartInfo(Home.Me, w) { UseShellExecute = false })) { p.WaitForExit(); return p.ExitCode == 0; } };
             MainWindow.More = string.Concat(new[] { "log", "desktop", "entry", "latest", "news", "tips", "page", "key", "virtual", "originals", "downloads", "picture", "end" }.Where(a.ContainsKey).Select(k => " --" + k + " \"" + a[k] + "\"")) + (a.ContainsKey("no-start") ? " --no-start" : "");
             if (a.TryGetValue("steam", out x)) { log("found " + Finder.InSteam(x)); return 0; }
@@ -58,6 +55,7 @@ namespace SacraAncaria
             if (a.TryGetValue("script", out x)) { try { Util.WriteAll(a["to"], Stables.Script(Util.Read(x), m.nuova)); log("script done"); } catch (NotThese e) { log("script left as it is: " + e.Message); } return 0; }
             if (a.ContainsKey("saves")) { foreach (var s in Copies.Now(a["game"], true, log)) log("save " + s.Name + "|" + s.Hero + "|" + s.Level + "|" + s.When.ToString("s") + "|" + (s.Picture != null) + "|" + s.Mode + "|" + s.Path); return 0; }
             if (a.TryGetValue("back", out x)) { log("back " + Copies.Back(Copies.All(a["game"], log).First(s => s.Own == x), a["game"], log)); return 0; }
+            if (a.ContainsKey("ways")) { var g = a["game"]; var e = new Engine(m, g) { Log = log }; if (a["ways"] != "") Modes.Set(g, a["ways"], log); e.Ways(a.ContainsKey("again")); log("way " + Modes.Get(g) + (e.Plain ? ", plain" : "") + "; there are " + string.Join(" ", Modes.Every.Where(y => Modes.Has(g, y)))); return 0; }
             if (a.ContainsKey("keep")) { log("made " + Copies.Make(a["game"], log) + ", now " + Copies.Count(a["game"])); return 0; }
             if (a.TryGetValue("report", out x)) { log("report " + Report.Make(a["game"], logFile, x, "facts of " + Environment.UserName)); return 0; }
             if (a.TryGetValue("newer", out x)) { var r = Online.Newer(m, x, log, CancellationToken.None); log("newer " + (r == null ? "none" : r.version)); return 0; }
@@ -103,12 +101,14 @@ namespace SacraAncaria
                     }
                     catch (Exception e) { log("NOT DONE: " + ((e as SetupError) != null ? "[" + ((SetupError)e).Key + "] " : "") + Texts.Of(e)); if (!(e is SetupError)) log(e.ToString()); return 1; }
 
-            bool again = a.ContainsKey("go") || a.ContainsKey("uninstall"); string home = again ? null : Home.Newer();
+            bool again = a.ContainsKey("go"), away = a.ContainsKey("uninstall"); string home = again || away ? null : Home.Newer();
             if (home != null) try { using (Process.Start(new ProcessStartInfo(home, string.Join(" ", args.Select(t => "\"" + t.TrimEnd('\\') + "\"")) + " --parts \"" + AppDomain.CurrentDomain.BaseDirectory + ".\"") { UseShellExecute = false })) { } return 0; } catch (Exception e) { log(e.ToString()); }
-            bool mine; using (var one = new Mutex(false, "Local\\SacraAncaria-Launcher" + Util.Sha(Encoding.UTF8.GetBytes(Home.Dir.ToLowerInvariant())).Substring(0, 8)))
+            using (var one = new Mutex(false, One.Name))
             {
-                try { mine = one.WaitOne(again ? 15000 : 0); } catch (AbandonedMutexException) { mine = true; }                      // started again by itself: the first one is closing
-                if (!mine) { var w0 = FindWindow(null, "Sacra Ancaria"); if (w0 != IntPtr.Zero) { ShowWindow(w0, 9); SetForegroundWindow(w0); } return 0; }
+                Func<int, bool> take = ms => { try { return one.WaitOne(ms); } catch (AbandonedMutexException) { return true; } };
+                bool mine = take(again ? 15000 : 0), heard = !mine && One.Ask(away, true);                                 // started again by itself: the first one is closing
+                for (int i = 0; i < 15 && away && !mine && !heard; i++) { mine = take(1000); heard = !mine && One.Ask(away, false); }    // the window there may be too busy to hear: it is asked again
+                if (!mine) return 0;
                 if (Home.AtHome) Home.Sweep();
                 log("launcher " + Home.Mine + (Home.AtHome ? ", at home" : ", from " + AppDomain.CurrentDomain.BaseDirectory));
                 var app = new Application(); app.DispatcherUnhandledException += (o, e) => { log(e.Exception.ToString()); e.Handled = true; };
@@ -116,9 +116,31 @@ namespace SacraAncaria
 #if TEST
                 if (a.TryGetValue("picture", out x)) { string c; a.TryGetValue("click", out c); Shot.Take(w, x, c, a.ContainsKey("go"), a.ContainsKey("end") ? a["end"] : ""); return 0; }
 #endif
-                w.W.ContentRendered += (o, e) => w.Begin(a.ContainsKey("go"), a.ContainsKey("uninstall"));
+                w.W.ContentRendered += (o, e) => w.Begin(again, away);
                 int code = app.Run(w.W); one.ReleaseMutex(); return code;
             }
+        }
+    }
+
+    // One program at a time for each user. The one that is opened after it asks the window that is there, maybe minimized, to come forward, and to take the mod away if that is
+    // what Windows was asked for («Uninstall»).
+    static class One
+    {
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int RegisterWindowMessage(string name);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr inside, IntPtr after, string kind, string title);
+        [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr w, int message, IntPtr what, IntPtr x, int how, int ms, out IntPtr said);
+        [DllImport("user32.dll")] static extern bool ChangeWindowMessageFilterEx(IntPtr w, int message, int how, IntPtr x);
+        [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int program);
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr w, int how);
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
+        public static string Name { get { return "Local\\SacraAncaria-Launcher" + Util.Sha(Encoding.UTF8.GetBytes(Home.Dir.ToLowerInvariant())).Substring(0, 8); } }
+        static int message; public static int Message { get { return message != 0 ? message : message = RegisterWindowMessage(Name); } }
+        public static void Listen(IntPtr w) { ChangeWindowMessageFilterEx(w, Message, 1, IntPtr.Zero); }                           // the window may have been opened as administrator, and who asks not
+        public static bool Ask(bool away, bool show)
+        {
+            AllowSetForegroundWindow(-1); IntPtr w = IntPtr.Zero, first = IntPtr.Zero, said;                                         // who has just been opened by the player may come forward, and hands that on
+            while ((w = FindWindowEx(IntPtr.Zero, w, null, "Sacra Ancaria")) != IntPtr.Zero) { if (SendMessageTimeout(w, Message, new IntPtr(away ? 1 : 0), IntPtr.Zero, 2, 3000, out said) != IntPtr.Zero && said == new IntPtr(1)) return true; if (first == IntPtr.Zero) first = w; }
+            if (show && first != IntPtr.Zero) { ShowWindow(first, 9); SetForegroundWindow(first); } return false;                             // it does not know the question: a version before 0.9.4.2
         }
     }
 #if TEST
@@ -130,15 +152,18 @@ namespace SacraAncaria
             t.Tick += (o, e) => { t.Stop(); f.Continue = false; }; t.Start(); System.Windows.Threading.Dispatcher.PushFrame(f);
         }
         // Off the screen. `click`: names of buttons, one after the other; «!» waits for the end of the work, a number waits so many ms, «Scene:Name» shows that scene, «=help» is the small button that says so,
-        // «Rows.2» the third button of that list, «Rows:Deutsch» the one with that word, «Drop:path|path» drags files in.
+        // «Rows.2» the third button of that list, «Rows:Deutsch» the one with that word, «Drop:path|path» drags files in, «Until:Name» waits for that scene, «Say:key» shows that sentence, «?» writes down what the window is like.
         public static void Take(MainWindow m, string file, string click, bool go, string end)
         {
             SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(m.W.Dispatcher)); bool closed = false; m.W.Closed += (o, e) => closed = true;
-            var w = m.W; w.WindowStartupLocation = WindowStartupLocation.Manual; w.Left = -9000; w.Top = 0; w.Width = 1280; w.Height = 760; w.ShowActivated = false; w.ShowInTaskbar = false; w.Show(); m.Begin(go, false); Wait(1500);
+            System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;      // the graphics card may be busy with something else
+            var w = m.W; w.WindowStartupLocation = WindowStartupLocation.Manual; w.Left = -9000; w.Top = 0; w.Width = 1400; w.Height = 820; w.ShowActivated = false; w.ShowInTaskbar = false; w.Show(); m.Begin(go, false); Wait(1500);
             foreach (var c in (click ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 int ms; if (closed) return; if (c == "!") { while (m.busy && !closed) Wait(50); Wait(200); continue; }
-                if (int.TryParse(c, out ms)) { Wait(ms); continue; }
+                if (int.TryParse(c, out ms)) { Wait(ms); continue; } if (c == "?") { Home.Log("now " + m.scene + ", " + w.WindowState); continue; }
+                if (c.StartsWith("Say:")) { m.Say(c.Substring(4)); Wait(300); continue; }
+                if (c.StartsWith("Until:")) { for (int i = 0; i < 600 && !closed && m.scene.ToString() != c.Substring(6); i++) Wait(50); continue; }
                 if (c.StartsWith("Drop:")) { m.Give(c.Substring(5).Split('|')); Wait(300); continue; }
                 if (c.StartsWith("Scene:")) { m.scene = (Scene)Enum.Parse(typeof(Scene), c.Substring(6)); m.Show(); Wait(300); continue; }
                 object b = c.StartsWith("=") ? new[] { "B1", "B2", "B3", "B4" }.Select(n => w.FindName(n) as System.Windows.Controls.Button).First(k => k.IsVisible && (string)k.Content == Texts.T(c.Substring(1))) : w.FindName(c.Split('.', ':')[0]);
@@ -146,10 +171,10 @@ namespace SacraAncaria
                 ((System.Windows.Controls.Primitives.ButtonBase)b).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); Wait(400);
             }
             if (closed) return; if (end == "!") while (m.busy && !closed) Wait(50); if (closed) return;
-            var p = new System.Windows.Media.Imaging.RenderTargetBitmap(1920, 1140, 144, 144, System.Windows.Media.PixelFormats.Pbgra32); p.Render(w);
+            var p = new System.Windows.Media.Imaging.RenderTargetBitmap(2100, 1230, 144, 144, System.Windows.Media.PixelFormats.Pbgra32); p.Render(w);
             var q = new System.Windows.Media.Imaging.PngBitmapEncoder(); q.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(p)); using (var s = File.Create(file)) q.Save(s);
             File.WriteAllText(file + ".txt", m.scene + "\r\n" + ((System.Windows.Controls.TextBlock)w.FindName("Big")).Text + "\r\n" + ((System.Windows.Controls.TextBlock)w.FindName("Note")).Text + "\r\n" + (((System.Windows.Controls.Button)w.FindName("Go")).IsVisible ? ((System.Windows.Controls.Button)w.FindName("Go")).Content : ""), Encoding.UTF8);
-            var said = new List<string>(); foreach (var n in new[] { "ModsHere", "ModsThere", "LangSay", "RowsTitle", "RowsText", "Rows", "News1", "News2" }) Words((DependencyObject)w.FindName(n), n, said); Cut(w, said); File.WriteAllLines(file + ".liste.txt", said, Encoding.UTF8);
+            var said = new List<string>(); foreach (var n in new[] { "ModsHere", "ModsThere", "LangSay", "RowsTitle", "RowsText", "Rows", "News1", "News2", "B1", "B2", "B3", "B4" }) Words((DependencyObject)w.FindName(n), n, said); Cut(w, said); File.WriteAllLines(file + ".liste.txt", said, Encoding.UTF8);
             if (!m.busy) w.Close();
         }
         // What is written in a list of the window: «ModsThere|text|…», «ModsThere|button|…»; of a tile all its lines, «*» if it is the chosen one, «-» if it cannot be pressed.

@@ -10,6 +10,7 @@
 #include "proxy.h"
 #include "settings/settings_window.h"
 #include "engine/build.h"
+#include "game/files.h"
 #include "net/gameserver.h"
 
 #include <windows.h>
@@ -62,6 +63,12 @@ namespace
         const std::wstring path = gameDir + L"\\SacredGear.dll";
         if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)
         {
+            return;
+        }
+        if (!GameFiles::othersMods())
+        {
+            LOG("Sacred Gear is here but stays out: this way to play is without the mods of others{}",
+                GetModuleHandleW(L"SacredGear.dll") || GetModuleHandleW(L"SacredGear.asi") ? "; something else has loaded it all the same" : "");
             return;
         }
         if (LoadLibraryW(path.c_str()))
@@ -230,6 +237,19 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved)
     {
         Profiler::stop();
         LOG("Unloading");
+        CrashDump::leaving();
     }
     return TRUE;
+}
+
+// Windows comes in here (/ENTRY in CMakeLists.txt), and from here goes to the C runtime, which calls DllMain and makes and
+// takes apart the statics of this library. When the game ends they are left as they are: every other thread was stopped
+// wherever it was, Windows takes everything back by itself, and taken apart one by one, in an order nobody chose, the ground's
+// textures said goodbye to a graphics device that was gone. Each time the game was left that was a crash nobody saw: an error
+// in Windows' log, and a dump in the root of the disk, because the name of the folder was gone too.
+extern "C" BOOL WINAPI _DllMainCRTStartup(HINSTANCE instance, DWORD reason, LPVOID reserved);
+extern "C" BOOL WINAPI libraryEntry(HINSTANCE instance, DWORD reason, LPVOID reserved)
+{
+    const bool gameEnds = reason == DLL_PROCESS_DETACH && reserved;
+    return gameEnds ? DllMain(instance, reason, reserved) : _DllMainCRTStartup(instance, reason, reserved);
 }

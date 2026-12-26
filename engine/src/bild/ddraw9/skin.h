@@ -10,7 +10,8 @@ struct IDirect3DDevice7;
 // Direct3D 7's fixed-function pipeline lit the vertices Granny skinned on the CPU.
 namespace DDraw9::Skin
 {
-    constexpr uint32_t kMaxBones = 59;      // vertex shader constants c73..c249
+    constexpr uint32_t kMaxBones = 59;          // vertex shader constants c73..c249
+    constexpr uint32_t kMaxBonesNvrhi = 256;    // the NVRHI backend keeps them in a buffer: as many as Vertex::bones can name
 
     struct Vertex
     {

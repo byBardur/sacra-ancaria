@@ -99,6 +99,7 @@ namespace DDrawRhi
             {
                 m_direct = direct;
                 m_stream = stream;
+                m_blind = false;
                 m_moved.clear();    // a list leaves its textures in their initial states
             }
 
@@ -108,6 +109,7 @@ namespace DDrawRhi
 
             nvrhi::ICommandList* m_direct = nullptr;
             Stream* m_stream = nullptr;
+            bool m_blind = false;           // the state that was asked for has a set that could not be made (no memory, a full table): nothing is drawn with it
             std::unordered_set<const nvrhi::ITexture*> m_moved;     // out of the shader-resource state (bindless only)
         };
 
@@ -178,7 +180,7 @@ namespace DDrawRhi
         void onForget(ForgetFn fn);
         // Whether the lists note which textures they wrote or copied (Cmd::sample): only for textures drawn through
         // a bindless table, whose states NVRHI doesn't track.
-        void trackMovedTextures(bool on);
+        bool trackMovedTextures(bool on);     // what it was before
 
         // A texture of `width` x `height` to write from the CPU or copy into and then read in the frame (a CPU image drawn
         // onto the render target, a copy within one render target). Kept by size and format and handed out again: making

@@ -352,7 +352,7 @@ namespace
                  std::to_wstring(Config::render.snow))
             .enabledIf([](const Form& f) { return f.on(L"Render", L"Luce"); })
             .tip(L"With Ancaria's light: snow outside the far north too, which settles on the ground, the roofs and the trees. Now and "
-                 L"then: about one night in four. Never in deserts and jungles. Shift+F11 in the game: let it snow, or stop.");
+                 L"then: about one night in four. Never in deserts and jungles. Shift+F10 in the game: snow, rain, a storm, fog.");
         ui.check(L"Wind in the trees", {L"Render", L"Wind"}, Config::render.wind)
             .enabledIf([](const Form& f) { return f.on(L"Render", L"Luce"); })
             .tip(L"With Ancaria's light: trees, bushes and flowers sway a little, more in rain and snow.");

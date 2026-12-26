@@ -61,6 +61,7 @@ namespace nvrhi::d3d12
                 descriptorIndex = m_Resources.shaderResourceViewHeap.allocateDescriptor();
                 m_CustomSRVs[key] = descriptorIndex;
 
+                const auto writing = m_Resources.shaderResourceViewHeap.writing();
                 const D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = m_Resources.shaderResourceViewHeap.getCpuHandle(descriptorIndex);
                 createSRV(cpuHandle.ptr, format, dimension, subresources, componentMapping);
                 m_Resources.shaderResourceViewHeap.copyToShaderVisibleHeap(descriptorIndex);
@@ -82,6 +83,7 @@ namespace nvrhi::d3d12
                 descriptorIndex = m_Resources.shaderResourceViewHeap.allocateDescriptor();
                 m_CustomUAVs[key] = descriptorIndex;
 
+                const auto writing = m_Resources.shaderResourceViewHeap.writing();
                 const D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = m_Resources.shaderResourceViewHeap.getCpuHandle(descriptorIndex);
                 createUAV(cpuHandle.ptr, format, dimension, subresources);
                 m_Resources.shaderResourceViewHeap.copyToShaderVisibleHeap(descriptorIndex);
@@ -103,6 +105,7 @@ namespace nvrhi::d3d12
                 descriptorIndex = m_Resources.renderTargetViewHeap.allocateDescriptor();
                 m_RenderTargetViews[key] = descriptorIndex;
 
+                const auto writing = m_Resources.renderTargetViewHeap.writing();
                 const D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = m_Resources.renderTargetViewHeap.getCpuHandle(descriptorIndex);
                 createRTV(cpuHandle.ptr, format, subresources);
             }
@@ -124,6 +127,7 @@ namespace nvrhi::d3d12
                 descriptorIndex = m_Resources.depthStencilViewHeap.allocateDescriptor();
                 m_DepthStencilViews[key] = descriptorIndex;
 
+                const auto writing = m_Resources.depthStencilViewHeap.writing();
                 const D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = m_Resources.depthStencilViewHeap.getCpuHandle(descriptorIndex);
                 createDSV(cpuHandle.ptr, subresources, isReadOnlyDSV);
             }
@@ -564,7 +568,7 @@ namespace nvrhi::d3d12
 
         D3D12_RESOURCE_DESC1 resourceDesc1{};
         RefCountPtr<ID3D12Resource2> resource2;
-        if (pResource->QueryInterface(IID_PPV_ARGS(&resource2)))
+        if (SUCCEEDED(pResource->QueryInterface(IID_PPV_ARGS(&resource2))))     // Windows 10 before version 2004 has no ID3D12Resource2
             resourceDesc1 = resource2->GetDesc1();
         else
             *reinterpret_cast<D3D12_RESOURCE_DESC*>(&resourceDesc1) = pResource->GetDesc();
@@ -607,6 +611,7 @@ namespace nvrhi::d3d12
 
         descriptorIndex = m_Resources.shaderResourceViewHeap.allocateDescriptor();
         TextureSubresourceSet subresources(mipLevel, 1, 0, TextureSubresourceSet::AllArraySlices);
+        const auto writing = m_Resources.shaderResourceViewHeap.writing();
         createUAV(m_Resources.shaderResourceViewHeap.getCpuHandle(descriptorIndex).ptr, interpretFormat, TextureDimension::Unknown, subresources);
         m_Resources.shaderResourceViewHeap.copyToShaderVisibleHeap(descriptorIndex);
         m_ClearMipLevelUAVs[mipLevel] = descriptorIndex;
@@ -1162,16 +1167,16 @@ namespace nvrhi::d3d12
             }
             commitBarriers();
 
-            commitDescriptorHeaps();
-
             for (MipLevel mipLevel = subresources.baseMipLevel; mipLevel < subresources.baseMipLevel + subresources.numMipLevels; mipLevel++)
             {
                 DescriptorIndex index = t->getClearMipLevelUAV(mipLevel, Format::UNKNOWN);
 
                 assert(index != c_InvalidDescriptorIndex);
 
+                commitDescriptorHeaps();    // sacred-bild: after the view is made, which may grow the heap
+
                 m_ActiveCommandList->commandList->ClearUnorderedAccessViewFloat(
-                    m_Resources.shaderResourceViewHeap.getGpuHandle(index),
+                    m_HeapSRVetc.at(index),
                     m_Resources.shaderResourceViewHeap.getCpuHandle(index),
                     t->resource, &clearColor.r, 0, nullptr);
             }
@@ -1280,16 +1285,16 @@ namespace nvrhi::d3d12
             }
             commitBarriers();
 
-            commitDescriptorHeaps();
-
             for (MipLevel mipLevel = subresources.baseMipLevel; mipLevel < subresources.baseMipLevel + subresources.numMipLevels; mipLevel++)
             {
                 DescriptorIndex index = t->getClearMipLevelUAV(mipLevel, interpretFormat);
 
                 assert(index != c_InvalidDescriptorIndex);
 
+                commitDescriptorHeaps();    // sacred-bild: after the view is made, which may grow the heap
+
                 m_ActiveCommandList->commandList->ClearUnorderedAccessViewUint(
-                    m_Resources.shaderResourceViewHeap.getGpuHandle(index),
+                    m_HeapSRVetc.at(index),
                     m_Resources.shaderResourceViewHeap.getCpuHandle(index),
                     t->resource, clearValues, 0, nullptr);
             }
@@ -1321,6 +1326,7 @@ namespace nvrhi::d3d12
         if (descriptorIndex == c_InvalidDescriptorIndex)
         {
             descriptorIndex = m_Resources.shaderResourceViewHeap.allocateDescriptor();
+            const auto writing = m_Resources.shaderResourceViewHeap.writing();
             texture->createUAV(m_Resources.shaderResourceViewHeap.getCpuHandle(descriptorIndex).ptr);
             m_Resources.shaderResourceViewHeap.copyToShaderVisibleHeap(descriptorIndex);
         }
@@ -1336,7 +1342,7 @@ namespace nvrhi::d3d12
 
         const UINT clearValue[4] = { 0xFF, 0xFF, 0xFF, 0xFF };
         m_ActiveCommandList->commandList->ClearUnorderedAccessViewUint(
-            m_Resources.shaderResourceViewHeap.getGpuHandle(descriptorIndex),
+            m_HeapSRVetc.at(descriptorIndex),
             m_Resources.shaderResourceViewHeap.getCpuHandle(descriptorIndex),
             texture->resource, clearValue, 0, nullptr);
     }

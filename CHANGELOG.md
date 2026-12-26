@@ -1,5 +1,32 @@
 # Changes
 
+## 0.9.4.2, beta
+
+The same in every way to play:
+
+- **Four ways to play.** Vanilla with nothing else, Vanilla with your own mods, Sacra Ancaria, and Sacra Ancaria with your own mods. Choose in the launcher; each keeps its own saved games. In the two without mods the files of other mods stay where they are, but the game does not see them. What was called Nuova Ancaria is now Sacra Ancaria.
+- **Giants, gargoyles, harpies and other large monsters** are as fine as the rest on weaker cards too. Models with more than 59 bones were left to the processor, and looked coarse wherever the light is drawn at half the size.
+- **Half the download.** The pictures of objects and characters are kept the way graphics cards read them (BC7), so they take half the space on the disk, a quarter of the memory of the card, and look the same: the median difference is 43 dB. The ground stays as it was. This update brings the whole world again, 8.5 GB instead of 18.8, and takes the old files away: about 11 GB of your disk are free again.
+- **The game could close by itself after many loads.** The tables in which the graphics card finds its pictures grew while the card was reading them. They are now as large as they need to be from the start, and a picture there is no room for is left out instead of ending the game. A few more ways for the game to stop, found by reading all of the code, are gone too, and it starts again on versions of Windows 10 older than 2004.
+- **Leaving the game** no longer ends in a crash that nobody saw. Up to 0.9.4.1 Windows noted an error each time, and a file of 170 KB with a name like `-20261225-234420.dmp` stayed in the root of the disk the game is on. The launcher takes those files away.
+- **Weather on a key.** Shift+F10 goes from one to the next: snow, rain, a thunderstorm, a blizzard, fog, a clear sky, and the game's own weather again. Each is there within seconds, a small line says which, and nothing of it is written into your saved games. The game's own rain sound, too soft to be heard, is played as loud as it rains (`RainSound` under `[Render]`).
+- **Snow** also settles on chests, barrels, signposts, shoulders and backs, and whitens the small map. It covers the whole of a roof now: where another house stood behind it, part of the thatch or the tiles was left bare, with a straight edge. It stays out of the rooms of the houses that open, and is there again as soon as a saved game is loaded. Things you can pick up stay bare, and the ivy on a wall only catches a dusting.
+- **Houses that open**: when you go in, the roofs around you keep their snow. That was the known fault of the last version. What hides your hero fades gently, by day and by night, without the circle.
+- **Colours** closer to the game's own: sunrise and sunset are less orange, grass and leaves stay green under a low sun, candles and street lamps dazzle less. At night there are only a few fireflies. Underground the light of a lamp no longer ends in a straight line where one piece of a wall meets the next, and the blue crystals no longer burn the floor under them white.
+- **The wide shade of the sky**: at the foot of the houses, between them, under the eaves and behind fences the light grows gently dimmer. It costs 0.05 ms on an RTX 4090; weak cards go without it. `SkyShade=0` under `[Render]` brings the pictures of before back, to the last point.
+- **The world map** zooms with the wheel, the names of the quests are read whole near its edges too, and the thin blue lines between its pieces are gone.
+- **The pointer** is always there. A controller, a wheel or a make-believe pad whose stick does not rest in its middle no longer takes the mouse away, and where Windows shows no pointer the game draws one. In the options the first click counts, and the volume changes while you move it.
+- **Words you can read**: the names of things on the ground lie over the light, with a thin dark edge, and can be read on snow, on sand and at night. The letters g, p, q and y have their tails whole, which the game cuts off, and a text that brings a colon of its own gets no second one. The titles have the accented letters of Italian, French and Spanish, which the game's own font lacks. The star over a hiding place is as large on a big screen as it was meant to be.
+- **The world**: the last 2,300 pictures are repainted, and 12,000 more are mended: too bright, too dark, too grainy, or with something in them that the original does not have.
+- **People, monsters, armour and weapons are touched up**: a little more detail in fur, scales, leather and metal, in 1,919 pictures. It is a fine touch, which shows from very close: at the usual distance the game's own pictures were already finer than the screen can show. The shapes of the models are untouched, and at the size the game had them the new pictures stay close to the old ones: the same faces, the same colours. Where the old one was plain, the new one is plain too: a rivet or a sign that was never there was taken out again.
+- The smoke of the chimneys and the water no longer jump at six in the morning and in the evening.
+- The launcher stays open and in its place, while you play and afterwards too, says F10 for the light, and closes nothing you did not ask for. If its diary is lost, the files you had before are still yours and still come back with *Remove*. A newer version of a mod keeps all of its files when the older one, which goes off, has some of the same; those that were missing come back by themselves.
+
+Only in Sacra Ancaria:
+
+- **The mounts** are heard: each foot as it comes down, by what it comes down on, and each beast with a voice of its own. They leave their own prints in the snow, except Scarabronzo, which flies. Climbing up and getting off goes to the saddle of the beast, not to where a horse has it. Loading a game while riding no longer closes the game. `MountSounds=0` and `MountSaddle=0` under `[Render]` turn it off.
+- **Crowded towns**: those who walk about come out of their own door and go back in at evening, nobody walks through walls, fences or other people any more, and the torches of the guards burn.
+
 ## 0.9.4.1, beta
 
 The same in both ways to play, Vanilla and Nuova Ancaria:

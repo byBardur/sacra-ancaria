@@ -5,6 +5,162 @@ In it one thing after the other, each said once in every language: `language: ti
 with all the versions the rest too. After `### Nuova Ancaria` come those that are only there.
 The whole list, in English: [CHANGELOG.md](CHANGELOG.md).
 
+## 0.9.4 | 2026-12-26
+
+0.9.4.2
+
+it: Quattro modi di giocare | Vanilla e Sacra Ancaria, ognuna da sola o con le tue mod: si sceglie nel launcher, e ogni modo tiene le sue partite. | Quella che si chiamava Nuova Ancaria adesso è Sacra Ancaria. Il launcher resta aperto mentre giochi.
+en: Four ways to play | Vanilla and Sacra Ancaria, each on its own or with your mods: choose in the launcher, and each keeps its own saved games. | What was called Nuova Ancaria is now Sacra Ancaria. The launcher stays open while you play.
+de: Vier Arten zu spielen | Vanilla und Sacra Ancaria, jeweils allein oder mit Ihren Mods: Sie wählen im Launcher, und jede behält ihre eigenen Spielstände. | Was Nuova Ancaria hieß, heißt jetzt Sacra Ancaria. Der Launcher bleibt beim Spielen offen.
+fr: Quatre façons de jouer | Vanilla et Sacra Ancaria, chacune seule ou avec vos mods : on choisit dans le launcher, et chacune garde ses propres parties. | Ce qui s'appelait Nuova Ancaria s'appelle maintenant Sacra Ancaria. Le launcher reste ouvert pendant que vous jouez.
+es: Cuatro formas de jugar | Vanilla y Sacra Ancaria, cada una sola o con tus mods: se elige en el launcher, y cada una guarda sus propias partidas. | Lo que se llamaba Nuova Ancaria ahora es Sacra Ancaria. El launcher sigue abierto mientras juegas.
+pl: Cztery sposoby gry | Vanilla i Sacra Ancaria, każda sama albo z twoimi modami: wybierasz w launcherze, a każda ma własne zapisy. | To, co nazywało się Nuova Ancaria, to teraz Sacra Ancaria. Launcher pozostaje otwarty podczas gry.
+cs: Čtyři způsoby hraní | Vanilla a Sacra Ancaria, každá samotná, nebo s tvými mody: vybíráš v launcheru a každá má vlastní uložené hry. | Co se jmenovalo Nuova Ancaria, je teď Sacra Ancaria. Launcher zůstává při hraní otevřený.
+ja: 遊び方は4通り | Vanilla と Sacra Ancaria を、それぞれ単体でも、自分の mod と一緒でも。ランチャーで選べて、セーブデータも別々です。 | これまでの Nuova Ancaria は、Sacra Ancaria という名前になりました。ランチャーは、プレイ中も開いたままです。
+pt: Quatro jeitos de jogar | Vanilla e Sacra Ancaria, cada uma sozinha ou com os seus mods: você escolhe no launcher, e cada uma guarda os seus próprios jogos salvos. | O que se chamava Nuova Ancaria agora é Sacra Ancaria. O launcher continua aberto enquanto você joga.
+
+it: La metà da scaricare | I disegni di oggetti e personaggi adesso li legge direttamente la scheda video: occupano la metà e si vedono uguali. | Questo aggiornamento riscarica il mondo intero, e poi ti restituisce circa 11 GB di disco.
+en: Half the download | The graphics card now reads the pictures of objects and characters as they are: half the size, and they look the same. | This update downloads the whole world again, and then gives you back about 11 GB of your disk.
+de: Nur noch die Hälfte | Die Grafikkarte liest die Bilder von Gegenständen und Figuren jetzt direkt: halb so groß, und sie sehen gleich aus. | Dieses Update lädt die ganze Welt neu und gibt Ihnen danach rund 11 GB auf der Festplatte zurück.
+fr: Deux fois moins à télécharger | La carte graphique lit maintenant directement les images des objets et des personnages : deux fois plus petites, et identiques à l'œil. | Cette mise à jour retélécharge le monde entier, puis vous rend environ 11 Go de disque.
+es: La mitad que descargar | La tarjeta gráfica lee ahora directamente los dibujos de objetos y personajes: ocupan la mitad y se ven igual. | Esta actualización vuelve a descargar todo el mundo y después te devuelve unos 11 GB de disco.
+pl: O połowę mniej do pobrania | Karta graficzna czyta teraz obrazy przedmiotów i postaci wprost: zajmują połowę miejsca, a wyglądają tak samo. | Ta aktualizacja pobiera cały świat od nowa, a potem oddaje ci około 11 GB na dysku.
+cs: O polovinu méně stahování | Grafická karta teď čte obrázky předmětů a postav přímo: zabírají polovinu místa a vypadají stejně. | Tahle aktualizace stáhne celý svět znovu a pak ti vrátí asi 11 GB na disku.
+ja: ダウンロードは約半分に | 物や人物の絵を、グラフィックカードがそのまま読めるようにしました。容量は半分で、見た目は変わりません。 | 今回の更新では世界全体をダウンロードし直しますが、終わるとディスクが約 11 GB 空きます。
+pt: Metade para baixar | A placa de vídeo agora lê diretamente as imagens de objetos e personagens: ocupam a metade e parecem iguais. | Esta atualização baixa o mundo inteiro de novo e depois devolve cerca de 11 GB do seu disco.
+
+it: Meno chiusure improvvise | Dopo tanti caricamenti il gioco poteva chiudersi da solo: trovato e corretto. | Riparte anche sui Windows 10 più vecchi, e uscendo non lascia più un file d'errore sul disco: quelli vecchi li toglie il launcher.
+en: Fewer sudden stops | After many loads the game could close by itself: found and mended. | It also starts again on older versions of Windows 10, and leaving it no longer puts an error file on your disk: the launcher removes the old ones.
+de: Weniger plötzliche Abstürze | Nach vielem Laden konnte sich das Spiel von selbst schließen: gefunden und behoben. | Es startet auch wieder auf älteren Versionen von Windows 10 und hinterlässt beim Beenden keine Fehlerdatei mehr auf der Festplatte: Die alten entfernt der Launcher.
+fr: Moins d'arrêts soudains | Après de nombreux chargements, le jeu pouvait se fermer tout seul : trouvé et corrigé. | Il redémarre aussi sur les anciennes versions de Windows 10 et ne laisse plus de fichier d'erreur sur le disque quand on le quitte : le launcher retire les anciens.
+es: Menos cierres repentinos | Tras cargar muchas veces, el juego podía cerrarse solo: encontrado y corregido. | También vuelve a arrancar en versiones antiguas de Windows 10, y al salir ya no deja un archivo de error en el disco: los viejos los quita el launcher.
+pl: Mniej nagłych zamknięć | Po wielu wczytaniach gra mogła się sama zamknąć: znalezione i naprawione. | Uruchamia się też znowu na starszych wersjach Windows 10, a po wyjściu nie zostawia już na dysku pliku z błędem: stare usuwa launcher.
+cs: Méně náhlých pádů | Po mnoha načteních se hra mohla sama zavřít: nalezeno a opraveno. | Zase se spustí i na starších verzích Windows 10 a po ukončení už nenechává na disku soubor s chybou: staré odstraní launcher.
+ja: 突然の終了が減りました | 何度もロードしていると、ゲームがひとりでに終了することがありました。原因を見つけて直しました。 | 古いバージョンの Windows 10 でも、また起動します。終了するたびにディスクに残っていたエラーのファイルもなくなり、前のものはランチャーが消します。
+pt: Menos fechamentos repentinos | Depois de carregar muitas vezes, o jogo podia fechar sozinho: encontrado e corrigido. | Também volta a abrir nas versões mais antigas do Windows 10, e ao sair não deixa mais um arquivo de erro no disco: os antigos o launcher remove.
+
+it: Il tempo lo scegli tu | Maiusc+F10 fa venire neve, pioggia, temporale, tormenta, nebbia o sereno, e poi torna il tempo del gioco. | E la pioggia adesso si sente.
+en: The weather is yours | Shift+F10 brings snow, rain, a thunderstorm, a blizzard, fog or a clear sky, and then the game's own weather again. | And the rain can be heard now.
+de: Das Wetter bestimmen Sie | Umschalt+F10 bringt Schnee, Regen, Gewitter, Schneesturm, Nebel oder klaren Himmel, danach wieder das Wetter des Spiels. | Und den Regen hört man jetzt.
+fr: Le temps, c'est vous | Maj+F10 amène la neige, la pluie, l'orage, le blizzard, le brouillard ou le ciel clair, puis revient le temps du jeu. | Et la pluie s'entend maintenant.
+es: El tiempo lo eliges tú | Mayús+F10 trae nieve, lluvia, tormenta, ventisca, niebla o cielo despejado, y después vuelve el tiempo del juego. | Y ahora la lluvia se oye.
+pl: Pogodę wybierasz ty | Shift+F10 przywołuje śnieg, deszcz, burzę, zamieć, mgłę albo czyste niebo, a potem znów pogodę z gry. | A deszcz teraz słychać.
+cs: Počasí si vybíráš ty | Shift+F10 přivolá sníh, déšť, bouřku, vánici, mlhu nebo jasnou oblohu, a pak zase počasí ze hry. | A déšť je teď slyšet.
+ja: 天気を選べます | Shift+F10 で、雪、雨、雷雨、吹雪、霧、晴れ、そしてゲーム本来の天気に切り替わります。 | 雨の音も聞こえるようになりました。
+pt: O tempo é você quem escolhe | Shift+F10 traz neve, chuva, tempestade, nevasca, neblina ou céu limpo, e depois volta o tempo do jogo. | E agora dá para ouvir a chuva.
+
+it: Neve al suo posto | Copre i tetti per intero, si posa su casse, barili e spalle, imbianca la mappa piccola, e nelle stanze non entra più. | E resta com'era quando carichi una partita.
+en: Snow where it belongs | It covers the roofs whole, settles on chests, barrels and shoulders, whitens the small map, and no longer gets into the rooms. | And it stays as it was when you load a game.
+de: Schnee, wo er hingehört | Er deckt die Dächer ganz, legt sich auf Kisten, Fässer und Schultern, färbt die kleine Karte weiß und dringt nicht mehr in die Zimmer. | Und er bleibt liegen, wenn Sie einen Spielstand laden.
+fr: La neige à sa place | Elle couvre les toits en entier, se pose sur les coffres, les tonneaux et les épaules, blanchit la petite carte et n'entre plus dans les pièces. | Et elle reste là quand vous chargez une partie.
+es: La nieve en su sitio | Cubre los tejados enteros, se posa en cofres, barriles y hombros, blanquea el mapa pequeño y ya no entra en las habitaciones. | Y sigue ahí cuando cargas una partida.
+pl: Śnieg na swoim miejscu | Pokrywa całe dachy, osiada na skrzyniach, beczkach i ramionach, bieli małą mapę i nie wpada już do pokoi. | I zostaje, gdy wczytasz grę.
+cs: Sníh na svém místě | Pokryje celé střechy, sedá na truhly, sudy a ramena, zbělá malou mapu a do místností už nepadá. | A zůstane ležet, i když načteš hru.
+ja: 雪はあるべき場所に | 屋根をすっかり覆い、箱や樽、肩にも積もり、小さな地図も白くなり、部屋の中には入らなくなりました。 | ゲームをロードしても、そのまま残ります。
+pt: A neve no seu lugar | Ela cobre os telhados por inteiro, assenta em baús, barris e ombros, embranquece o mapa pequeno e não entra mais nos cômodos. | E continua lá quando você carrega um jogo.
+
+it: Colori più vicini al gioco | Tramonti meno arancioni, erba che resta verde, candele e lampioni più delicati. | E di notte solo qualche lucciola.
+en: Colours closer to the game's | Sunsets less orange, grass that stays green, softer candles and street lamps. | And only a firefly here and there at night.
+de: Farben näher am Spiel | Sonnenuntergänge weniger orange, Gras, das grün bleibt, sanftere Kerzen und Laternen. | Und nachts nur hier und da ein Glühwürmchen.
+fr: Des couleurs plus proches du jeu | Des couchers de soleil moins orangés, une herbe qui reste verte, des bougies et des lanternes plus douces. | Et la nuit, seulement quelques lucioles.
+es: Colores más cercanos al juego | Atardeceres menos anaranjados, hierba que sigue verde, velas y farolas más suaves. | Y de noche solo alguna luciérnaga.
+pl: Barwy bliższe grze | Mniej pomarańczowe zachody słońca, trawa, która pozostaje zielona, łagodniejsze świece i latarnie. | A nocą tylko świetlik tu i tam.
+cs: Barvy bližší hře | Méně oranžové západy slunce, tráva, která zůstává zelená, jemnější svíčky a lucerny. | A v noci jen tu a tam světluška.
+ja: ゲームに近い色合い | 夕焼けのオレンジを抑え、草は緑のまま、ろうそくや街灯の光はやわらかくなりました。 | 夜の蛍も、ちらほらと見えるくらいに。
+pt: Cores mais próximas do jogo | Pores do sol menos alaranjados, grama que continua verde, velas e lampiões mais suaves. | E à noite só um vaga-lume aqui e ali.
+
+it: Ombre morbide sotto il cielo | Ai piedi delle case, sotto le gronde e fra un muro e l'altro la luce scende piano. | Le schede video deboli ne fanno a meno.
+en: Soft shade under the sky | At the foot of the houses, under the eaves and between the walls the light grows gently dimmer. | Weak graphics cards go without it.
+de: Weicher Schatten unter dem Himmel | Am Fuß der Häuser, unter den Traufen und zwischen den Mauern wird das Licht sanft schwächer. | Schwache Grafikkarten verzichten darauf.
+fr: Des ombres douces sous le ciel | Au pied des maisons, sous les avant-toits et entre les murs, la lumière baisse doucement. | Les cartes graphiques modestes s'en passent.
+es: Sombras suaves bajo el cielo | Al pie de las casas, bajo los aleros y entre los muros la luz baja poco a poco. | Las tarjetas gráficas modestas prescinden de ellas.
+pl: Miękki cień pod niebem | U stóp domów, pod okapami i między murami światło łagodnie słabnie. | Słabsze karty graficzne się bez niego obywają.
+cs: Měkký stín pod oblohou | U paty domů, pod okapy a mezi zdmi světla jemně ubývá. | Slabší grafické karty se bez něj obejdou.
+ja: 空の下のやわらかな影 | 家の足元、軒の下、壁と壁の間で、光がゆるやかに弱まります。 | 性能の低いグラフィックカードでは省かれます。
+pt: Sombras suaves sob o céu | Ao pé das casas, sob os beirais e entre os muros, a luz diminui aos poucos. | As placas de vídeo modestas ficam sem elas.
+
+it: Dietro case e alberi | Quello che nasconde il tuo eroe si dissolve piano, senza più il cerchio. | E quando entri in una casa, quelle vicine tengono la loro neve.
+en: Behind houses and trees | What hides your hero fades gently, without the circle. | And when you enter a house, those around it keep their snow.
+de: Hinter Häusern und Bäumen | Was Ihren Helden verdeckt, blendet sanft aus, ohne den Kreis. | Und wenn Sie ein Haus betreten, behalten die Nachbarhäuser ihren Schnee.
+fr: Derrière les maisons et les arbres | Ce qui cache votre héros s'efface en douceur, sans le cercle. | Et quand vous entrez dans une maison, les voisines gardent leur neige.
+es: Detrás de casas y árboles | Lo que tapa a tu héroe se desvanece poco a poco, sin el círculo. | Y cuando entras en una casa, las vecinas conservan su nieve.
+pl: Za domami i drzewami | To, co zasłania twojego bohatera, łagodnie znika, już bez okręgu. | A gdy wchodzisz do domu, sąsiednie zachowują swój śnieg.
+cs: Za domy a stromy | Co zakrývá tvého hrdinu, jemně zprůhlední, už bez kruhu. | A když vejdeš do domu, sousedním zůstane jejich sníh.
+ja: 家や木の陰でも | 英雄を隠すものはやわらかく透けるようになり、円い切り抜きはなくなりました。 | 家に入っても、まわりの家の雪は消えません。
+pt: Atrás de casas e árvores | O que esconde o seu herói some suavemente, sem o círculo. | E quando você entra numa casa, as vizinhas conservam a neve.
+
+it: Mappa del mondo | Con la rotella ti avvicini e ti allontani. | E i nomi delle missioni si leggono interi anche vicino al bordo.
+en: World map | The wheel brings it closer and farther. | And the names of the quests can be read whole near its edges too.
+de: Weltkarte | Mit dem Mausrad kommt sie näher und rückt wieder weg. | Und die Namen der Quests sind auch am Rand ganz zu lesen.
+fr: Carte du monde | La molette la rapproche et l'éloigne. | Et les noms des quêtes se lisent en entier, même près du bord.
+es: Mapa del mundo | Con la rueda te acercas y te alejas. | Y los nombres de las misiones se leen enteros también cerca del borde.
+pl: Mapa świata | Kółkiem myszy przybliżasz ją i oddalasz. | A nazwy zadań widać w całości także przy krawędzi.
+cs: Mapa světa | Kolečkem myši ji přiblížíš i oddálíš. | A názvy úkolů jsou čitelné celé i u okraje.
+ja: ワールドマップ | マウスホイールで拡大と縮小ができます。 | クエストの名前も、端のほうでも最後まで読めます。
+pt: Mapa do mundo | Com a roda do mouse você aproxima e afasta. | E os nomes das missões aparecem inteiros também perto da borda.
+
+it: Puntatore, clic e volume | Il puntatore c'è sempre, anche con un controller collegato, e il volume cambia mentre lo sposti. | E nelle opzioni conta anche il primo clic.
+en: Pointer, clicks and volume | The pointer is always there, even with a controller plugged in, and the volume changes as you move it. | And in the options the first click counts too.
+de: Mauszeiger, Klicks und Lautstärke | Der Zeiger ist immer da, auch mit angeschlossenem Controller, und die Lautstärke ändert sich beim Ziehen. | Und in den Optionen zählt auch der erste Klick.
+fr: Pointeur, clics et volume | Le pointeur est toujours là, même avec une manette branchée, et le volume change pendant que vous le réglez. | Et dans les options, le premier clic compte aussi.
+es: Puntero, clics y volumen | El puntero está siempre, incluso con un mando conectado, y el volumen cambia mientras lo mueves. | Y en las opciones cuenta también el primer clic.
+pl: Wskaźnik, kliknięcia i głośność | Wskaźnik jest zawsze widoczny, nawet z podłączonym padem, a głośność zmienia się od razu. | W opcjach liczy się też pierwsze kliknięcie.
+cs: Ukazatel, kliknutí a hlasitost | Ukazatel je vidět vždy, i s připojeným ovladačem, a hlasitost se mění hned při posouvání. | A v nastavení se počítá i první kliknutí.
+ja: ポインター、クリック、音量 | コントローラーをつないだままでもポインターが消えず、音量は動かしたその場で変わります。 | オプションでは最初のクリックから反応します。
+pt: Ponteiro, cliques e volume | O ponteiro está sempre lá, mesmo com um controle conectado, e o volume muda enquanto você o ajusta. | E nas opções o primeiro clique também conta.
+
+it: Scritte che si leggono | I nomi delle cose a terra si leggono anche sulla neve e di notte, e i titoli hanno le loro lettere accentate. | Le lettere non sono più tagliate in basso, e la stella dei nascondigli si vede anche sugli schermi grandi.
+en: Words you can read | The names of things on the ground can be read on snow and at night, and the titles have their accented letters. | The letters are no longer cut at the bottom, and the star over a hiding place shows on big screens too.
+de: Schrift, die man lesen kann | Die Namen der Dinge am Boden sind auch auf Schnee und bei Nacht lesbar. | Die Buchstaben sind unten nicht mehr abgeschnitten, und den Stern über einem Versteck sieht man auch auf großen Bildschirmen.
+fr: Des mots qui se lisent | Les noms des objets au sol se lisent sur la neige et la nuit, et les titres ont leurs accents. | Les lettres ne sont plus coupées en bas, et l'étoile des cachettes se voit aussi sur les grands écrans.
+es: Letras que se leen | Los nombres de las cosas en el suelo se leen en la nieve y de noche, y los títulos tienen sus tildes. | Las letras ya no salen cortadas por abajo, y la estrella de los escondites se ve también en pantallas grandes.
+pl: Napisy, które da się przeczytać | Nazwy rzeczy na ziemi są czytelne także na śniegu i nocą. | Litery nie są już ucięte u dołu, a gwiazdkę nad skrytką widać też na dużych ekranach.
+cs: Nápisy, které se dají přečíst | Názvy věcí na zemi jsou čitelné i na sněhu a v noci. | Písmena už nejsou dole uříznutá a hvězdička nad skrýší je vidět i na velkých obrazovkách.
+ja: 読みやすい文字 | 地面のアイテム名が、雪の上でも夜でも読めるようになりました。 | 文字の下が切れなくなり、隠し場所の星は大きな画面でも見えます。
+pt: Letras que dá para ler | Os nomes das coisas no chão são legíveis na neve e à noite, e os títulos têm os seus acentos. | As letras já não aparecem cortadas embaixo, e a estrela dos esconderijos também aparece em telas grandes.
+
+it: Il mondo è tutto rifatto | Ridipinti gli ultimi 2.300 disegni, e ritoccati altri 12.000 che erano troppo chiari, scuri o granulosi. | Per questo l'aggiornamento è grande.
+en: The whole world repainted | The last 2,300 pictures are done, and 12,000 more that were too bright, too dark or too grainy are mended. | That is why this update is a big one.
+de: Die ganze Welt neu gemalt | Die letzten 2.300 Bilder sind fertig, und 12.000 weitere, die zu hell, zu dunkel oder zu körnig waren, sind verbessert. | Deshalb ist dieses Update groß.
+fr: Le monde entier est refait | Les 2 300 derniers dessins sont prêts, et 12 000 autres, trop clairs, trop sombres ou trop granuleux, sont retouchés. | C'est pourquoi cette mise à jour est grosse.
+es: Todo el mundo rehecho | Listos los últimos 2.300 dibujos, y retocados otros 12.000 que eran demasiado claros, oscuros o granulados. | Por eso esta actualización es grande.
+pl: Cały świat od nowa | Gotowych jest ostatnich 2 300 rysunków, a 12 000 innych, zbyt jasnych, ciemnych lub ziarnistych, poprawiliśmy. | Dlatego ta aktualizacja jest duża.
+cs: Celý svět nově | Hotových je posledních 2 300 kreseb a dalších 12 000, které byly moc světlé, tmavé nebo zrnité, jsme opravili. | Proto je tahle aktualizace velká.
+ja: 世界のすべてを描き直しました | 残っていた 2,300 点が仕上がり、明るすぎたり、暗すぎたり、ざらついていた 12,000 点を手直ししました。 | そのため、今回のアップデートは大きめです。
+pt: O mundo inteiro refeito | Prontos os últimos 2.300 desenhos, e retocados outros 12.000 que estavam claros, escuros ou granulados demais. | Por isso esta atualização é grande.
+
+it: Personaggi e mostri ripassati | Pelo, squame, cuoio e metallo hanno un po' più di dettaglio, in 1.919 disegni: un ritocco fine, che si nota da molto vicino. | I visi, le forme e i colori sono quelli di sempre.
+en: People and monsters touched up | Fur, scales, leather and metal have a little more detail, in 1,919 pictures: a fine touch, which shows from very close. | The faces, the shapes and the colours are the ones you know.
+de: Figuren und Monster verfeinert | Fell, Schuppen, Leder und Metall haben auf 1.919 Bildern etwas mehr Details: Das sieht man erst aus nächster Nähe. | Gesichter, Formen und Farben sind die, die Sie kennen.
+fr: Personnages et monstres affinés | Fourrure, écailles, cuir et métal ont un peu plus de détail, sur 1 919 images : une retouche fine, qui se voit de tout près. | Les visages, les formes et les couleurs sont ceux que vous connaissez.
+es: Personajes y monstruos retocados | El pelo, las escamas, el cuero y el metal tienen un poco más de detalle, en 1.919 dibujos: un retoque fino, que se nota desde muy cerca. | Las caras, las formas y los colores son los de siempre.
+pl: Postacie i potwory dopracowane | Futro, łuski, skóra i metal mają trochę więcej szczegółów, na 1 919 obrazach: to drobna poprawka, widoczna z bardzo bliska. | Twarze, kształty i kolory są takie jak zawsze.
+cs: Postavy a příšery vyladěné | Srst, šupiny, kůže a kov mají o něco víc detailů, na 1 919 obrázcích: je to jemná úprava, vidět je až zblízka. | Tváře, tvary a barvy jsou ty, které znáš.
+ja: 人物とモンスターの絵を手入れしました | 毛皮、うろこ、革、金属。1,919枚の絵が少し細かくなりました。すぐ近くで見るとわかる、小さな手入れです。 | 顔も、形も、色も、これまでと同じです。
+pt: Personagens e monstros retocados | Pelo, escamas, couro e metal têm um pouco mais de detalhe, em 1.919 desenhos: um retoque fino, que se nota bem de perto. | Os rostos, as formas e as cores são os de sempre.
+
+### Sacra Ancaria
+
+it: Cavalcature più vere | I passi si sentono, ognuna ha la sua voce e lascia le sue orme nella neve. Lo Scarabronzo no: lui vola. | Si sale proprio sulla sella, e caricare una partita da cavallo non chiude più il gioco.
+en: Truer mounts | You hear their steps, each has its own voice and leaves its own prints in the snow. Not Scarabronzo: it flies. | You climb right onto the saddle, and loading a game while riding no longer closes the game.
+de: Echtere Reittiere | Man hört ihre Schritte, jedes hat seine eigene Stimme und hinterlässt eigene Spuren im Schnee. Nur Scarabronzo nicht: Der fliegt. | Man steigt genau in den Sattel, und Laden im Sattel schließt das Spiel nicht mehr.
+fr: Des montures plus vraies | On entend leurs pas, chacune a sa voix et laisse ses traces dans la neige. Pas Scarabronzo : il vole. | On monte juste sur la selle, et charger une partie à cheval ne ferme plus le jeu.
+es: Monturas más reales | Se oyen sus pasos, cada una tiene su voz y deja sus huellas en la nieve. Scarabronzo no: él vuela. | Se sube justo a la silla, y cargar una partida montado ya no cierra el juego.
+pl: Prawdziwsze wierzchowce | Słychać ich kroki, każdy ma swój głos i zostawia własne ślady na śniegu. Tylko Scarabronzo nie: on lata. | Wsiada się prosto na siodło, a wczytanie gry w siodle nie zamyka już gry.
+cs: Skutečnější jízdní zvířata | Jejich kroky je slyšet, každé má svůj hlas a nechává ve sněhu vlastní stopy. Jen Scarabronzo ne: ten létá. | Nasedá se přímo do sedla a načtení hry v sedle už hru nezavře.
+ja: より本物らしい乗用獣 | 足音が聞こえ、それぞれに鳴き声があり、雪に自分の足跡を残します。飛ぶ Scarabronzo だけは別です。 | 鞍の上にきちんと乗るようになり、騎乗中にロードしてもゲームは終了しません。
+pt: Montarias mais reais | Dá para ouvir os passos, cada uma tem a sua voz e deixa as suas pegadas na neve. Scarabronzo não: ele voa. | Você sobe direto na sela, e carregar um jogo montado não fecha mais o jogo.
+
+it: Gente che ha una casa | Chi passeggia esce dalla sua porta e la sera ci rientra, e le guardie portano torce accese.
+en: People with a home | Those who walk about come out of their own door and go back in at evening, and the guards carry burning torches.
+de: Leute mit einem Zuhause | Wer spazieren geht, kommt aus seiner Tür und kehrt abends zurück, und die Wachen tragen brennende Fackeln.
+fr: Des gens qui ont un chez-soi | Ceux qui se promènent sortent de leur porte et y rentrent le soir, et les gardes portent des torches allumées.
+es: Gente con casa | Quien pasea sale por su puerta y vuelve a entrar al anochecer, y los guardias llevan antorchas encendidas.
+pl: Ludzie, którzy mają dom | Spacerowicze wychodzą ze swoich drzwi i wieczorem do nich wracają, a strażnicy niosą płonące pochodnie.
+cs: Lidé, kteří mají domov | Kdo se prochází, vychází ze svých dveří a večer se vrací domů, a stráže nosí hořící pochodně.
+ja: 帰る家のある人々 | 散歩する人は自分の家の戸口から出て、夕方には帰っていきます。衛兵は火のついた松明を手にしています。
+pt: Gente que tem casa | Quem passeia sai pela própria porta e volta para dentro ao anoitecer, e os guardas levam tochas acesas.
+
 ## 0.9.4 | 2026-12-25
 
 0.9.4.1

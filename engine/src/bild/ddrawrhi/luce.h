@@ -26,14 +26,14 @@ namespace DDrawRhi::Luce
     {
         float x, row, height, radius;       // target pixels: the foot on the ground, the flame over it, how far it shines
         float red = 1.0f, green = 0.50f, blue = 0.17f;
-        // The place in its flicker, 0 to 9999, plus what it is: a flame to be drawn (0), one the game draws (Drawn: only its halo is
+        // The place in its flicker, 0 to 9999, plus what it is: a flame to be drawn (0; from Torch on: that of a torch), one the game draws (Drawn: only its halo is
         // added), a spell or a fire (Glow: no halo; it takes the color of what shines there), a still light without a
         // flame (Still: the hero's), or a thing that shines by itself (Own: a crystal, embers; no halo, its glow is one).
         float phase = 0.0f;
         float burns = 0.0f;                 // how far the snow has melted around it: a fire on the ground (target pixels)
         float fire = 0.0f;                  // Glow: how sure it is one, 0..1. Then it keeps its color, whatever its embers show just now
         float casts = 1.0f;                 // how dark its shadows are, 0..1
-        static constexpr float Drawn = 10000.0f, Glow = 20000.0f, Still = 30000.0f, Own = 40000.0f;
+        static constexpr float Torch = 7000.0f, Drawn = 10000.0f, Glow = 20000.0f, Still = 30000.0f, Own = 40000.0f;
     };
 
     // An open door of a house: the foot of its wall on both sides of it, how high it is, how high its sill stands over the ground, how far under
@@ -67,7 +67,7 @@ namespace DDrawRhi::Luce
         float x, y, dirX, dirY;             // its middle; where the foot points
         float halfLength, halfWidth;
         float deep;                         // 1 fresh, 0 filled
-        float round;                        // 0 a sole, 1 a hoof or a paw, 2 a huge one with claws
+        float round;                        // 0 a sole, 1 a hoof or a paw, 2 a huge one with claws, 3 a bird's
     };
     static_assert(sizeof(Print) == 32);
 
@@ -125,8 +125,10 @@ namespace DDrawRhi::Luce
         bool dungeon = false;               // under the ground: no hour, no sky, only the lamps
         bool wildlife = true;               // on a fine day: butterflies over the grass, the shadow of a bird of prey; fish in the water
         // The game's weather, 0..1: the rain that falls, how wet the world is (it dries slowly), how covered the sky, the fog;
-        // `wind`: how far a drop goes to the right for every pixel it falls.
+        // `wind`: how far a drop goes to the right for every pixel it falls. `slips`: how far to the left the drops were moved, in half pixels of
+        // the art, for a wind that has changed since they fall; `drift`: what the flakes went to the right, `wind` times the seconds it blew.
         float rain = 0.0f, wet = 0.0f, overcast = 0.0f, fog = 0.0f, wind = 0.0f, snow = 0.0f;
+        float slips = 0.0f, drift = 0.0f;
         // The snow that lies on the ground, the roofs and the branches; `climate`: how much of it the place takes, at the
         // corners of the picture (top left, top right, bottom left, bottom right).
         float cover = 0.0f, climate[4] = {1.0f, 1.0f, 1.0f, 1.0f};
@@ -192,6 +194,11 @@ namespace DDrawRhi::Luce
     const float* jitter();
     // The same for the characters whose last pose is known: they are put together from the last frames at every zoom.
     const float* figureJitter();
+    // How much of Ancaria's snow lies in the land, 0..1, for the interface's pictures of it (Surface::snows): on the map in the corner it lies too. 0
+    // under the ground and while the light is off.
+    void snowLies(float cover);
+    // What such a picture's corners take of it, a byte each, times that.
+    uint32_t onMap(uint32_t corners);
     // How free this frame's drawings are of whole target pixels: 0 where one is a texel of the art (the closest zoom), 1 where they are
     // put together from the last frames anyway.
     float free();
@@ -213,6 +220,8 @@ namespace DDrawRhi::Luce
     void sharpness(float amount, float ground);
     // How much of its light the ground throws back at what stands on it: 1 what it would, 0 none.
     void bounce(float amount);
+    // How much darker it is where walls, roofs and trees hide the sky, 0..1; 0: no such passes at all, nor for weak cards (lighter()).
+    void skyShade(float amount);
     // How much of its colour what is bright by day keeps in the finished picture, 0..1.
     void colours(float amount);
     // The wind that bends the plants of this frame (ff.hlsl's `vento`): how hard it blows, below zero to the left, and where three slow
@@ -222,6 +231,14 @@ namespace DDrawRhi::Luce
     // Where this frame's picture lies in the world (target pixels) and the seconds, for what the water does at its banks (ff.hlsl's `riva`).
     void shore(const float (&v)[3]);
     const float* shore();
+    // Where this frame's drawings open about somebody (Device::openings), `n` of them, four numbers each: x, y, how far it reaches (target pixels), how much
+    // of a drawing is left in the middle.
+    constexpr uint32_t kOpenings = 8;
+    void openings(const float* v, uint32_t n);
+    // Keeps what the world's targets hold about one of them (target pixels; `art` as for begin), before the first drawing that opens there: with snow or
+    // rain what lies behind has its own (luce.hlsl's Dietro). wantsBehind: whether that is of any use.
+    bool wantsBehind();
+    void behind(Context::Cmd* cmd, float x, float y, float reach, float art);
     // The world's targets as one framebuffer; its formats beside the color's and the depth's.
     nvrhi::IFramebuffer* framebuffer(nvrhi::ITexture* color, nvrhi::ITexture* depth);
     void addTargets(nvrhi::FramebufferInfo& info);

@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "background.h"
 #include "render/crowd.h"
 #include "ddrawrhi/ancaria_pack.h"
 #include "ddrawrhi/figures.h"
@@ -79,7 +80,7 @@ namespace
         uint16_t body, picture;             // the first of its pictures, one a piece
         uint16_t clip, second;              // what it does; what it does in its turns, or where it stops
         uint8_t kind, flags;
-        uint16_t none;
+        int16_t beside;                     // Walks, Rounds: pixels to the right of the way (two that go together); 0: on the right side of the road
         float x, y, yaw;                    // the world's pixels; radians, 0 to the right, up the screen a quarter turn. Ring: its middle
         float start;                        // seconds it is ahead
         float scale, red, green, blue;
@@ -101,7 +102,7 @@ namespace
     };
     struct StopRecord
     {
-        float at, seconds, yaw;             // along the way; less than -100: it looks ahead
+        float at, seconds, yaw;             // along the way; less than -100: it looks ahead; less than -2000: there is a door, and it is behind it so long
     };
 #pragma pack(pop)
 
@@ -111,6 +112,8 @@ namespace
         Skin::Mesh* mesh = nullptr;
         std::vector<Skin::Indices*> pieces;
         bool good = false;
+        int torch = -1;                     // of its palette: the bone a burning torch hangs on; and where that burns, as the body rests
+        float flame[3] = {};
     };
     struct Clip
     {
@@ -131,9 +134,11 @@ namespace
     // A part of a walk: from one place of the way to another, or a stay. Seconds count from the start of its round.
     struct Leg
     {
+        enum Door : uint8_t { Enters = 1, Leaves = 2, Inside = 4, On = 8 };      // it ends at a door, begins at one, is spent behind it; round and round without a rest
         float begins, from, to;
         float yaw, before, after;           // a stay: how it stands, how it came and how it goes on
         float covered;                      // the pixels its clip has gone in this round before
+        uint8_t door;
     };
     struct Person : PersonRecord
     {
@@ -166,6 +171,7 @@ namespace
         double a = 0.0, b = 0.0;            // seconds of its clip and of its second one
         float w = 0.0f;                     // how much of the second
         float moves = 0.0f;                 // how much it walks
+        float shown = 1.0f;                 // less than 1: in a doorway
     };
     struct Seen
     {
@@ -201,6 +207,8 @@ namespace
         std::unordered_map<uint32_t, int> across;   // of a static object, its tile's column less its row
         uint32_t palettes = 0;
         bool logged = false, refused = false;
+        bool burns = false;                     // who was drawn last carries a burning torch: there, of the models' space
+        float flame[3] = {};
     } g;
 
     // The draw lists: cWorldView +0x96AD0, five vectors of 24-byte entries (world_light.cpp). The fourth has what stands, the last the roofs.
@@ -311,56 +319,107 @@ namespace
 
     constexpr float kRamp = 0.35f, kTurns = 0.6f;      // seconds until it is on its way, and it takes to turn round
 
-    // The way a walker looks at a place of its way when it goes on (`ahead` 1) or back (-1).
-    float headingAt(const World& w, const Person& p, float s, float ahead);
+    // The way a walker looks at a place of its way when it goes on (`ahead` 1) or back (-1); only what lies between `low` and `high` counts, so
+    // where the way turns back at a stop it still knows where it came from. A way that is walked round and round has no ends.
+    float headingAt(const World& w, const Person& p, float s, float ahead, float low, float high);
     Point pointAt(const World& w, const Person& p, float s);
 
     // A walk's legs: there with its stops, a rest, and back; or round and round.
     void plan(World& w, Person& p)
     {
         const float length = w.along[p.first + p.count - 1];
+        const std::span<const StopRecord> stops(w.stops.data() + p.firstStop, p.stops);
+        const bool rounds = p.kind == PersonRecord::Rounds, on = rounds && stops.empty();
         p.firstLeg = static_cast<uint32_t>(w.legs.size());
-        float t = 0.0f, covered = 0.0f, came = headingAt(w, p, 0.0f, 1.0f);
+        float t = 0.0f, covered = 0.0f;
+        float came = rounds ? headingAt(w, p, length, 1.0f, on ? 0.0f : stops.back().at, length) : headingAt(w, p, 0.0f, 1.0f, 0.0f, length);
         const auto walk = [&](float from, float to) {
             const float far_ = std::abs(to - from);
             if (far_ < 1.0f)
             {
                 return;
             }
-            w.legs.push_back({t, from, to, 0.0f, 0.0f, 0.0f, covered});
-            t += far_ / p.pace + kRamp;
+            const bool leaves = w.legs.size() > p.firstLeg && w.legs.back().door & Leg::Inside;
+            w.legs.push_back({t, from, to, 0.0f, 0.0f, 0.0f, covered, static_cast<uint8_t>((leaves ? Leg::Leaves : 0) | (on ? Leg::On : 0))});
+            t += far_ / p.pace + (on ? 0.0f : kRamp);
             covered += far_;
-            came = headingAt(w, p, to, to > from ? 1.0f : -1.0f);
+            came = headingAt(w, p, to, to > from ? 1.0f : -1.0f, std::min(from, to), std::max(from, to));
         };
         const auto stay = [&](float at, float seconds, float yaw, float goes) {
             const float stands = yaw < -100.0f ? came : yaw;
-            w.legs.push_back({t, at, at, stands, came, goes, covered});
+            const bool inside = yaw < -2000.0f;
+            if (inside && w.legs.size() > p.firstLeg)
+            {
+                w.legs.back().door |= Leg::Enters;
+            }
+            w.legs.push_back({t, at, at, stands, came, goes, covered, static_cast<uint8_t>(inside ? Leg::Inside : 0)});
             const float turns = std::min(std::abs(std::remainder(stands - came, kTau)), 1.2f) + std::min(std::abs(std::remainder(goes - stands, kTau)), 1.2f);
             covered += turns / 1.2f * kTurns * 0.9f * p.stride;
             t += std::max(seconds, 2.2f * kTurns);
             came = goes;
         };
-        const std::span<const StopRecord> stops(w.stops.data() + p.firstStop, p.stops);
         float at = 0.0f;
-        for (const StopRecord& s : stops)
+        for (size_t i = 0; i < stops.size(); ++i)
         {
+            const StopRecord& s = stops[i];
             walk(at, s.at);
             at = s.at;
-            stay(at, s.seconds, s.yaw, headingAt(w, p, at, at < length - 1.0f || p.kind == PersonRecord::Rounds ? 1.0f : -1.0f));
+            const bool further = rounds || at < length - 1.0f;
+            stay(at, s.seconds, s.yaw, further ? headingAt(w, p, at, 1.0f, at, i + 1 < stops.size() ? stops[i + 1].at : length) : headingAt(w, p, at, -1.0f, 0.0f, length));
         }
         walk(at, length);
         if (p.kind == PersonRecord::Walks)
         {
             if (!(p.stops && stops.back().at > length - 1.0f))
             {
-                stay(length, 1.6f + std::fmod(p.start * 1.7f, 1.2f), -1000.0f, headingAt(w, p, length, -1.0f));
+                stay(length, 1.6f + std::fmod(p.start * 1.7f, 1.2f), -1000.0f, headingAt(w, p, length, -1.0f, 0.0f, length));
             }
             walk(length, 0.0f);
-            stay(0.0f, 1.6f + std::fmod(p.start * 2.3f, 1.2f), -1000.0f, headingAt(w, p, 0.0f, 1.0f));
+            stay(0.0f, 1.6f + std::fmod(p.start * 2.3f, 1.2f), -1000.0f, headingAt(w, p, 0.0f, 1.0f, 0.0f, length));
+        }
+        else if (w.legs.size() > p.firstLeg + 1 && w.legs[p.firstLeg].door & Leg::Inside)
+        {
+            w.legs.back().door |= Leg::Enters;      // its round ends at the door it began at
         }
         p.legs = static_cast<uint32_t>(w.legs.size()) - p.firstLeg;
         p.lasts = t;
         p.covers = covered;
+    }
+
+    // A torch burns at the end that is farthest from the hand.
+    void kindle(const CrowdModels::Extra& torch, int hand, Body& body)
+    {
+        const auto at = std::find(body.of.bones.begin(), body.of.bones.end(), static_cast<uint8_t>(hand));
+        if (hand < 0 || at == body.of.bones.end())
+        {
+            return;
+        }
+        const size_t bone = static_cast<size_t>(at - body.of.bones.begin());
+        const float* const from = body.of.pivots.data() + bone * 3;
+        const auto away = [&](const CrowdModels::Extra::Corner& c) {
+            return std::hypot(c.position[0] - from[0], c.position[1] - from[1], c.position[2] - from[2]);
+        };
+        float most = 0.0f, n = 0.0f, sum[3] = {};
+        for (const CrowdModels::Extra::Corner& c : torch.corners)
+        {
+            most = std::max(most, away(c));
+        }
+        for (const CrowdModels::Extra::Corner& c : torch.corners)
+        {
+            if (away(c) > 0.9f * most)
+            {
+                n += 1.0f;
+                for (int k = 0; k < 3; ++k)
+                {
+                    sum[k] += c.position[k];
+                }
+            }
+        }
+        if (n > 0.0f)
+        {
+            body.torch = static_cast<int>(bone);
+            std::transform(sum, sum + 3, body.flame, [n](float x) { return x / n; });
+        }
     }
 
     bool read(World& w, Reader& r, CrowdModels::Pack& pack)
@@ -406,6 +465,13 @@ namespace
                 }
             }
             w.bodies[i].good = all && pack.body(models[i], holds, w.bodies[i].of);
+            for (const CrowdModels::Extra* e : holds)
+            {
+                if (w.bodies[i].good && e->picture == "TORCH_ON")
+                {
+                    kindle(*e, pack.bone(models[i], e->bone), w.bodies[i]);
+                }
+            }
         }
         w.clips.resize(h.clips);
         std::vector<uint32_t> clipOf(h.clips);
@@ -501,26 +567,36 @@ namespace
         LARGE_INTEGER f, began, over;
         QueryPerformanceFrequency(&f);
         QueryPerformanceCounter(&began);
-        Reader r(people);
-        if (!r.good())
-        {
-            LOG("Crowd: no {}, the towns stay as the game has them", people);
-            g.failed = true;
-            return;
-        }
-        CrowdModels::Pack pack(models);
-        auto w = std::make_unique<World>();
-        bool good = false;
+        std::unique_ptr<World> w;
+        const char* wrong = "there is no memory for them";
         try
         {
-            good = pack.good() && read(*w, r, pack);
+            Reader r(people);
+            CrowdModels::Pack pack(models);
+            auto all = std::make_unique<World>();
+            if (!r.good())
+            {
+                wrong = "their file is not there";
+            }
+            else if (!pack.good())
+            {
+                wrong = "the game's models can't be read";
+            }
+            else if (read(*all, r, pack))
+            {
+                w = std::move(all);
+            }
+            else
+            {
+                wrong = "their file is damaged or of another version";
+            }
         }
         catch (const std::bad_alloc&)
         {
         }
-        if (!good)
+        if (!w)
         {
-            LOG("Crowd: {}, the towns stay as the game has them", pack.good() ? people + " is damaged or of another version" : "the game's models can't be read");
+            LOG("Crowd: {}: {}, the towns stay as the game has them", people, wrong);
             g.failed = true;
             return;
         }
@@ -554,19 +630,19 @@ namespace
         return {points[i - 1].x + (points[i].x - points[i - 1].x) * part, points[i - 1].y + (points[i].y - points[i - 1].y) * part};
     }
 
-    float headingAt(const World& w, const Person& p, float s, float ahead)
+    float headingAt(const World& w, const Person& p, float s, float ahead, float low, float high)
     {
         const float length = w.along[p.first + p.count - 1], reach = 14.0f;
         Point a, b;
-        if (p.kind == PersonRecord::Rounds)
+        if (p.kind == PersonRecord::Rounds && !p.stops)
         {
             a = pointAt(w, p, s < reach ? s - reach + length : s - reach);
             b = pointAt(w, p, s + reach > length ? s + reach - length : s + reach);
         }
         else
         {
-            a = pointAt(w, p, std::max(s - reach, 0.0f));
-            b = pointAt(w, p, std::min(s + reach, length));
+            a = pointAt(w, p, std::max(s - reach, low));
+            b = pointAt(w, p, std::min(s + reach, high));
         }
         return std::atan2(-(b.y - a.y) * 2.0f * ahead, (b.x - a.x) * ahead);
     }
@@ -617,6 +693,7 @@ namespace
             ++i;
         }
         const Leg& l = legs[i];
+        float way = 0.0f;
         const float lasts = (i + 1 < p.legs ? legs[i + 1].begins : p.lasts) - l.begins, u = now - l.begins, left = lasts - u;
         const double before = rounds * p.covers + l.covered;
         if (l.from == l.to)
@@ -631,54 +708,46 @@ namespace
             const Point at = pointAt(w, p, l.from);
             m.x = at.x;
             m.y = at.y;
+            m.shown = l.door & Leg::Inside ? 0.0f : 1.0f;
+            way = turned(l.before, l.after, 1.0f - out);
         }
         else
         {
             const float far_ = std::abs(l.to - l.from);
-            const float gone = u < kRamp ? p.pace * u * u / (2.0f * kRamp) : left < kRamp ? far_ - p.pace * left * left / (2.0f * kRamp) : p.pace * (u - 0.5f * kRamp);
+            const bool on = (l.door & Leg::On) != 0;
+            const float gone = on ? p.pace * u : u < kRamp ? p.pace * u * u / (2.0f * kRamp) : left < kRamp ? far_ - p.pace * left * left / (2.0f * kRamp) : p.pace * (u - 0.5f * kRamp);
             const float ahead = l.to > l.from ? 1.0f : -1.0f, s = l.from + ahead * std::clamp(gone, 0.0f, far_);
             const Point at = pointAt(w, p, s);
             m.x = at.x;
             m.y = at.y;
-            m.yaw = headingAt(w, p, s, ahead);
-            m.moves = smooth(std::min(u, left) / kRamp);
+            m.yaw = way = headingAt(w, p, s, ahead, std::min(l.from, l.to), std::max(l.from, l.to));
+            m.moves = on ? 1.0f : smooth(std::min(u, left) / kRamp);
+            // It is lost in the dark of a doorway, or comes out of it.
+            constexpr float kSill = 8.0f, kDark = 34.0f;
+            m.shown = (l.door & Leg::Enters ? smooth((far_ - gone - kSill) / kDark) : 1.0f) * (l.door & Leg::Leaves ? smooth((gone - kSill) / kDark) : 1.0f);
             m.w = 1.0f - m.moves;
             m.a = (before + gone) / p.stride;
         }
-        // On the right side of the road.
-        constexpr float kRight = 9.0f;
-        m.x += kRight * std::sin(m.yaw);
-        m.y += 0.5f * kRight * std::cos(m.yaw);
+        // On the right side of the road, or beside the other.
+        const float right = p.beside ? static_cast<float>(p.beside) : 9.0f;
+        m.x += right * std::sin(way);
+        m.y += 0.5f * right * std::cos(way);
         return m;
     }
 
     // ---- the map under them
-
-    const Tile* tileAt(const cWorldView* view, int column, int row)
-    {
-        for (const Sector* s : view->sectors)
-        {
-            const int c = s ? column - s->originX : -1, r = s ? row - s->originY : -1;
-            if (c >= 0 && r >= 0 && c < Sector::size && r < Sector::size)
-            {
-                return s->tiles ? &s->tiles[r * Sector::size + c] : nullptr;
-            }
-        }
-        return nullptr;
-    }
-    uint8_t natureOf(const Tile& tile) { return reinterpret_cast<const uint8_t*>(&tile)[0x1F]; }
 
     // How high the ground lies: the game puts its creatures on heights of their own, those of a tile's corners (left, top, right, bottom), each
     // worth 2.5 of the models' units. The drawn ground's (Tile::heights) are pixels, and differ where a bridge or a terrace is.
     float heightAt(const cWorldView* view, float x, float y)
     {
         const float u = 0.5f * (x / 48.0f + y / 24.0f), v = 0.5f * (y / 24.0f - x / 48.0f), column = std::floor(u), row = std::floor(v);
-        const Tile* const tile = tileAt(view, static_cast<int>(column), static_cast<int>(row));
+        const Tile* const tile = view->tileAt(static_cast<int>(column), static_cast<int>(row));
         if (!tile)
         {
             return 0.0f;
         }
-        const auto* const h = reinterpret_cast<const int8_t*>(tile) + 0x18;
+        const int8_t (&h)[4] = tile->floors;
         const float a = u - column, b = v - row;
         return 2.5f * ((1.0f - a) * ((1.0f - b) * h[1] + b * h[0]) + a * ((1.0f - b) * h[2] + b * h[3]));
     }
@@ -687,8 +756,8 @@ namespace
     bool freeAt(const cWorldView* view, float x, float y)
     {
         const float u = 0.5f * (x / 48.0f + y / 24.0f), v = 0.5f * (y / 24.0f - x / 48.0f);
-        const Tile* const tile = tileAt(view, static_cast<int>(std::floor(u)), static_cast<int>(std::floor(v)));
-        const uint8_t n = tile ? natureOf(*tile) : 1;
+        const Tile* const tile = view->tileAt(static_cast<int>(std::floor(u)), static_cast<int>(std::floor(v)));
+        const uint8_t n = tile ? tile->nature : 1;
         return (n & 15) != 1 && (n & 15) != 2 && n >> 4 != 9 && n >> 4 != 10;
     }
 
@@ -699,10 +768,10 @@ namespace
         for (uint32_t i = 0; i < place.checks; ++i)
         {
             const CheckRecord& c = w.checks[place.firstCheck + i];
-            if (const Tile* const tile = tileAt(view, c.column, c.row))
+            if (const Tile* const tile = view->tileAt(c.column, c.row))
             {
                 ++there;
-                right += natureOf(*tile) == c.type ? 1 : 0;
+                right += tile->nature == c.type ? 1 : 0;
             }
         }
         if (there < std::min(place.checks, 12u))
@@ -978,6 +1047,12 @@ namespace
         {
             Footprints::posed(marks);       // on the snow and in the puddles, and its breath in the cold
         }
+        g.burns = body.torch >= 0;
+        for (int k = 0; g.burns && k < 3; ++k)
+        {
+            const float* const m = palette + body.torch * 12;
+            g.flame[k] = m[3 * k] * body.flame[0] + m[3 * k + 1] * body.flame[1] + m[3 * k + 2] * body.flame[2] + m[9 + k];
+        }
         return true;
     }
 
@@ -1033,16 +1108,16 @@ namespace
         struct Stage { DWORD stage; D3DTEXTURESTAGESTATETYPE what; DWORD value, before; };
         static constexpr D3DTRANSFORMSTATETYPE kTransforms[3] = {D3DTRANSFORMSTATE_WORLD, D3DTRANSFORMSTATE_VIEW, D3DTRANSFORMSTATE_PROJECTION};
         IDirect3DDevice7* m_device;
-        State m_states[13] = {{D3DRENDERSTATE_ZENABLE, TRUE, 0}, {D3DRENDERSTATE_ZWRITEENABLE, TRUE, 0}, {D3DRENDERSTATE_ZFUNC, D3DCMP_LESSEQUAL, 0},
+        State m_states[15] = {{D3DRENDERSTATE_ZENABLE, TRUE, 0}, {D3DRENDERSTATE_ZWRITEENABLE, TRUE, 0}, {D3DRENDERSTATE_ZFUNC, D3DCMP_LESSEQUAL, 0},
             {D3DRENDERSTATE_LIGHTING, TRUE, 0}, {D3DRENDERSTATE_CULLMODE, D3DCULL_NONE, 0}, {D3DRENDERSTATE_ALPHATESTENABLE, TRUE, 0},
             {D3DRENDERSTATE_ALPHABLENDENABLE, FALSE, 0}, {D3DRENDERSTATE_AMBIENT, 0xFF808080, 0}, {D3DRENDERSTATE_COLORVERTEX, FALSE, 0},
             {D3DRENDERSTATE_FOGENABLE, FALSE, 0}, {D3DRENDERSTATE_SPECULARENABLE, FALSE, 0}, {D3DRENDERSTATE_STENCILENABLE, FALSE, 0},
-            {D3DRENDERSTATE_FILLMODE, D3DFILL_SOLID, 0}};
-        Stage m_stages[13] = {{0, D3DTSS_COLOROP, D3DTOP_MODULATE, 0}, {0, D3DTSS_COLORARG1, D3DTA_TEXTURE, 0}, {0, D3DTSS_COLORARG2, D3DTA_DIFFUSE, 0},
+            {D3DRENDERSTATE_FILLMODE, D3DFILL_SOLID, 0}, {D3DRENDERSTATE_SRCBLEND, D3DBLEND_SRCALPHA, 0}, {D3DRENDERSTATE_DESTBLEND, D3DBLEND_INVSRCALPHA, 0}};
+        Stage m_stages[14] = {{0, D3DTSS_COLOROP, D3DTOP_MODULATE, 0}, {0, D3DTSS_COLORARG1, D3DTA_TEXTURE, 0}, {0, D3DTSS_COLORARG2, D3DTA_DIFFUSE, 0},
             {0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1, 0}, {0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE, 0}, {0, D3DTSS_TEXCOORDINDEX, 0, 0},
             {0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE, 0}, {0, D3DTSS_MAGFILTER, D3DTFG_LINEAR, 0}, {0, D3DTSS_MINFILTER, D3DTFN_LINEAR, 0},
             {0, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP, 0}, {0, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP, 0}, {1, D3DTSS_COLOROP, D3DTOP_DISABLE, 0},
-            {1, D3DTSS_ALPHAOP, D3DTOP_DISABLE, 0}};
+            {1, D3DTSS_ALPHAOP, D3DTOP_DISABLE, 0}, {0, D3DTSS_ALPHAARG2, D3DTA_DIFFUSE, 0}};
         D3DMATRIX m_transforms[3] = {};
         D3DMATERIAL7 m_material = {};
         IDirectDrawSurface7* m_texture = nullptr;
@@ -1082,8 +1157,19 @@ namespace
             D3DMATRIX world{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, s.now.z, 1};
             proxy->SetTransform(D3DTRANSFORMSTATE_WORLD, &world);
             D3DMATERIAL7 material{};
-            material.diffuse = material.ambient = {p.red, p.green, p.blue, 1.0f};
+            material.diffuse = material.ambient = {p.red, p.green, p.blue, s.now.shown};
             proxy->SetMaterial(&material);
+            const bool fades = s.now.shown < 0.99f;
+            DWORD least = 0, passes = 0;
+            if (fades)
+            {
+                proxy->GetRenderState(D3DRENDERSTATE_ALPHAREF, &least);
+                proxy->GetRenderState(D3DRENDERSTATE_ALPHAFUNC, &passes);
+                proxy->SetRenderState(D3DRENDERSTATE_ALPHAREF, 6);
+                proxy->SetRenderState(D3DRENDERSTATE_ALPHAFUNC, D3DCMP_GREATEREQUAL);
+                proxy->SetRenderState(D3DRENDERSTATE_ALPHABLENDENABLE, TRUE);
+                proxy->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_MODULATE);
+            }
             const uint32_t id = 0x40000000u + s.person;
             WorldLight::somebody(id, s.now.moves, s.now.z);
             Footprints::begin(id, 0);
@@ -1091,6 +1177,19 @@ namespace
             {
                 g.refused = true;
                 LOG("Crowd: somebody could not be drawn");
+            }
+            if (fades)
+            {
+                proxy->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+                proxy->SetRenderState(D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
+                proxy->SetRenderState(D3DRENDERSTATE_ALPHAREF, least);
+                proxy->SetRenderState(D3DRENDERSTATE_ALPHAFUNC, passes);
+            }
+            if (g.burns)
+            {
+                const float size = WorldLight::sizeOf(id) / zoom;
+                WorldLight::torch(id, x + 0.5f * w + kAcross * size * g.flame[0], y + 0.5f * h + kToward * size * g.flame[1] - kUp * s.now.z / zoom, kUp * size * g.flame[2]);
+                g.burns = false;
             }
             if (Footprints::found())
             {
@@ -1134,7 +1233,7 @@ namespace
         const int right = static_cast<int>(std::ceil((g.sight.x + (w + e.right) * g.sight.zoom) / 48.0)) + 16;
         for (int k = left + ((left + sum) & 1); k <= right; k += 2)
         {
-            const Tile* const tile = tileAt(view, (sum + k) / 2, (sum - k) / 2);
+            const Tile* const tile = view->tileAt((sum + k) / 2, (sum - k) / 2);
             uint32_t id = 0;
             if (tile)
             {
@@ -1223,7 +1322,11 @@ namespace
             if (!g.asked)
             {
                 g.asked = true;
-                std::thread(&readAll, "ancaria\\abitanti.dat", GameFiles::opened("PAK\\models.pak")).detach();
+                if (!background(&readAll, "ancaria\\abitanti.dat", GameFiles::opened("PAK\\models.pak")))
+                {
+                    LOG("Crowd: no thread to read them, the towns stay as the game has them");
+                    g.failed = true;
+                }
             }
             g.world = g.made.load(std::memory_order_acquire);
             if (!g.world)
@@ -1306,9 +1409,9 @@ namespace
                 }
                 Moment m = momentOf(w, p, g.sight.seconds);
                 const bool inside = m.x > left - 70.0 && m.x < right + 70.0 && m.y > top - 20.0 && m.y < bottom + 150.0;
-                if (comes || !inside)
+                if (comes || !inside || m.shown < 0.02f)
                 {
-                    p.there = about(p);         // nobody comes out of the ground or is gone all at once
+                    p.there = about(p);         // nobody comes out of the ground or is gone all at once; who is at home may stay there
                 }
                 if (!p.there || m.x < left - kNear || m.x > right + kNear || m.y < top - kNear || m.y > bottom + kNear)
                 {
@@ -1316,7 +1419,7 @@ namespace
                     continue;
                 }
                 const bool all = dressed(w, p, may);
-                if (!inside || !all)
+                if (!inside || !all || m.shown < 0.02f)
                 {
                     p.asideX = p.asideY = 0.0f;
                     continue;

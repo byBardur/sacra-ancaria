@@ -156,6 +156,7 @@ private:
     // at its middle and the edges stay inside the quad's texels (no seams between UI images under scaling and
     // bilinear filtering). Leaves other quads alone.
     void fitTexels(DWORD fvf, uint8_t* verts);
+    float showTail(DWORD fvf, uint8_t* verts);     // FontShadow::showTail for the UI's rectangle at hand
     // `virt` (1024x768 space) mapped into the UI frame and clamped to it.
     D3DVIEWPORT7 canvasViewport(const D3DVIEWPORT7& virt) const;
     // Unconfined (cursor) mode: 3D draws such as the item the cursor carries project into the game's 1024x768

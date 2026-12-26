@@ -1,6 +1,7 @@
 #include "ddrawrhi/ancaria_pack.h"
 #include "log.h"
 
+#include <bcdec.h>
 #include <libdeflate.h>
 #include <windows.h>
 
@@ -52,7 +53,8 @@ namespace DDrawRhi::AncariaPack
         bool valid(const Picture& p, uint64_t end)
         {
             return p.width && p.height && p.width <= 4096 && p.height <= 4096 && p.levels >= 1 && p.levels <= 13 && p.kind >= 1 && p.kind <= 3 &&
-                p.colorBytes == (p.kind == 3 ? 0 : levelBytes(p.width, p.height, p.levels, 1, 4)) && (p.kind != 3 || !p.colorPacked) &&
+                p.colorBytes == (p.kind == 3 ? 0 : p.blocks ? levelBytes(p.width, p.height, p.levels, 4, 16) : levelBytes(p.width, p.height, p.levels, 1, 4)) &&
+                (p.kind != 3 || !p.colorPacked) && (!p.blocks || (p.blocks == 1 && p.kind != 3 && p.width % 4 == 0 && p.height % 4 == 0)) &&
                 p.reliefBytes == (p.kind == 1 ? 0 : levelBytes(p.width * (p.kind == 2 ? 2u : 1u), p.height, p.levels, 4, 16)) &&
                 p.offset <= end && uint64_t(p.colorPacked) + p.reliefPacked <= end - p.offset;
         }
@@ -228,5 +230,43 @@ namespace DDrawRhi::AncariaPack
         }
         return !both || libdeflate_zlib_decompress(inflate, packed.data() + picture.colorPacked, picture.reliefPacked, relief->data(),
             relief->size(), nullptr) == LIBDEFLATE_SUCCESS;
+    }
+
+    void unblock(const Picture& picture, std::vector<uint8_t>& color)
+    {
+        if (!picture.blocks || color.size() != picture.colorBytes)
+        {
+            return;
+        }
+        thread_local std::vector<uint8_t> blocks;
+        blocks.swap(color);
+        color.resize(static_cast<size_t>(levelBytes(picture.width, picture.height, picture.levels, 1, 4)));
+        const uint8_t* in = blocks.data();
+        uint8_t* out = color.data();
+        for (uint32_t level = 0; level < picture.levels; ++level)
+        {
+            const uint32_t w = std::max(picture.width >> level, 1), h = std::max(picture.height >> level, 1);
+            for (uint32_t y = 0; y < h; y += 4)
+            {
+                for (uint32_t x = 0; x < w; x += 4, in += 16)
+                {
+                    uint8_t rgba[4 * 4 * 4];
+                    bcdec_bc7(in, rgba, 4 * 4);
+                    for (uint32_t row = 0; row < std::min(h - y, 4u); ++row)
+                    {
+                        for (uint32_t i = 0; i < std::min(w - x, 4u); ++i)
+                        {
+                            const uint8_t* const from = rgba + (row * 4 + i) * 4;
+                            uint8_t* const to = out + ((size_t(y) + row) * w + x + i) * 4;
+                            to[0] = from[2];
+                            to[1] = from[1];
+                            to[2] = from[0];
+                            to[3] = from[3];
+                        }
+                    }
+                }
+            }
+            out += size_t(w) * h * 4;
+        }
     }
 }

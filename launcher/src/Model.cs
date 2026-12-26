@@ -36,7 +36,7 @@ namespace SacraAncaria
     {
         public string mod, version, tag, url, page; public int block;
         public List<Part> parts; public List<Item> files; public List<ExeInfo> exes; public List<string> generated; public List<ModelInfo> models;
-        public Recipe nuova;                                             // how the second way to play is built, see Nuova.cs
+        public Recipe nuova;                                             // how the files of Sacra Ancaria are built, see Nuova.cs
         public string latest, news, tips, key;                           // where the newest version, the news and the mods we suggest are, and the public key of who makes them
         public Dictionary<string, string[][]> set, force, choices;       // set: section, key, value; force: section, key; choices: section, key, SacredBild's own value
         public static Manifest Embedded()
@@ -50,11 +50,12 @@ namespace SacraAncaria
     public class Entry { public string path, sha, oldSha, kind; public bool had; }
     public class State
     {
-        public string version, phase, lang, started; public bool elf;          // phase: installing, switching, installed, removing
+        public string version, phase, lang, started; public bool elf, first;          // phase: installing, switching, installed, removing; first: it was not here before, and has not been opened yet
         public List<Entry> files = new List<Entry>();
         public List<string> dirs = new List<string>();                         // folders the launcher made
         public Dictionary<string, int> done = new Dictionary<string, int>();   // blocks already written of the file at work
-        public string modelsSource, modelsSha, nuovaSource;
+        public bool lost;                                                      // when it began the mod was here already, but the folder with its diary was gone
+        public string modelsSource, modelsSha, nuovaSource, fitSource; public bool plain;      // fitSource: what the files of Sacra Ancaria MOD were made from; plain: the beasts are not in it, a mod does not let them
         public Entry Find(string path) { return files.Find(e => string.Equals(e.path, path, StringComparison.OrdinalIgnoreCase)); }
     }
 
@@ -127,12 +128,31 @@ namespace SacraAncaria
         public static bool Writable(string dir)
         {
             try { using (File.Create(Path.Combine(dir, "sa-" + Guid.NewGuid().ToString("N") + ".tmp"), 1, FileOptions.DeleteOnClose)) { } return true; }
-            catch (UnauthorizedAccessException) { return false; }
+            catch (Exception e) { if (e is UnauthorizedAccessException || e is IOException) return false; throw; }      // not allowed, or a disk that takes nothing
         }
+        // A name out of an archive that a file here can have too.
+        public static bool Sound(string name) { return name.Length < 240 && name.IndexOfAny(Path.GetInvalidPathChars()) < 0; }
         public static bool IsLink(string dir) { return Directory.Exists(dir) && (File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0; }
 
         // Reads until n bytes or the end.
         public static int Fill(Stream s, byte[] buf, int n) { int k = 0; while (k < n) { int r = s.Read(buf, k, n - k); if (r <= 0) break; k += r; } return k; }
+
+        // A program or a library that is all there: its header says where each part of it begins and how long it is.
+        public static bool Program(string file)
+        {
+            try
+            {
+                using (var f = Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new BinaryReader(f))
+                {
+                    if (r.ReadUInt16() != 0x5A4D) return false;
+                    f.Position = 60; long at = r.ReadUInt32(); f.Position = at; if (r.ReadUInt32() != 0x4550) return false;
+                    f.Position = at + 6; int parts = r.ReadUInt16(); f.Position = at + 20; long first = at + 24 + r.ReadUInt16();
+                    for (int i = 0; i < parts; i++) { f.Position = first + 40 * i + 16; long n = r.ReadUInt32(), from = r.ReadUInt32(); if (n > 0 && from + n > f.Length) return false; }
+                    return parts > 0;
+                }
+            }
+            catch (EndOfStreamException) { return false; }
+        }
 
         public static long PeStamp(string exe)
         {

@@ -13,7 +13,8 @@ namespace Sacred { struct cUI_Window2; struct cUI_Control2; struct cEvent; }
 // scrolled to another part of what the screen shows and clipped to that part (UiCanvas's frames and region): together they fill the screen,
 // and the cursor read in such a frame is where the game expects it. Its picture, its border and its frame of metal are left out; what it draws
 // after the border (the buttons) is drawn once, in the canvas in the middle of the screen, as always. Dragging and scrolling at the edges are done here, against
-// the screen's edges, whenever the window itself would. Its lens (the button held on the map), the marker being carried and the name of what the
+// the screen's edges, whenever the window itself would. The mouse wheel shows more or less of the map, from the painting's own points to the
+// whole sheet: the parts are then drawn smaller or larger, the symbols on them less so. Its lens (the button held on the map), the marker being carried and the name of what the
 // pointer is on are drawn once, over all parts.
 namespace WorldMap
 {
@@ -28,10 +29,10 @@ namespace WorldMap
         float scale, left, top;
     };
     bool canvas(Canvas& out);
-    // The map's point in the screen's corner and the screen's pixels for one of the map's: for tests.
+    // The map's point in the screen's corner and the screen's pixels for one of the map's, and for one of a symbol's: for tests.
     struct View
     {
-        float x, y, scale;
+        float x, y, scale, symbol;
     };
     void view(View& out);
     // For tests, before install(): what the game's window would be asked and patched for. Returns what it is to call for its lens and its frame.
@@ -50,9 +51,14 @@ namespace WorldMap
     uint32_t receiveEvent(Sacred::cUI_Control2* self, void* edx, Sacred::cEvent* event, EventFn original);
     void shown(Sacred::cUI_Window2* self, bool show);
 
+    // The mouse wheel (WM_MOUSEWHEEL), before anyone else: true, the map takes it.
+    bool wheel(int delta);
+
     // The device proxy: the game's window draws this now, in the canvas' units. True: it is left out.
     bool drawing();
     // While it draws, the cursor it reads is off its edges, where it scrolls by itself, unless it is at the screen's.
     int cursorInside(int at, int size);
     bool leavesOut(DWORD fvf, const void* verts, DWORD count, UINT stride, bool textured);
+    // Where what is drawn now goes: `at` is its frame's, changed for a symbol.
+    void place(const void* verts, DWORD count, UINT stride, UiCanvas::Placement& at);
 }

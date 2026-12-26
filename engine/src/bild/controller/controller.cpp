@@ -1570,7 +1570,7 @@ void Controller::onFrame()
         }
         return;
     }
-    if (Gamepad::active())
+    if (Gamepad::taken())
     {
         InputMode::controllerUsed();
     }

@@ -1,5 +1,6 @@
 #include "diag/power.h"
 
+#include "background.h"
 #include "log.h"
 
 #include <windows.h>
@@ -89,7 +90,7 @@ void Power::note(const char* when)
 
 void Power::watch()
 {
-    std::thread([] {
+    background([] {
         SYSTEM_POWER_STATUS before = {};
         GetSystemPowerStatus(&before);
         for (int changes = 0; changes < 60;)
@@ -103,5 +104,5 @@ void Power::watch()
                 ++changes;
             }
         }
-    }).detach();
+    });
 }

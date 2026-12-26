@@ -224,7 +224,7 @@ namespace
 }
 
 int Mappa::test(IDirectDraw7* ddraw, IDirectDrawSurface7* target, DeviceProxy* proxy, int w, int h, double x, double y, bool symbols,
-    const std::function<void()>& picture)
+    const std::function<void()>& picture, const std::function<void(const char*)>& more)
 {
     DDSURFACEDESC2 desc{};
     desc.dwSize = sizeof(desc);
@@ -331,7 +331,7 @@ int Mappa::test(IDirectDraw7* ddraw, IDirectDrawSurface7* target, DeviceProxy* p
         for (size_t i = 0; i < g_symbols.size(); ++i)
         {
             const double sx = (g_symbols[i].x - v.x) * v.scale, sy = (g_symbols[i].y - v.y) * v.scale;
-            const double r = kHalf * v.scale;
+            const double r = kHalf * v.symbol;
             if (sx < r + 6 || sy < r + 6 || sx > w - r - 7 || sy > h - r - 7)
             {
                 continue;
@@ -363,6 +363,15 @@ int Mappa::test(IDirectDraw7* ddraw, IDirectDrawSurface7* target, DeviceProxy* p
             g_hit = -1;
             WorldMap::receiveEvent(map(), nullptr, &e, &event);
             clicks += g_hit != static_cast<int>(i);
+            // Also on its edge, as large as it is on the screen.
+            if (v.symbol > v.scale)
+            {
+                e.x = static_cast<int>(std::lround((sx + r * 0.7 - c.left) / c.scale));
+                e.y = static_cast<int>(std::lround((sy - r * 0.7 - c.top) / c.scale));
+                g_hit = -1;
+                WorldMap::receiveEvent(map(), nullptr, &e, &event);
+                clicks += g_hit != static_cast<int>(i);
+            }
         }
         // The game's tiles are red, its button green.
         int red = 0;
@@ -391,6 +400,7 @@ int Mappa::test(IDirectDraw7* ddraw, IDirectDrawSurface7* target, DeviceProxy* p
     if (symbols)
     {
         check("ferma");
+        const WorldMap::View c0 = view();
         // To every edge of the screen, then a drag.
         const auto stay = [&](int px, int py, int n) {
             pointer(px, py, false);
@@ -420,6 +430,49 @@ int Mappa::test(IDirectDraw7* ddraw, IDirectDrawSurface7* target, DeviceProxy* p
         bad += wrong;
         std::printf("mappa: trascinata di 140,90 pixel, si muove di %.1f,%.1f\n", (before.x - after.x) * after.scale, (before.y - after.y) * after.scale);
         check("trascinata");
+
+        // The wheel: the whole sheet, then as near as it goes with the pointer's place kept, then back to the game's own view.
+        const auto wheel = [&](int notches, int px, int py) {
+            pointer(px, py, false);
+            const WorldMap::View from = view();
+            for (int i = 0; i < std::abs(notches); ++i) WorldMap::wheel(notches < 0 ? -WHEEL_DELTA : WHEEL_DELTA);
+            const ULONGLONG start = GetTickCount64();
+            for (int i = 0; i < 70 || (!DDrawRhi::Mappa::complete() && GetTickCount64() - start < 30000); ++i) { draw(proxy); Sleep(8); }
+            const WorldMap::View to = view();
+            const double x0 = from.x + px / from.scale, y0 = from.y + py / from.scale, x1 = to.x + px / to.scale, y1 = to.y + py / to.scale;
+            std::printf("mappa, rotella %d: da x%.3f a x%.3f, sotto il puntatore %.1f,%.1f poi %.1f,%.1f, %d disegni della finestra\n", notches, from.scale, to.scale,
+                x0, y0, x1, y1, (g_renders = 0, draw(proxy), g_renders));
+            return std::hypot(x1 - x0, y1 - y0) * to.scale;
+        };
+        wheel(-30, w / 2, h / 2);
+        check("tutto il foglio");
+        if (more) more("intera");
+        // A place of the sheet pointed at from afar is under the pointer in the end, but where the sheet ends at the screen's edge. On its way it may
+        // not be: at the game's own view a very wide screen shows nearly the whole breadth of the sheet.
+        const int atX = w * 9 / 20, atY = h * 3 / 5;
+        const auto pointed = [&](const WorldMap::View& v) { return std::pair(v.x + atX / v.scale, v.y + atY / v.scale); };
+        const auto afar = pointed(view());
+        wheel(30, atX, atY);
+        wheel(30, atX, atY);
+        const auto near_ = pointed(view());
+        const WorldMap::View last = view();
+        const bool sides = last.x < 0.5 || last.x + w / last.scale > 2047.5, ends = last.y < 0.5 || last.y + h / last.scale > 2815.5;
+        const double slipped = std::hypot(sides ? 0.0 : near_.first - afar.first, ends ? 0.0 : near_.second - afar.second) * last.scale;
+        check("da vicino");
+        if (more) more("vicina");
+        if (slipped > 3) std::printf("mappa: la rotella NON tiene il punto sotto il puntatore, %.1f pixel\n", slipped);
+        bad += slipped > 3;
+        wheel(-1, w * 2 / 5, h * 3 / 5);
+        check("una tacca indietro");
+        wheel(-30, w / 2, h / 2);
+        wheel(1, w / 2, h / 2);
+        check("una tacca avanti");
+        wheel(30, w / 2, h / 2);
+        wheel(-30, w / 2, h / 2);
+        for (int i = 0; i < 30 && view().scale < c0.scale * 0.999f; ++i) wheel(1, w / 2, h / 2);
+        std::printf("mappa: tacca dopo tacca torna a x%.4f (era x%.4f)\n", view().scale, c0.scale);
+        bad += std::abs(view().scale - c0.scale) > 1e-4f;
+        check("di nuovo come nel gioco");
 
         const auto colours = [&](const char* what, std::initializer_list<std::tuple<double, double, int, bool>> points) {
             DDSURFACEDESC2 l{};
@@ -453,8 +506,9 @@ int Mappa::test(IDirectDraw7* ddraw, IDirectDrawSurface7* target, DeviceProxy* p
         pointer(w - 1, h / 2, false);
         g_arrows = 0;
         draw(proxy);
+        const int arrows = w / view().scale >= 2048 ? 0 : 1;       // the sheet ends there already
         std::printf("mappa: freccia al bordo %d volta\n", g_arrows);
-        bad += g_arrows != 1;
+        bad += g_arrows != arrows;
 
         // The lens: one, whole, in the middle, on the point under the pointer; and still on it while it closes and the pointer goes elsewhere.
         const int lx = w / 5, ly = h / 4;

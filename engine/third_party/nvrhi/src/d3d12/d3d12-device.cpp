@@ -145,6 +145,56 @@ namespace nvrhi::d3d12
     {
     }
 
+    DescriptorIndex DeviceResources::takeSamplerTable(const std::vector<D3D12_SAMPLER_DESC>& samplers)
+    {
+        std::lock_guard lockGuard(m_SamplerTableMutex);
+
+        for (SamplerTable& table : m_SamplerTables)
+        {
+            if (table.samplers.size() == samplers.size() &&
+                memcmp(table.samplers.data(), samplers.data(), samplers.size() * sizeof(D3D12_SAMPLER_DESC)) == 0)
+            {
+                ++table.users;
+                return table.first;
+            }
+        }
+
+        const uint32_t count = uint32_t(samplers.size());
+        const DescriptorIndex first = samplerHeap.allocateDescriptors(count);
+        if (first == c_InvalidDescriptorIndex)
+            return first;
+
+        {
+            const auto writing = samplerHeap.writing();
+            for (uint32_t i = 0; i < count; i++)
+            {
+                m_Context.device->CreateSampler(&samplers[i], samplerHeap.getCpuHandle(first + i));
+            }
+            samplerHeap.copyToShaderVisibleHeap(first, count);
+        }
+
+        m_SamplerTables.push_back(SamplerTable{ samplers, first, 1 });
+        return first;
+    }
+
+    void DeviceResources::leaveSamplerTable(DescriptorIndex first)
+    {
+        std::lock_guard lockGuard(m_SamplerTableMutex);
+
+        for (size_t i = 0; i < m_SamplerTables.size(); i++)
+        {
+            if (m_SamplerTables[i].first == first)
+            {
+                if (--m_SamplerTables[i].users == 0)
+                {
+                    samplerHeap.releaseDescriptors(first, uint32_t(m_SamplerTables[i].samplers.size()));
+                    m_SamplerTables.erase(m_SamplerTables.begin() + i);
+                }
+                return;
+            }
+        }
+    }
+
     Queue::Queue(const Context& context, ID3D12CommandQueue* queue, CommandListLifetimeTrackerHandle&& lifetimeTracker)
         : queue(queue)
         , m_Context(context)

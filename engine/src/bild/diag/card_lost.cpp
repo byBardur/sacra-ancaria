@@ -200,20 +200,29 @@ namespace
             g_monitor = MonitorFromWindow(game, MONITOR_DEFAULTTOPRIMARY);
             ClipCursor(nullptr);
             const int language = Language::ofOurs(Language::code());
-            std::thread box([&direct3d9, again, text = std::wstring(kStopped[language]) + L"\n\n" + (again ? kAgain : kCareful)[language]] {
+            const std::wstring text = std::wstring(kStopped[language]) + L"\n\n" + (again ? kAgain : kCareful)[language];
+            const auto ask = [&direct3d9, again, &text] {
                 const HHOOK hook = SetWindowsHookExW(WH_CBT, &placeBox, nullptr, GetCurrentThreadId());
                 direct3d9 = MessageBoxW(nullptr, text.c_str(), L"Sacra Ancaria",
                     (again ? MB_YESNO | MB_DEFBUTTON2 : MB_OK) | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND) == IDYES;
                 UnhookWindowsHookEx(hook);
-            });
-            HANDLE answered = box.native_handle();
-            // What Windows tells the game's window directly still gets through, and its keyboard hook doesn't hold up everybody's keys.
-            while (MsgWaitForMultipleObjects(1, &answered, FALSE, INFINITE, QS_SENDMESSAGE) == WAIT_OBJECT_0 + 1)
+            };
+            try
             {
-                MSG message;
-                PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+                std::thread box(ask);
+                HANDLE answered = box.native_handle();
+                // What Windows tells the game's window directly still gets through, and its keyboard hook doesn't hold up everybody's keys.
+                while (MsgWaitForMultipleObjects(1, &answered, FALSE, INFINITE, QS_SENDMESSAGE) == WAIT_OBJECT_0 + 1)
+                {
+                    MSG message;
+                    PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+                }
+                box.join();
             }
-            box.join();
+            catch (const std::system_error&)    // no room for one more thread
+            {
+                ask();
+            }
         }
         if (direct3d9)
         {

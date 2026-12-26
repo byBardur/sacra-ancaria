@@ -71,12 +71,24 @@ namespace DDrawRhi
         bool starved() const { return m_starved; }
         // The model drawn next: the height of the ground it stands on, in the game's model space, how much it glows (below 2; on it, twice, the
         // light along its outline: WorldLight's aura), and how far beside its place all of it is drawn (target pixels). `look`: what sets it apart from its like, ff.hlsl's `veste` (kPlainLook: nothing); on its
-        // size four times how bright its eyes are, 0..31: they are lit where a texture has some (Surface::eyes).
+        // size four times how bright its eyes are, 0..31: they are lit where a texture has some (Surface::eyes),
+        // or as the line says that comes with them, 128 times it.
         using Look = std::array<float, 4>;
         static constexpr Look kPlainLook = {64.0f + 64.0f * 128.0f + 64.0f * 16384.0f, 1.0f, 0.0f, 0.0f};
         void setModel(float ground, float glow, float x = 0.0f, float y = 0.0f, const Look& look = kPlainLook);
         // The whole world of this frame that far beside its place, for the light; from beginWorld on it is where the game has it.
         void shiftWorld(float x, float y);
+        // Where the drawings that come now open about somebody the player is to see (render/world_statics.cpp): x, y, how far that reaches (pixels
+        // of the frame; 0: no more of them) and how much of a drawing is left in the middle.
+        struct Opening
+        {
+            float x, y, reach, left;
+            bool operator==(const Opening&) const = default;
+        };
+        using Openings = std::array<Opening, 8>;
+        void openings(const Openings& where);
+        // Right before the first drawing that opens at one of them: what has been drawn there by now lies behind it.
+        void behind(const Opening& about);
         // The render target's texture (null without one).
         nvrhi::ITexture* renderTarget() const;
         // Ancaria's start page (titolo.h) over the whole render target; muted: the draws that follow are dropped.
@@ -278,6 +290,7 @@ namespace DDrawRhi
         float m_model[4] = {};                  // setModel's
         Look m_look = kPlainLook;
         float m_shift[2] = {};                  // shiftWorld's
+        Openings m_openings = {};
         bool m_worldView = false;
         bool m_psFilter = false;                // the pixel constants were written with the 2D filter
         float m_worldScale = 1.0f;
@@ -291,6 +304,7 @@ namespace DDrawRhi
         uint32_t m_lastVs[348] = {};
         uint32_t m_lastVsBytes = 0, m_lastVsEpoch = 0;
         uint32_t m_textureFactor = 0, m_alphaState = 0;
+        uint32_t m_mapSnow = 0;         // stage 0 is one of the map's pictures of the land: how much snow lies at its corners (Luce::onMap)
         bool m_moves = false;           // m_textureFactor is where a drawing between two of its pictures is written (moves.h)
         bool m_spriteMips0 = false;
         bool m_spriteArray0 = false;    // stage 0 is a SpriteArrays page: the array pixel shader, clamped     // stage 0 samples an atlas page through its levels (SpriteMips): coverage from level 0

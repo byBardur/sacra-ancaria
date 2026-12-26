@@ -32,6 +32,10 @@ namespace
         {250, 255}, {330, 332}, {334, 334}, {349, 350}, {365, 366}, {588, 588}, {597, 599}, {706, 706}, {1249, 1249}, {6114, 6114},
     };
 
+    // Items.pak's class 4 (what is opened: chests, barrels, vases, coffins, cabinets), without the bottle, the glyphs' stand and the lever; the chest
+    // of a quest; the signposts.
+    constexpr Range kStill[] = {{1335, 1344}, {4993, 4997}, {5192, 5220}, {5222, 5227}};
+
     template <size_t N>
     bool in(const Range (&ranges)[N], uint32_t type)
     {
@@ -53,6 +57,7 @@ Variety::Look Variety::of(uint32_t type, uint32_t id)
 {
     Look look;
     look.powder = in(kHot, type) ? 0.0f : 1.0f;
+    look.still = in(kStill, type);
     if (!Config::render.variety)
     {
         return look;

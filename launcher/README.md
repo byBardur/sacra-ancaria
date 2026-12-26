@@ -5,12 +5,13 @@ finds the game, puts the parts of the mod straight into the game folder, keeps a
 tells when there is something new, and puts it all back when asked.
 
 - `src/Launcher.cs`, `src/Launcher.xaml`: the window. One big button does the next thing; `Look` decides what that is from what is
-  on the computer, so the window can be closed and opened again at any point.
+  on the computer, so the window can be closed and opened again at any point. While somebody plays it stays
+  open behind the game, asleep; it comes forward when the game is over.
 - `src/Engine.cs`: check, install, repair, remove, and finishing what was interrupted.
 - `src/Source.cs`: the parts, next to the program or downloaded from the release (with resume).
 - `src/Finder.cs`: finds the game: Steam, GOG, the list of the apps of Windows, then every disk.
-- `src/Modes.cs`: Vanilla and Nuova Ancaria, the saved games of each, starting the game, the file to send when something is wrong.
-- `src/Nuova.cs`: builds the files of Nuova Ancaria out of the player's own ones. None of the game's files is given away.
+- `src/Modes.cs`: the four ways to play (Vanilla and Sacra Ancaria, each on its own or with the player's mods), the saved games of each, starting the game, the file to send when something is wrong.
+- `src/Nuova.cs`: builds the files of Sacra Ancaria (Nuova Ancaria up to 0.9.4.1, and so its folder is still called) out of the player's own ones. None of the game's files is given away.
 - `src/Stables.cs`: where the beasts are on sale. In new games it adds a record for each of them to the player's own scripts; in a copy of
   a game already begun it adds the creatures to the saved game, after checking every part of it, and touches nothing else.
 - `src/Home.cs`: where the program lives, its icon, its line in the list of the apps. `src/Online.cs`: the news and the newer version.

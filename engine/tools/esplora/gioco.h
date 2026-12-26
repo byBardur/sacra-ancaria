@@ -45,7 +45,10 @@ namespace Gioco
         bool heroDances = false;    // ... by bones that move: --eroe-balla
         double heroMoment = 0.0;    // ... where in the dance, in seconds
         bool heroUnknown = false;   // ... and nobody says that it is the one of the last frame
+        uint32_t heroType = 0;      // what it is (Items.pak, Creature.pak): --eroe-tipo
         int budgetMB = 0;           // the texture manager's budget, counted as the game does; 0: nothing is let go
+        int names = 0;              // over the world, as with Alt: so many
+        bool namesLit = false;      // ... drawn with the world, under its light, as they were
     };
     extern Settings settings;
 
@@ -106,6 +109,12 @@ namespace Gioco
         void draw(const Entry& entry);
         void model(IDirectDraw7* ddraw, IDirect3DDevice7* device);  // what the game's cObject3D::drawModel does
     }
+    // The names over the world (nomi.cpp).
+    namespace Names
+    {
+        void connect(IDirectDraw7* ddraw);
+        void draw();
+    }
     namespace Frame
     {
         void connect();
@@ -115,5 +124,8 @@ namespace Gioco
     {
         void connect();         // after WorldLight::install
         void tell(FILE* out, int frame);        // the lamps of the last frame, a line each
+        // The weather of the last frame, a line: the second, the hour; rain, fog, flakes, the snow that lies, how wet it is, the wind, lightning; what
+        // the drops and the flakes were moved by (Luce::View's slips and drift).
+        void sky(FILE* out, double seconds);
     }
 }

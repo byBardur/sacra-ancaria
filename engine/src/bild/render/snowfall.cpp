@@ -52,17 +52,16 @@ namespace
         {
             return {};
         }
-        // It comes slowly, and thins out now and then.
+        // It comes slowly, and thins out now and then. The ground gets white with it, not behind it: a game may be loaded at any minute, and forty of
+        // them, before and after it, are less than two of ours.
         const float thick = 0.45f + 0.35f * roll(block, 3) + 0.18f * std::sin(s / 47.0f) + 0.10f * std::sin(s / 13.0f);
         return {std::clamp(thick, 0.15f, 1.0f) * smooth(0.0f, 20.0f, s) * (1.0f - smooth(lasts - 25.0f, lasts, s)),
-            s < lasts ? smooth(0.0f, 150.0f, s) : 1.0f - smooth(0.0f, 330.0f, s - lasts)};
+            s < lasts ? smooth(0.0f, 36.0f, s) : 1.0f - smooth(0.0f, 330.0f, s - lasts)};
     }
 
     float toward(float x, float to, float most) { return x + std::clamp(to - x, -most, most); }
 
     Snowfall::Sky g_now, g_held{-1.0f, -1.0f};
-    int g_asked = -1;       // by the player: 1 snow, 0 none
-    float g_when = -1e9f;   // the calendar's minute of the last frame
 }
 
 Snowfall::Sky Snowfall::at(Mode mode, int day, float minutes)
@@ -83,31 +82,24 @@ Snowfall::Sky Snowfall::at(Mode mode, int day, float minutes)
     return {std::max(one.falls, block > 0 ? before.falls : 0.0f), std::max(one.cover, block > 0 ? before.cover : 0.0f)};
 }
 
-const Snowfall::Sky& Snowfall::now(Mode mode, int day, float minutes, float passed, bool flip)
+const Snowfall::Sky& Snowfall::now(Mode mode, double minute, float passed, bool anew, Wish wish, float others)
 {
     if (g_held.cover >= 0.0f)
     {
         g_now = g_held;
         return g_now;
     }
-    if (flip)
+    const int day = static_cast<int>(std::floor(minute / kDay));
+    Sky due = wish == Wish::Calendar ? at(mode, day, static_cast<float>(minute - day * static_cast<double>(kDay)))
+        : wish == Wish::None ? Sky{} : Sky{wish == Wish::Blizzard ? 1.0f : 0.75f, 1.0f};
+    g_now.falls = anew ? due.falls : toward(g_now.falls, due.falls, passed / (wish == Wish::Calendar ? 14.0f : 7.0f));
+    // The game's own snow stays on the ground too, if there is to be any that does.
+    const float own = mode == Never ? 0.0f : others, falls = std::max(g_now.falls, own);
+    if (own > 0.05f || (falls > 0.05f && !anew))
     {
-        // Asked before, the wish turns over, also while the last one's snow is still on its way; the first time it is what is to be seen.
-        const bool snows = g_asked >= 0 ? g_asked == 1 : g_now.falls > 0.05f || g_now.cover > 0.5f;
-        g_asked = snows ? 0 : 1;
-        LOG("Luce: {} by its key", g_asked ? "snow" : "no more snow");
+        due.cover = 1.0f;
     }
-    const Sky due = g_asked < 0 ? at(mode, day, minutes) : g_asked ? Sky{0.75f, 1.0f} : Sky{};
-    // A game loaded while another one was open takes less than those five seconds, but its clock is another one: a minute lasts 2.5 seconds.
-    const float when = static_cast<float>(day) * kDay + minutes, gone = when - g_when;
-    g_when = when;
-    if (passed < 0.0f || passed > 5.0f || gone < -1.0f || gone > 10.0f)
-    {
-        g_now = due;
-        return g_now;
-    }
-    g_now.falls = toward(g_now.falls, due.falls, passed / 14.0f);
-    g_now.cover = toward(g_now.cover, due.cover, passed / (due.cover > g_now.cover ? 80.0f : 60.0f));
+    g_now.cover = anew ? due.cover : toward(g_now.cover, due.cover, passed * (due.cover > g_now.cover ? (0.4f + falls) / 69.0f : 1.0f / 60.0f));
     return g_now;
 }
 
@@ -124,4 +116,22 @@ float Snowfall::takes(float x, float y)
 float Snowfall::painted(float x, float y)
 {
     return climate(1, x, y);
+}
+
+uint32_t Snowfall::takesPicture(int column, int row)
+{
+    if (column < 0 || column >= kSectors || row < 0 || row >= kSectors)
+    {
+        return 0;
+    }
+    // Each shows a square about its sector's middle, half as wide as the sector is: beside it the next column or row, half its height lower or higher.
+    constexpr float kHalf = 24.0f * kTiles;
+    const float x = 48.0f * kTiles * static_cast<float>(column - row), y = 24.0f * kTiles * static_cast<float>(column + row + 1);
+    uint32_t corners = 0;
+    for (int i = 0; i < 4; ++i)
+    {
+        const float here = takes(x + (i & 1 ? kHalf : -kHalf), y + (i & 2 ? kHalf : -kHalf));
+        corners |= static_cast<uint32_t>(std::lround(255.0f * std::clamp(here, 0.0f, 1.0f))) << (8 * i);
+    }
+    return corners;
 }

@@ -11,6 +11,7 @@ new upstream files over the folder, then re-applying the local changes listed be
 | `D3D12MemoryAllocator/` | https://github.com/GPUOpen-LibrariesAndSDKs/D3D12MemoryAllocator | `v3.3.0` (`6009492`) | `include/`, `src/D3D12MemAlloc.cpp` and `.natvis`, license, notices, README | MIT (`D3D12MemoryAllocator/LICENSE.txt`) |
 | `VulkanMemoryAllocator/` | https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator | `v3.5.0` (`0f1a757`) | `include/vk_mem_alloc.h`, license, README | MIT (`VulkanMemoryAllocator/LICENSE.txt`) |
 | `libdeflate/` | https://github.com/ebiggers/libdeflate | `1.26` (`68351dc`) | `libdeflate.h`, `common_defs.h`, the decompression sources of `lib/` (x86), `COPYING`, README | MIT (`libdeflate/COPYING`) |
+| `bcdec/` | https://github.com/iOrange/bcdec | v0.985 | `bcdec.h`; `bcdec.c`, which compiles it, is ours | MIT or Unlicense (at the end of `bcdec/bcdec.h`) |
 
 `libdeflate/` is built by `third_party/CMakeLists.txt` as `libdeflate_decompress` (C11, MSVC's C11 atomics), linked into ddraw.dll for `perf/fast_inflate.cpp`; unmodified.
 

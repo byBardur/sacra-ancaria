@@ -247,6 +247,49 @@ namespace
         setChecked(w->fsaa, o.fsaa);
     }
 
+    // The game changes how loud it is only while one of its own sliders is dragged (ENG 00716E00), and whether it sounds at all at a click on
+    // its own box (007172F0): OK merely writes them down, for its next start. So the sound is told here, as it changes on the screen.
+    struct Loudness
+    {
+        int sfx = 0, voice = 0, music = 0;
+        bool on = true;
+
+        bool operator==(const Loudness&) const = default;
+    };
+    Loudness g_heard;           // what the sound was told last
+    GameOptions g_before;       // as the screen was opened: Cancel goes back to it
+
+    Loudness loudness(const GameOptions& o)
+    {
+        return {o.sfx.value, o.voice.value, o.music.value, o.sound};
+    }
+
+    void hear(const GameOptions& o)
+    {
+        cMSS* const sound = Addr::g_pSound ? *Addr::g_pSound : nullptr;
+        const Loudness now = loudness(o);
+        if (!sound || now == g_heard)
+        {
+            return;
+        }
+        const auto tell = [&](auto& set, int value, int was) {
+            if (value != was && set)
+            {
+                set(sound, std::clamp(static_cast<float>(value) / 128.0f, 0.0f, 1.0f));     // as the game reads them when it starts
+            }
+        };
+        tell(Addr::cMSS_setEffects, now.sfx, g_heard.sfx);
+        tell(Addr::cMSS_setSpeech, now.voice, g_heard.voice);
+        tell(Addr::cMSS_setMusic, now.music, g_heard.music);
+        if (now.on != g_heard.on && Addr::cMSS_mute && Addr::cMSS_turn && Addr::cMSS_turnToo)
+        {
+            Addr::cMSS_mute(sound, now.on ? 0 : 1);
+            Addr::cMSS_turn(sound, now.on ? 1 : 0);
+            Addr::cMSS_turnToo(sound, now.on ? 1 : 0);
+        }
+        g_heard = now;
+    }
+
     ControllerOptions readController()
     {
         const Config::Controller& c = Config::controller;
@@ -606,8 +649,10 @@ namespace
         {
             return;
         }
+        hear(accept ? g_game : g_before);
         if (accept)
         {
+            LOG("Sound: {}, effects {}, speech {}, music {} of 128", g_game.sound ? "on" : "off", g_game.sfx.value, g_game.voice.value, g_game.music.value);
             writeGame(window, g_game);
             if (g_page)
             {
@@ -633,6 +678,7 @@ namespace
         if (g_page)
         {
             OptionsPage::Answer answer = OptionsPage::draw(g_game, g_labels);
+            hear(g_game);
             if (g_leave.exchange(false))
             {
                 answer = OptionsPage::Answer::Cancel;
@@ -717,6 +763,7 @@ namespace
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetFrameHeightWithSpacing());
         ImGui::TextDisabled("LB / RB: page   Y: layout   Start: accept   B: cancel");
         ImGui::End();
+        hear(g_game);
 
         if (capturing)
         {
@@ -736,7 +783,8 @@ namespace
         g_page = page;
         g_leave = false;
         g_window = window;
-        g_game = readGame(window);
+        g_game = g_before = readGame(window);
+        g_heard = loudness(g_game);
         g_pad = g_padOriginal = readController();
         g_labels = readLabels();
         g_tab = 0;
@@ -754,7 +802,7 @@ namespace
             OptionsPage::open(wordsLanguage());
         }
         Overlay::open(&draw, page);
-        LOG("{}", page ? "Options page: open" : "Controller: options as SacredBild's screen");
+        LOG("{}, {} in hand", page ? "Options page: open" : "Controller: options as SacredBild's screen", InputMode::controller() ? "the controller" : "the mouse");
     }
 
     bool hidden(const cUI_Control2* self)
@@ -803,6 +851,7 @@ namespace
             if (g_screen.load())
             {
                 LOG("Controller: the game closed the options window under the screen");
+                hear(g_before);
             }
             g_screen = false;
             g_window = nullptr;

@@ -2,6 +2,7 @@
 #include "ui_quads.h"
 #include "engine/build.h"
 #include "diag/d3d_stats.h"
+#include "font_shadow.h"
 #include "gpu_skin.h"
 #include "world_labels.h"
 #include "world_light.h"
@@ -37,13 +38,14 @@ namespace
     // Replaces e0, e1 so that each covered pixel samples the texture at its middle, as the unscaled game's texels
     // were drawn, and the outermost pixels stay `margin` texels inside the rectangle's texels: UI textures are sheets
     // of images, and the next image is often transparent or dark (bilinear filtering blended it in as seams).
-    void fitTexelAxis(float p0, float p1, float& e0, float& e1, float margin)
+    // `exact`: e0 and e1 are where the image begins and ends.
+    void fitTexelAxis(float p0, float p1, float& e0, float& e1, float margin, float size, bool exact = false)
     {
         constexpr float eps = 0.02f;
         auto isWhole = [](float v) { return std::fabs(v - std::round(v)) < eps; };
         float lo = std::min(e0, e1), hi = std::max(e0, e1);
         // The game's UI image records reach half a texel past the image (FUN_00761580: u1 = (x1 + 0.5) / 256).
-        if (isWhole(lo) && isWhole(hi - 0.5f) && hi - lo > 1.0f)
+        if (!exact && isWhole(lo) && isWhole(hi - 0.5f) && hi - lo > 1.0f)
         {
             (e1 > e0 ? e1 : e0) -= 0.5f;
             hi -= 0.5f;
@@ -55,7 +57,13 @@ namespace
             return;
         }
         const float r = (e1 - e0) / (p1 - p0);
-        float lowest = std::floor(lo + eps) + margin, highest = std::ceil(hi - eps) - margin;
+        float lowest = (exact ? lo : std::floor(lo + eps)) + margin, highest = (exact ? hi : std::ceil(hi - eps)) - margin;
+        // An image at the edge of its sheet may reach a little past it: what comes there is the sheet's other side.
+        if (lo > -eps && hi < size + 1.0f + eps)
+        {
+            lowest = std::max(lowest, margin);
+            highest = std::min(highest, size - margin);
+        }
         if (lowest > highest)
         {
             lowest = highest = (lo + hi) / 2.0f;
@@ -381,7 +389,11 @@ bool DeviceProxy::mapToCanvas(DWORD fvf, const void* verts, DWORD count, const v
     std::memcpy(m_scratch.data(), verts, bytes);
     m_virtMinX = m_virtMinY = 1e30f;
     m_virtMaxX = m_virtMaxY = -1e30f;
-    const UiCanvas::Placement place = UiCanvas::placement();
+    UiCanvas::Placement place = UiCanvas::placement();
+    if (WorldMap::drawing())
+    {
+        WorldMap::place(verts, count, stride, place);
+    }
     const bool confine = UiCanvas::frame().confine;
     const float s = place.scale, ox = place.originX, oy = place.originY;
     float minX = 1e30f, minY = 1e30f, maxX = -1e30f, maxY = -1e30f;
@@ -684,6 +696,46 @@ bool UiQuads::clip(uint8_t* verts, UINT stride, UINT texOffset, UINT texCount, c
     return true;
 }
 
+float DeviceProxy::showTail(DWORD fvf, uint8_t* verts)
+{
+    const UINT stride = Fvf::stride(fvf), uv = Fvf::texCoordOffset(fvf, 0) / 4;
+    float* v[4];
+    float top = 1e30f, bottom = -1e30f;
+    for (int i = 0; i < 4; ++i)
+    {
+        v[i] = reinterpret_cast<float*>(verts + i * stride);
+        top = std::min(top, v[i][1]);
+        bottom = std::max(bottom, v[i][1]);
+    }
+    const float* above = nullptr;
+    const float* below = nullptr;
+    for (const float* p : v)
+    {
+        const float*& row = p[1] == top ? above : below;
+        if ((p[1] != top && p[1] != bottom) || (row && row[uv + 1] != p[uv + 1]))
+        {
+            return 0.0f;
+        }
+        row = p;
+    }
+    if (!above || !below)
+    {
+        return 0.0f;
+    }
+    float from = top, to = bottom, v0 = above[uv + 1], v1 = below[uv + 1];
+    const float inside = FontShadow::showTail(m_texture0, from, to, v0, v1, m_virtMaxY - m_virtMinY);
+    if (inside > 0.0f)
+    {
+        for (float* p : v)
+        {
+            const bool upper = p[1] == top;
+            p[1] = upper ? from : to;
+            p[uv + 1] = upper ? v0 : v1;
+        }
+    }
+    return inside;
+}
+
 void DeviceProxy::fitTexels(DWORD fvf, uint8_t* verts)
 {
     if (!m_texture0 || Fvf::texCount(fvf) == 0)
@@ -703,11 +755,31 @@ void DeviceProxy::fitTexels(DWORD fvf, uint8_t* verts)
     }
     // Bilinear sampling reads half a texel around the sample position; point sampling only the texel under it.
     const bool linear = uiFilter(m_filters[0][0]) != D3DTFG_POINT || uiFilter(m_filters[0][1]) != D3DTFN_POINT;
-    UiQuads::fitTexels(verts, Fvf::stride(fvf), Fvf::texCoordOffset(fvf, 0), static_cast<float>(m_texture0Width),
-        static_cast<float>(m_texture0Height), linear);
+    const float w = static_cast<float>(m_texture0Width), h = static_cast<float>(m_texture0Height);
+    const auto texels = [&]
+    {
+        std::string line;
+        for (int i = 0; i < 4; ++i)
+        {
+            const auto* v = reinterpret_cast<const float*>(verts + size_t(i) * Fvf::stride(fvf));
+            const auto* uv = reinterpret_cast<const float*>(verts + size_t(i) * Fvf::stride(fvf) + Fvf::texCoordOffset(fvf, 0));
+            line += Fmt::format(" {:.2f},{:.2f}:{:.3f},{:.3f}", v[0], v[1], uv[0] * w, uv[1] * h);
+        }
+        return line;
+    };
+    if (UiCanvas::tracing())
+    {
+        UiCanvas::trace(Fmt::format("texels of {}x{}{}, screen:texel{}", m_texture0Width, m_texture0Height, linear ? "" : " points", texels()));
+    }
+    const float letter = showTail(fvf, verts);
+    UiQuads::fitTexels(verts, Fvf::stride(fvf), Fvf::texCoordOffset(fvf, 0), w, h, linear, letter);
+    if (UiCanvas::tracing())
+    {
+        UiCanvas::trace("... fitted" + texels());
+    }
 }
 
-void UiQuads::fitTexels(uint8_t* verts, UINT stride, UINT texOffset, float w, float h, bool linear)
+void UiQuads::fitTexels(uint8_t* verts, UINT stride, UINT texOffset, float w, float h, bool linear, float letter)
 {
     const UINT uv = texOffset / 4;
     float* v[4];
@@ -745,8 +817,8 @@ void UiQuads::fitTexels(uint8_t* verts, UINT stride, UINT texOffset, float w, fl
     }
     float eu[2] = {u[0] * w, u[1] * w}, ev[2] = {t[0] * h, t[1] * h};
     const float margin = linear ? 0.5f : 0.05f;
-    fitTexelAxis(minX, maxX, eu[0], eu[1], margin);
-    fitTexelAxis(minY, maxY, ev[0], ev[1], margin);
+    fitTexelAxis(minX, maxX, eu[0], eu[1], margin, w);
+    fitTexelAxis(minY, maxY, ev[0], ev[1], letter > 0.0f ? letter : margin, h, letter > 0.0f);
     for (int i = 0; i < 4; ++i)
     {
         v[i][uv] = eu[isNear(v[i][0], minX) ? 0 : 1] / w;
@@ -1169,6 +1241,10 @@ HRESULT DeviceProxy::DrawPrimitive(D3DPRIMITIVETYPE type, DWORD fvf, LPVOID vert
     flushLines();
     if (WorldLabels::active() && verts && Fvf::pretransformed(fvf))
     {
+        if (WorldLabels::keep(type, fvf, verts, count, m_texture0))
+        {
+            return D3D_OK;
+        }
         verts = const_cast<void*>(WorldLabels::scale(verts, count, Fvf::stride(fvf), m_texture0 != nullptr));
     }
     if (batching())
@@ -1194,6 +1270,15 @@ HRESULT DeviceProxy::DrawPrimitive(D3DPRIMITIVETYPE type, DWORD fvf, LPVOID vert
         if (WorldMap::drawing() && WorldMap::leavesOut(fvf, verts, count, Fvf::stride(fvf), m_texture0 != nullptr))
         {
             return D3D_OK;
+        }
+        if (quad && m_texture0 && Fvf::texCount(fvf) != 0)
+        {
+            const auto* corner = static_cast<const float*>(verts);
+            const auto* uv = corner + Fvf::texCoordOffset(fvf, 0) / 4;
+            if (FontShadow::secondColon(m_texture0, corner[0], corner[1], uv[0], uv[1]))
+            {
+                return D3D_OK;
+            }
         }
         const void* mapped = nullptr;
         const bool visible = mapToCanvas(fvf, verts, count, mapped);

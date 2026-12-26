@@ -19,6 +19,9 @@
 #include "game/movie.h"
 #include "controller/options_screen.h"
 #include "render/gpu_skin.h"
+#include "render/hidden_star.h"
+#include "render/mounts.h"
+#include "render/saddle.h"
 #include "render/granny_async.h"
 #include "render/granny_parallel.h"
 #include "render/ground_mesh.h"
@@ -127,11 +130,12 @@ bool Sacred::resolveAddresses()
     }
     else
     {
-        // Only the language and the names of the beasts use these; a build without them (SacredClosedNet.exe) just does not get it.
+        // Only the language, the names of the beasts and the volume that is heard while it is set use these; a build without them
+        // (SacredClosedNet.exe) just does not get it.
         const size_t optionalMissing = Sig::resolve(kOptionalAddressSigs);
         if (optionalMissing)
         {
-            LOG("{} optional addresses not found: the language setting or the names of the beasts stay off", optionalMissing);
+            LOG("{} optional addresses not found: the language setting, the names of the beasts or the volume while it is set stay off", optionalMissing);
         }
     }
     if (missing)
@@ -147,6 +151,7 @@ void Sacred::installHooks()
     D3DStats::setTiming(Config::debug.d3dStats);
     FileCache::install();
     GrannyAsync::install();
+    Saddle::install();          // after it: it takes the imports as they are now
     GroundMesh::install();     // its own transaction first: its renderTileRow hook runs inside Resolution's
     WorldStatics::installWater();   // likewise: Resolution's drawWaterTiles hook runs around it
     FastMath::install();
@@ -182,12 +187,14 @@ void Sacred::installHooks()
     SkinCheck::install();
     Language::install();
     Beasts::install();
+    Mounts::install();
     if (Patch::commit())
     {
         LOG("Game hooks installed");
     }
     AreaSectors::install();
     ViewEdge::install();
+    HiddenStar::install();
     Pets::install();
     WorldLight::install();      // after the ground's, the static objects' and the water's
     TitlePage::install();

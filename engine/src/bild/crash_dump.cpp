@@ -18,6 +18,7 @@ namespace
     std::wstring g_dir;
     std::wstring g_prefix;
     volatile LONG g_crashed = 0;
+    volatile bool g_leaving = false;
 
     struct Crash
     {
@@ -135,7 +136,8 @@ namespace
         const DWORD small = MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithHandleData | MiniDumpWithThreadInfo |
             MiniDumpWithUnloadedModules;
         bool written = false;
-        HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        HANDLE file = g_leaving ? INVALID_HANDLE_VALUE
+            : CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (file != INVALID_HANDLE_VALUE)
         {
             MINIDUMP_EXCEPTION_INFORMATION exception = {crash.threadId, crash.info, FALSE};
@@ -155,8 +157,9 @@ namespace
         }
         // After the dump: the crashed thread may hold the log's lock.
         const EXCEPTION_RECORD& record = *crash.info->ExceptionRecord;
-        LOG("CRASH: exception {:08x}{}{} at {} (thread {}); {} {}", record.ExceptionCode, *thrown(record) ? " " : "", thrown(record),
-            where(record.ExceptionAddress), crash.threadId, written ? "dump written to" : "no dump written to", narrow(path));
+        LOG("CRASH{}: exception {:08x}{}{} at {} (thread {}); {} {}", g_leaving ? " after the game was left" : "", record.ExceptionCode,
+            *thrown(record) ? " " : "", thrown(record), where(record.ExceptionAddress), crash.threadId,
+            written ? "dump written to" : "no dump written to", narrow(path));
 #ifdef _M_IX86
         const void* calls[40];
         const size_t n = callers(reinterpret_cast<const uintptr_t*>(crash.info->ContextRecord->Esp), crash.stackEnd, calls, std::size(calls));
@@ -200,6 +203,11 @@ namespace
         return reinterpret_cast<LPTOP_LEVEL_EXCEPTION_FILTER>(
             InterlockedExchangePointer(reinterpret_cast<void* volatile*>(&g_next), reinterpret_cast<void*>(filter)));
     }
+}
+
+void CrashDump::leaving()
+{
+    g_leaving = true;
 }
 
 void CrashDump::install(const std::wstring& dir, const wchar_t* prefix)

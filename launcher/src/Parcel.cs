@@ -17,6 +17,48 @@ namespace SacraAncaria
     public class Piece { public string From, To; public long Size; public uint? Crc; public Func<Stream> Open; }
     public class Way { public string Name = ""; public List<Piece> Pieces = new List<Piece>(); }
 
+    // A zip made elsewhere may hold names no file here can have: «Icon\r» of a Mac, «red -> blue», Japanese letters that read here as others. For one of them .NET refuses the
+    // whole archive. So in the list of its files, at the end of the zip, those letters are read as «_»; everything else is read as it is.
+    public sealed class Zip : Stream
+    {
+        public static ZipArchive Read(string path)
+        {
+            var z = new Zip(Util.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)); try { return new ZipArchive(z, ZipArchiveMode.Read); } catch (Exception) { z.Dispose(); throw; }
+        }
+
+        readonly FileStream f; readonly List<long> bad = new List<long>();
+        Zip(FileStream file) { f = file; try { Look(); } catch (Exception e) { if (!(e is IOException || e is ArgumentException || e is IndexOutOfRangeException)) throw; bad.Clear(); } f.Position = 0; }      // what is wrong with it .NET says better
+        byte[] At(long from, int n) { var b = new byte[n]; f.Position = from; if (Util.Fill(f, b, n) != n) throw new EndOfStreamException(); return b; }
+        void Look()
+        {
+            int n = (int)Math.Min(f.Length, 22 + 65535); var b = At(f.Length - n, n); int e = n - 22; while (e >= 0 && BitConverter.ToUInt32(b, e) != 0x06054B50) e--; if (e < 0) return;
+            long size = BitConverter.ToUInt32(b, e + 12), from = BitConverter.ToUInt32(b, e + 16);
+            if ((size == uint.MaxValue || from == uint.MaxValue) && e >= 20 && BitConverter.ToUInt32(b, e - 20) == 0x07064B50) { b = At(BitConverter.ToInt64(b, e - 12), 56); size = BitConverter.ToInt64(b, 40); from = BitConverter.ToInt64(b, 48); }
+            if (size > 64 << 20) return; b = At(from, (int)size);
+            for (int p = 0; p + 46 <= b.Length && BitConverter.ToUInt32(b, p) == 0x02014B50;)
+            {
+                int name = BitConverter.ToUInt16(b, p + 28); for (int i = p + 46; i < p + 46 + name; i++) if (b[i] < 32 || b[i] == '"' || b[i] == '<' || b[i] == '>' || b[i] == '|') bad.Add(from + i);
+                p += 46 + name + BitConverter.ToUInt16(b, p + 30) + BitConverter.ToUInt16(b, p + 32);
+            }
+        }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            long at = f.Position; int n = f.Read(buffer, offset, count);
+            if (bad.Count > 0 && n > 0) { int i = bad.BinarySearch(at); for (i = i < 0 ? ~i : i; i < bad.Count && bad[i] < at + n; i++) buffer[offset + (int)(bad[i] - at)] = (byte)'_'; }
+            return n;
+        }
+        public override long Seek(long offset, SeekOrigin origin) { return f.Seek(offset, origin); }
+        public override long Position { get { return f.Position; } set { f.Position = value; } }
+        public override long Length { get { return f.Length; } }
+        public override bool CanRead { get { return true; } }
+        public override bool CanSeek { get { return true; } }
+        public override bool CanWrite { get { return false; } }
+        public override void Flush() { }
+        public override void SetLength(long value) { throw new NotSupportedException(); }
+        public override void Write(byte[] buffer, int offset, int count) { throw new NotSupportedException(); }
+        protected override void Dispose(bool all) { if (all) f.Dispose(); base.Dispose(all); }
+    }
+
     public sealed class Parcel : IDisposable
     {
         public readonly string Name; public readonly List<Way> Ways = new List<Way>(); readonly ZipArchive zip; readonly string temp;
@@ -31,8 +73,8 @@ namespace SacraAncaria
                 if (paths.Count > 1) foreach (var f in paths) { if (Directory.Exists(f)) Folder(f, Path.GetFileName(f.TrimEnd('\\')) + "\\", all); else if (File.Exists(f)) all.Add(One(f, Path.GetFileName(f))); }      // several loose files are one mod
                 else if (Regex.IsMatch(path, @"\.zip$", RegexOptions.IgnoreCase) && File.Exists(path))
                 {
-                    zip = Safe(path, () => new ZipArchive(Util.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), ZipArchiveMode.Read));
-                    foreach (var x in Safe(path, () => zip.Entries.ToList())) { var e = x; if (e.Name != "") all.Add(new Piece { From = e.FullName.Replace('/', '\\'), Size = e.Length, Open = () => e.Open() }); }
+                    zip = Safe(path, () => Zip.Read(path));
+                    foreach (var x in Safe(path, () => zip.Entries.ToList())) { var e = x; if (Util.Sound(e.FullName) && e.Name != "") all.Add(new Piece { From = e.FullName.Replace('/', '\\'), Size = e.Length, Open = () => e.Open() }); }
                 }
                 else if (Archive.IsMatch(path) && File.Exists(path)) { temp = Path.Combine(Path.GetTempPath(), "Sacra Ancaria " + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(temp); if (Tar("-xf \"" + path + "\" -C \"" + temp + "\"", 600) == null) throw new SetupError("m_archive", Path.GetFileName(path)); Folder(temp, "", all); }
                 else if (Directory.Exists(path)) Folder(path, "", all);
@@ -153,7 +195,7 @@ namespace SacraAncaria
                     if (had.Contains(Title(f.FullName))) continue; bool some; string key = f.FullName + "|" + f.Length + "|" + f.LastWriteTimeUtc.Ticks; lock (looked) if (looked.TryGetValue(key, out some)) { if (some) l.Add(f.FullName); continue; }
                     lock (looked) looked[key] = false;
                     if (f.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase)) using (var p = new Parcel(new[] { f.FullName }, game)) some = true;
-                    else { string t = Tar("-tf \"" + f.FullName + "\"", 10) ?? ""; some = t.Split('\n').Select(x => x.Trim().Replace('/', '\\')).Any(x => x != "" && !x.EndsWith("\\") && !Program.IsMatch(x) && (Place(x, game) != null || Path.GetFileName(x) == "mod.lua")); }
+                    else { string t = Tar("-tf \"" + f.FullName + "\"", 10) ?? ""; some = t.Split('\n').Select(x => x.Trim().Replace('/', '\\')).Any(x => x != "" && Util.Sound(x) && !x.EndsWith("\\") && !Program.IsMatch(x) && (Place(x, game) != null || Path.GetFileName(x) == "mod.lua")); }
                     if (some) l.Add(f.FullName); lock (looked) looked[key] = some;
                 }
                 catch (Exception) { }

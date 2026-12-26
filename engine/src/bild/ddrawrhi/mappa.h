@@ -27,7 +27,7 @@ namespace DDrawRhi::Mappa
     // Once per frame. In the world the small pictures are read ahead, the fine ones once the map is open; closed for a while it gives the
     // fine ones' video memory back.
     void onFrame(IDirect3DDevice7* device, bool world);
-    // Over the whole render target of `device`. False: not drawn, nothing is there yet.
+    // Over the whole render target of `device`; beyond the sheet's edges there is the table it lies on. False: not drawn, nothing is there yet.
     bool draw(IDirect3DDevice7* device, const View& view);
     // For tests: every fine picture the last view needs is there.
     bool complete();

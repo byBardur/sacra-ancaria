@@ -217,7 +217,14 @@ namespace DDrawRhi::Pipelines
         {
             g.worker.detach();      // it has finished
         }
-        g.working = true;
-        g.worker = std::thread(&work);
+        try
+        {
+            g.worker = std::thread(&work);
+            g.working = true;
+        }
+        catch (const std::system_error&)    // no room for one more thread: each is made when it is wanted
+        {
+            g.expected.clear();
+        }
     }
 }

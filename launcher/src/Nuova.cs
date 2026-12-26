@@ -1,5 +1,5 @@
 // Sacra Ancaria launcher. Copyright (C) 2026 Bardur. GPL-3.0-or-later, see LICENSE.
-// Nuova Ancaria, the second way to play: its files are built here, from the player's own ones, because none of the game's files is
+// Sacra Ancaria (its name was Nuova Ancaria, and its folder still says so): its files are built here, from the player's own ones, because none of the game's files is
 // given away. Only the beasts (models, movements, pictures) are ours, and they come without what they share with the horse: the names of
 // the bones and the like are taken from the player's horse. A file that is not as expected stops everything: Vanilla stays.
 using System;

@@ -52,9 +52,12 @@ namespace DDrawRhi::Mappa
         {
             int ready = 0;          // 0 not tried, 1 ready, -1 unavailable
             Sheet fine, small;
+            Sheet finer;            // for a map seen from nearer: takes the place of the fine ones once it shows all of the screen
+            bool finerFails = false;
             std::shared_ptr<Anc::Reading> reading;
             int piece = -1;         // that is being read
-            bool readsFine = false;
+            Sheet* readsInto = nullptr;
+            uint32_t lines = 0;     // of a piece, as the last view asks for; 0: the small ones do
             nvrhi::TextureHandle nothing, out;
             nvrhi::SamplerHandle clamp;
             nvrhi::BindingLayoutHandle layout;
@@ -135,18 +138,28 @@ namespace DDrawRhi::Mappa
         // Puts what was read into its layer.
         void take(Context::Cmd* cmd)
         {
-            Sheet& sheet = g.readsFine ? g.fine : g.small;
+            Sheet& sheet = *g.readsInto;
             Anc::Picture& p = g.reading->pictures[0];
+            const auto fails = [&] {
+                if (&sheet == &g.finer)
+                {
+                    // The fine ones stay.
+                    g.finerFails = true;
+                    give(g.finer);
+                    return;
+                }
+                g.ready = -1;
+            };
             if (!sheet.texture)
             {
                 sheet.texture = Context::device()->createTexture(nvrhi::TextureDesc().setWidth(p.levels[0].width).setHeight(p.levels[0].height).setArraySize(kPieces)
                     .setDimension(nvrhi::TextureDimension::Texture2DArray).setMipLevels(static_cast<uint32_t>(p.levels.size())).setFormat(p.format)
-                    .setDebugName(g.readsFine ? "world map" : "world map, small").setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));
+                    .setDebugName(&sheet == &g.small ? "world map, small" : "world map").setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));
                 g.set = nullptr;
                 if (!sheet.texture)
                 {
                     LOG("World map: no memory for its pictures, {}x{} each", p.levels[0].width, p.levels[0].height);
-                    g.ready = -1;
+                    fails();
                     return;
                 }
                 LOG("World map: {} pieces of {}x{}, {} MB", kPieces, p.levels[0].width, p.levels[0].height, p.data.size() * kPieces >> 20);
@@ -155,7 +168,7 @@ namespace DDrawRhi::Mappa
             if (d.width != p.levels[0].width || d.mipLevels != p.levels.size() || d.format != p.format)
             {
                 LOG("World map: its pieces differ in size");
-                g.ready = -1;
+                fails();
                 return;
             }
             for (uint32_t l = 0; l < p.levels.size(); ++l)
@@ -166,17 +179,22 @@ namespace DDrawRhi::Mappa
         }
 
         // One piece at a time: what is read goes into its texture, the next one is asked for.
-        void stream(Context::Cmd* cmd, uint32_t fineLines, uint32_t first)
+        void stream(Context::Cmd* cmd, uint32_t lines, uint32_t first)
         {
             if (g.reading && g.reading->state)
             {
-                if (g.reading->state < 0)
-                {
-                    g.ready = -1;
-                }
-                else if (!g.readsFine || g.fine.lines)
+                if (g.reading->state > 0)
                 {
                     take(cmd);
+                }
+                else if (g.readsInto == &g.finer)
+                {
+                    g.finerFails = true;
+                    give(g.finer);
+                }
+                else
+                {
+                    g.ready = -1;
                 }
                 g.reading.reset();
             }
@@ -185,11 +203,16 @@ namespace DDrawRhi::Mappa
                 return;
             }
             constexpr uint32_t kAll = (1u << kPieces) - 1;
-            g.readsFine = g.small.ready == kAll;
-            Sheet& sheet = g.readsFine ? g.fine : g.small;
-            if (g.readsFine && !fineLines)
+            const bool small = g.small.ready != kAll;
+            const bool finer = g.fine.lines && lines > g.fine.lines && !g.finerFails;
+            if (!small && !lines)
             {
                 return;
+            }
+            Sheet& sheet = small ? g.small : finer ? g.finer : g.fine;
+            if (!small && !sheet.lines)
+            {
+                sheet.lines = lines;
             }
             uint32_t missing = kAll & ~sheet.ready;
             if (!missing)
@@ -201,9 +224,9 @@ namespace DDrawRhi::Mappa
             unsigned long piece = 0;
             _BitScanForward(&piece, missing);
             g.piece = static_cast<int>(piece);
-            const uint32_t lines = g.readsFine ? fineLines : kSmall;
-            sheet.lines = lines;
-            g.reading = Anc::read("World map", path(), {std::to_string(g.piece / kColumns) + "_" + std::to_string(g.piece % kColumns)}, lines);
+            sheet.lines = small ? kSmall : sheet.lines;
+            g.readsInto = &sheet;
+            g.reading = Anc::read("World map", path(), {std::to_string(g.piece / kColumns) + "_" + std::to_string(g.piece % kColumns)}, sheet.lines);
         }
 
         bool target(uint32_t width, uint32_t height)
@@ -241,12 +264,24 @@ namespace DDrawRhi::Mappa
                 lines *= 2;
             }
             lines = lines > kSmall ? lines : 0;
-            if (g.fine.lines && g.fine.lines != lines)
+            g.lines = lines;
+            // Finer ones are read beside those that are there. Coarser ones never: these have them as their smaller levels.
+            if (g.finer.lines && g.finer.lines < lines)
             {
                 g.reading.reset();
-                give(g.fine);
+                give(g.finer);
             }
             stream(cmd, lines, g.needed);
+            if (g.finer.texture && (g.finer.ready & g.needed) == g.needed && lines)
+            {
+                g.fine = std::move(g.finer);
+                g.finer = {};
+                g.set = nullptr;
+                if (g.readsInto == &g.finer)
+                {
+                    g.readsInto = &g.fine;
+                }
+            }
             if (g.ready < 0 || (g.small.ready & g.needed) != g.needed || !target(w, h))
             {
                 return;
@@ -308,11 +343,13 @@ namespace DDrawRhi::Mappa
         if (g.idle < kForget && ++g.idle == kForget)
         {
             std::scoped_lock lock(Context::lock());
-            if (g.readsFine)
+            if (g.readsInto != &g.small)
             {
                 g.reading.reset();
             }
             give(g.fine);
+            give(g.finer);
+            g.finerFails = false;
             g.out = nullptr;
         }
         // Behind the world, a small piece every now and then.
@@ -335,7 +372,10 @@ namespace DDrawRhi::Mappa
         return DDrawRhi::over(device, &paint) && g.drawn;
     }
 
-    bool complete() { return g.drawn && ((g.fine.ready & g.needed) == g.needed || (g.view.scale * 0.94f <= 1.0f && !g.fine.lines)); }
+    bool complete()
+    {
+        return g.drawn && (!g.lines || ((g.fine.lines >= g.lines || g.finerFails) && (g.fine.ready & g.needed) == g.needed));
+    }
 
     void measure(bool on) { g.measure = on; }
 

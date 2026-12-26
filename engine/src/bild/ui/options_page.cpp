@@ -50,11 +50,11 @@ namespace
     // English, Italian, German, French, Spanish.
     constexpr const char* kTexts[textCount][5] = {
         {"New light", "Luce nuova", "Neues Licht", "Nouvelle lumière", "Luz nueva"},
-        {"Sun, moon, lamps and spells light the world and cast real shadows. While you play, F11 turns it off and on again.",
-            "Sole, luna, lampade e incantesimi illuminano il mondo e fanno ombre vere. In partita F11 la spegne e la riaccende.",
-            "Sonne, Mond, Lampen und Zauber beleuchten die Welt und werfen echte Schatten. Im Spiel schaltet F11 es aus und wieder ein.",
-            "Le soleil, la lune, les lampes et les sorts éclairent le monde et font de vraies ombres. En jeu, F11 l'éteint et la rallume.",
-            "El sol, la luna, las lámparas y los hechizos iluminan el mundo y dan sombras reales. En la partida, F11 la apaga y la enciende."},
+        {"Sun, moon, lamps and spells light the world and cast real shadows. While you play, F10 turns it off and on, Shift+F10 changes the weather.",
+            "Sole, luna, lampade e incantesimi illuminano il mondo e fanno ombre vere. In partita F10 la spegne e la riaccende, Maiusc+F10 cambia il tempo.",
+            "Sonne, Mond, Lampen und Zauber beleuchten die Welt und werfen echte Schatten. Im Spiel schaltet F10 es aus und ein, Umschalt+F10 wechselt das Wetter.",
+            "Le soleil, la lune, les lampes et les sorts éclairent le monde et font de vraies ombres. En jeu, F10 l'éteint et la rallume, Maj+F10 change le temps.",
+            "El sol, la luna, las lámparas y los hechizos iluminan el mundo y dan sombras reales. En la partida, F10 la apaga y la enciende, Mayús+F10 cambia el tiempo."},
         {"Snow", "Neve", "Schnee", "Neige", "Nieve"},
         {"Now and then: about one night in four, even where the adventure begins. Never in deserts, jungles, on volcanoes or indoors.",
             "Ogni tanto: circa una notte su quattro, anche dove comincia l'avventura. Mai nei deserti, nella giungla, sui vulcani e al chiuso.",
@@ -154,11 +154,11 @@ namespace
     // Polish, Hungarian, Russian, Czech, Portuguese, in the same order.
     constexpr const char* kTextsMore[textCount][5] = {
         {"Nowe światło", "Új fények", "Новый свет", "Nové světlo", "Nova luz"},
-        {"Słońce, księżyc, lampy i czary oświetlają świat i rzucają prawdziwe cienie. W grze F11 wyłącza je i włącza z powrotem.",
-            "A nap, a hold, a lámpák és a varázslatok megvilágítják a világot, és valódi árnyékot vetnek. Játék közben az F11 ki- és bekapcsolja.",
-            "Солнце, луна, лампы и заклинания освещают мир и отбрасывают настоящие тени. В игре F11 выключает новый свет и включает снова.",
-            "Slunce, měsíc, lampy a kouzla osvětlují svět a vrhají skutečné stíny. Ve hře ho F11 vypne a zase zapne.",
-            "Sol, lua, lâmpadas e magias iluminam o mundo e projetam sombras reais. Durante o jogo, F11 desliga e liga de novo."},
+        {"Słońce, księżyc, lampy i czary oświetlają świat i rzucają prawdziwe cienie. W grze F10 wyłącza je i włącza, a Shift+F10 zmienia pogodę.",
+            "A nap, a hold, a lámpák és a varázslatok megvilágítják a világot, és valódi árnyékot vetnek. Játék közben az F10 ki- és bekapcsolja, a Shift+F10 az időjárást váltja.",
+            "Солнце, луна, лампы и магия освещают мир и дают настоящие тени. F10 в игре выключает и включает свет, Shift+F10 меняет погоду.",
+            "Slunce, měsíc, lampy a kouzla osvětlují svět a vrhají skutečné stíny. Ve hře ho F10 vypne a zase zapne, Shift+F10 mění počasí.",
+            "Sol, lua, lâmpadas e magias iluminam o mundo e projetam sombras reais. Durante o jogo, F10 desliga e liga de novo, Shift+F10 muda o tempo."},
         {"Śnieg", "Hó", "Снег", "Sníh", "Neve"},
         {"Czasami: mniej więcej co czwartą noc, także tam, gdzie zaczyna się przygoda. Nigdy na pustyniach, w dżungli, na wulkanach ani we wnętrzach.",
             "Néha: nagyjából minden negyedik éjjel, ott is, ahol a kaland kezdődik. Soha sivatagban, dzsungelben, vulkánon vagy zárt térben.",
@@ -278,7 +278,7 @@ namespace
     // Japanese, in the same order.
     constexpr const char* kTextsJapanese[textCount] = {
         "新しい光",
-        "太陽、月、ランプ、魔法が世界を照らし、本物の影を落とします。プレイ中はF11で消したり、またつけたりできます。",
+        "太陽、月、ランプ、魔法が世界を照らし、本物の影を落とします。プレイ中はF10で消したりつけたりでき、Shift+F10で天気が変わります。",
         "雪",
         "ときどき：およそ四晩に一度、冒険の始まりの地でも降ります。砂漠、ジャングル、火山、屋内では降りません。",
         "ゲームのまま",
@@ -487,6 +487,7 @@ namespace
     float g_scale = 1.0f, g_x = 0.0f, g_y = 0.0f, g_alpha = 0.0f, g_step = 0.0f;
     ImVec2 g_mouse;                 // in the page's units
     bool g_click = false, g_down = false;
+    int g_clicks = 0, g_hits = 0;   // since the page was opened, for the log: does the mouse get here at all?
     int g_wheel = 0;
     std::array<float, 40> g_warm{}; // how much of the mouse's glow every row and button has
     int g_drag = -1;
@@ -653,6 +654,7 @@ namespace
             g_list->AddRectFilledMultiColor(at(middle, y + 1), at(x + kBox - 14, y + kRow - 1), full, none, none, full);
         }
         write(name, x + kIn, y + kRow * 0.5f, kLabel, warm, 0.0f, room);
+        g_hits += hot && g_click;
         if (hot && tip)
         {
             g_tip = tip;
@@ -769,6 +771,7 @@ namespace
         glow(x + 8.4f, cy, 15.0f, 0.62f, 0.80f, 1.0f, 0.42f * warm);
         glow(x + w - 9.8f, cy, 15.0f, 0.62f, 0.80f, 1.0f, 0.42f * warm);
         write(name, cx, cy, kLabel, warm, 0.5f, w - 52);
+        g_hits += hot && g_click;
         return hot && g_click;
     }
 
@@ -835,6 +838,7 @@ void OptionsPage::open(const std::string& language)
     readOurs();
     g_warm.fill(0.0f);
     g_drag = -1;
+    g_clicks = g_hits = 0;
     g_alpha = 0.0f;
     g_tipShown = 0.0f;
     g_tipNow.clear();
@@ -865,6 +869,7 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     g_mouse = ImGui::IsMousePosValid() ? ImVec2((io.MousePos.x - g_x) / g_scale, (io.MousePos.y - g_y) / g_scale) : ImVec2(-1e6f, -1e6f);
     g_click = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
     g_down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    g_clicks += g_click;
     g_wheel = io.MouseWheel > 0.0f ? 1 : io.MouseWheel < 0.0f ? -1 : 0;
     if (!g_down)
     {
@@ -998,6 +1003,11 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     const float line = 706.0f;
     const bool cancel = button(20, kRight + kBox * 0.25f, line, 190.0f, l.cancel) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
     const bool ok = button(21, kRight + kBox * 0.75f, line, 190.0f, l.ok) || ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+    if (cancel || ok)
+    {
+        LOG("Options page: {} clicks of the mouse, {} on something; it is at {:.0f},{:.0f} of the page, {:.0f}x{:.0f} pixels", g_clicks, g_hits, g_mouse.x, g_mouse.y,
+            io.DisplaySize.x, io.DisplaySize.y);
+    }
     return cancel ? Answer::Cancel : ok ? Answer::Accept : Answer::None;
 }
 

@@ -1,5 +1,6 @@
 #include "footprints.h"
 #include "ddrawrhi/luce.h"
+#include "render/mounts.h"
 #include "render/smoke.h"
 #include "settings/config/debug.h"
 #include "settings/config/render.h"
@@ -17,23 +18,20 @@ namespace
 {
     using DDrawRhi::Luce::Print;
 
-    constexpr int kLimbs = 6;           // the legs, left and right, then the arms: four-legged ones walk on them too; the beetle has two more
+    constexpr int kLimbs = Mounts::kLimbs;      // the legs, left and right, then the arms: four-legged ones walk on them too; a beetle has two more
     using Names = const char* const[kLimbs];
     constexpr Names kAnkle = {"Bip01 L Foot", "Bip01 R Foot", "Bip01 L Hand", "Bip01 R Hand", nullptr, nullptr};
     constexpr Names kTip = {"Bip01 L Toe0", "Bip01 R Toe0", "Bip01 L Finger0", "Bip01 R Finger0", nullptr, nullptr};
-    // The beetle's knees and ankles (personaggi/bestie/scarabronzo.py): its foot is a sixth of the shin, and lies beyond the ankle.
-    constexpr Names kKnee = {"Bip01 L Calf", "Bip01 R Calf", "Bip01 L Forearm", "Bip01 R Forearm", "Bip01 Tail1", "Bip01 Tail3"};
-    constexpr Names kShin = {"Bip01 L Foot", "Bip01 R Foot", "Bip01 L Hand", "Bip01 R Hand", "Bip01 L Toe0", "Bip01 R Toe0"};
-    constexpr float kClaw = 0.17f;
-    enum class Legs { Seen, Two, Six };
-    // Mounts of ours: 201 the beetle, 107 the raven, whose hands are its wings.
-    constexpr Legs legsOf(uint32_t type) { return type == 201 ? Legs::Six : type == 107 ? Legs::Two : Legs::Seen; }
+    // The mounts of ours have bones of their own for them (mounts.h), and a jaw.
+    const char* ankleOf(const Mounts::Kind* kind, int l) { return kind ? kind->ankle[l] : kAnkle[l]; }
+    const char* tipOf(const Mounts::Kind* kind, int l) { return kind ? kind->tip[l] : kTip[l]; }
+    constexpr const char* kJaw = "Bip01 Ponytail1";
 
-    // granny.dll's skeleton (docs/RE_NOTES.md, Character skinning): how many bones, 300 bytes each; of a bone its name and its place in the
-    // models' space, as the last pose left it.
+    // granny.dll's skeleton (docs/RE_NOTES.md, Character skinning): how many bones, 300 bytes each; of a bone its name, and how it lies in the
+    // models' space as the last pose left it: its three axes and its place, four numbers each.
     namespace Bones
     {
-        constexpr size_t count = 0x10, list = 0x18, bytes = 0x12C, place = 0xFC;
+        constexpr size_t count = 0x10, list = 0x18, bytes = 0x12C, axes = 0xCC, place = 0xFC;
         const char* name(const uint8_t* bone)
         {
             const uint8_t* s = *reinterpret_cast<const uint8_t* const*>(bone);
@@ -45,17 +43,18 @@ namespace
     {
         const uint8_t* bones = nullptr;
         uint32_t count = 0;
-        int ankle[kLimbs] = {-1, -1, -1, -1, -1, -1}, tip[kLimbs] = {-1, -1, -1, -1, -1, -1}, head = -1;
+        int ankle[kLimbs] = {-1, -1, -1, -1, -1, -1}, tip[kLimbs] = {-1, -1, -1, -1, -1, -1}, head = -1, jaw = -1;
         bool walks = false;             // it has two feet
-        Legs legs = Legs::Seen;
+        const Mounts::Kind* kind = nullptr;     // one of the mounts of ours
     };
 
     struct Pose
     {
         float ankle[kLimbs][3], tip[kLimbs][3];
         bool has[kLimbs];
-        float head[3];
-        bool hasHead = false;
+        float head[3], jaw[3];
+        float headAxes[3][4], jawAxes[3][4];
+        bool hasHead = false, hasJaw = false;
     };
 
     bool same(const uint8_t* bone, const char* name)
@@ -67,8 +66,6 @@ namespace
     // Which bones the skeleton walks on. False: nothing to be read there.
     bool look(const uint8_t* skeleton, Rig& rig)
     {
-        const Names& ankles = rig.legs == Legs::Six ? kKnee : kAnkle;
-        const Names& tips = rig.legs == Legs::Six ? kShin : kTip;
         __try
         {
             rig.count = *reinterpret_cast<const uint32_t*>(skeleton + Bones::count);
@@ -82,13 +79,14 @@ namespace
             {
                 const uint8_t* bone = rig.bones + i * Bones::bytes;
                 rig.head = rig.head < 0 && same(bone, "Bip01 Head") ? static_cast<int>(i) : rig.head;
+                rig.jaw = rig.kind && rig.jaw < 0 && same(bone, kJaw) ? static_cast<int>(i) : rig.jaw;
                 for (int l = 0; l < kLimbs; ++l)
                 {
-                    if (rig.ankle[l] < 0 && same(bone, ankles[l]))
+                    if (rig.ankle[l] < 0 && same(bone, ankleOf(rig.kind, l)))
                     {
                         rig.ankle[l] = static_cast<int>(i);
                     }
-                    if (rig.tip[l] < 0 && same(bone, tips[l]))
+                    if (rig.tip[l] < 0 && same(bone, tipOf(rig.kind, l)))
                     {
                         rig.tip[l] = static_cast<int>(i);
                     }
@@ -106,8 +104,6 @@ namespace
     // The rig is still this skeleton's (another may have taken its memory), and where its feet are now.
     bool read(const uint8_t* skeleton, const Rig& rig, Pose& pose)
     {
-        const Names& ankles = rig.legs == Legs::Six ? kKnee : kAnkle;
-        const Names& tips = rig.legs == Legs::Six ? kShin : kTip;
         __try
         {
             if (*reinterpret_cast<const uint32_t*>(skeleton + Bones::count) != rig.count ||
@@ -124,7 +120,7 @@ namespace
                 }
                 const uint8_t* ankle = rig.bones + rig.ankle[l] * Bones::bytes;
                 const uint8_t* tip = rig.bones + rig.tip[l] * Bones::bytes;
-                if (!same(ankle, ankles[l]) || !same(tip, tips[l]))
+                if (!same(ankle, ankleOf(rig.kind, l)) || !same(tip, tipOf(rig.kind, l)))
                 {
                     return false;
                 }
@@ -135,6 +131,14 @@ namespace
             if (pose.hasHead)
             {
                 std::memcpy(pose.head, rig.bones + rig.head * Bones::bytes + Bones::place, 12);
+            }
+            pose.hasJaw = pose.hasHead && rig.jaw >= 0;
+            if (pose.hasJaw)
+            {
+                const uint8_t* jaw = rig.bones + rig.jaw * Bones::bytes;
+                std::memcpy(pose.jaw, jaw + Bones::place, 12);
+                std::memcpy(pose.jawAxes, jaw + Bones::axes, sizeof(pose.jawAxes));
+                std::memcpy(pose.headAxes, rig.bones + rig.head * Bones::bytes + Bones::axes, sizeof(pose.headAxes));
             }
             return true;
         }
@@ -157,6 +161,12 @@ namespace
         bool known = false;
         bool hoofs = false;             // it stands on the tips of its hind legs' last bones, high over the ground
         Limb limb[kLimbs];
+        // One of the mounts of ours:
+        double x = 0.0, y = 0.0;        // where it was,
+        float speed = 0.0f;             // how fast it goes, the world's pixels a second across,
+        float still = 0.0f;             // for how long its bones have not moved: the game stands still
+        float posed[kLimbs + 1][3] = {};        // ... since these: its tips, its head
+        bool gapes = false;             // its mouth is open
     };
 
     struct Trodden
@@ -172,8 +182,8 @@ namespace
     {
         bool snow = false, cold = false, dust = false, drawing = false, found = false;
         bool held = false;              // the prints were put there (add): they stay
-        uint32_t frame = 0, id = 0, logged = 0;
-        Legs legs = Legs::Seen;         // of the one that is drawn
+        uint32_t frame = 0, id = 0, logged = 0, told = 0;
+        const Mounts::Kind* kind = nullptr;     // of the one that is drawn, when it is a mount of ours
         float passed = 0.0f, wet = 0.0f;
         double filled = 0.0;            // goes on by 1 while the snow fills a print
         Pose pose;
@@ -188,7 +198,7 @@ namespace
     bool fourLegged(const Footprints::Place& place)
     {
         const Pose& p = g.pose;
-        for (int l = 2; l < 4 && g.legs == Legs::Seen; ++l)
+        for (int l = 2; l < 4; ++l)
         {
             const float far_ = std::hypot(p.tip[l][0] - p.ankle[l][0], p.tip[l][1] - p.ankle[l][1], p.tip[l][2] - p.ankle[l][2]);
             if (!p.has[l] || p.tip[l][2] - place.ground >= 2.5f * far_ + 2.0f)
@@ -196,11 +206,101 @@ namespace
                 return false;
             }
         }
-        return g.legs == Legs::Seen;
+        return true;
+    }
+
+    // Which way one of the mounts of ours looks, in the ground's plane: from its hind legs to its front ones, on two legs as its feet do.
+    bool heading(const Mounts::Kind& kind, float& dx, float& dy)
+    {
+        const Pose& p = g.pose;
+        dx = dy = 0.0f;
+        for (int l = 0; l < 2; ++l)
+        {
+            const float (&to)[3] = kind.legs > 2 ? p.ankle[l + 2] : p.tip[l];
+            dx += to[0] - p.ankle[l][0];
+            dy += to[1] - p.ankle[l][1];
+        }
+        const float far_ = std::hypot(dx, dy);
+        dx /= std::max(far_, 1e-3f);
+        dy /= std::max(far_, 1e-3f);
+        return far_ > 0.5f && far_ < 1000.0f;
+    }
+
+    // How far its jaw is open, degrees; below 0: nothing to be read there.
+    float gapes(const Mounts::Kind& kind)
+    {
+        const Pose& p = g.pose;
+        if (!p.hasJaw)
+        {
+            return -1.0f;
+        }
+        // The axes are as long as the beast is scaled.
+        const auto dot = [](const float (&a)[4], const float (&b)[4]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+        float jaw[3], head[3];
+        for (int i = 0; i < 3; ++i)
+        {
+            jaw[i] = std::sqrt(dot(p.jawAxes[i], p.jawAxes[i]));
+            head[i] = std::sqrt(dot(p.headAxes[i], p.headAxes[i]));
+            if (!(jaw[i] > 0.01f && jaw[i] < 100.0f) || !(head[i] > 0.01f && head[i] < 100.0f))
+            {
+                return -1.0f;
+            }
+        }
+        const auto turned = [&](int j, int h) { return dot(p.jawAxes[j], p.headAxes[h]) / (jaw[j] * head[h]); };
+        const float shut = kind.shut * 0.01745329f, c = std::cos(shut), s = std::sin(shut);
+        const float trace = c * (turned(0, 0) + turned(1, 1)) + s * (turned(0, 1) - turned(1, 0)) + turned(2, 2);
+        return 57.29578f * std::acos(std::clamp(0.5f * (trace - 1.0f), -1.0f, 1.0f));
+    }
+
+    // A limb goes on by this frame's time, its tip so high over the ground. True: it comes down now. Less than `least` is no step.
+    bool comesDown(Limb& limb, float high, float least)
+    {
+        limb.since += g.passed;
+        limb.low = std::min(limb.low + (high - limb.low) * std::min(g.passed / 3.0f, 1.0f), high);
+        limb.high = std::max(limb.high + (high - limb.high) * std::min(g.passed / 1.5f, 1.0f), high);
+        const float swing = limb.high - limb.low;
+        if (swing > least && high > limb.low + kLift * swing)
+        {
+            limb.lifted = true;
+            limb.stands = -1.0f;
+        }
+        else if (limb.lifted && high < limb.low + kLand * swing)
+        {
+            limb.lifted = false;
+            limb.stands = 0.0f;
+            return true;
+        }
+        return false;
+    }
+
+    // ... and it has stood there for a moment: now it leaves its print.
+    bool stands(Limb& limb)
+    {
+        if (limb.stands < 0.0f || (limb.stands += g.passed) < 0.04f)
+        {
+            return false;
+        }
+        limb.stands = -1.0f;
+        return true;
+    }
+
+    // Snow, mud or dust from under a foot that long, that came so far since it stood last.
+    void throwsUp(float x, float y, float wentX, float wentY, float speed, float size, float snow)
+    {
+        using Of = Smoke::Kick::Of;
+        const float went = std::max(std::hypot(wentX, wentY), 1e-3f);
+        const Of of = snow > 0.25f ? Of::Snow : g.wet > 0.35f ? Of::Water : Of::Dust;
+        const float much = of == Of::Water ? std::min(1.6f * g.wet, 1.0f) : of == Of::Dust ? 1.0f - 2.4f * g.wet : 1.0f;
+        Smoke::kicks({x, y, wentX / went, wentY / went, size, much * std::clamp((speed - 110.0f) / 190.0f, 0.0f, 1.0f), of});
     }
 
     void tread(const Trodden& t)
     {
+        const float looks = std::hypot(t.dirX, t.dirY);
+        if (!(looks > 0.5f && looks < 2.0f) || !(t.halfLength > 0.0f && t.halfWidth > 0.0f))
+        {
+            return;
+        }
         // Whoever treads where a foot like it has been treads that print anew: beasts that fight on one spot leave a trodden
         // place, not a heap of rings.
         const float near_ = 0.55f * t.halfWidth;
@@ -223,7 +323,7 @@ namespace
     }
 }
 
-void Footprints::frame(bool snow, bool cold, bool dust, float wet, float passed, float fills)
+void Footprints::frame(bool snow, bool cold, bool dust, float wet, float passed, float fills, bool anew)
 {
     g.snow = snow && Config::render.footprints;
     g.cold = cold;
@@ -231,13 +331,13 @@ void Footprints::frame(bool snow, bool cold, bool dust, float wet, float passed,
     g.wet = wet;
     g.drawing = g.found = false;
     ++g.frame;
-    if (!(passed >= 0.0f) || passed > 5.0f)     // a game was loaded, or the light was off for a while
+    if (anew && !g.held)
     {
-        if (!g.held)
-        {
-            g.prints.clear();
-            g.next = 0;
-        }
+        g.prints.clear();
+        g.next = 0;
+    }
+    if (anew || !(passed >= 0.0f) || passed > 5.0f)     // ... or the map was open, or the light was off for a while: nobody has walked on
+    {
         g.walkers.clear();
         passed = 0.0f;
     }
@@ -255,10 +355,10 @@ void Footprints::frame(bool snow, bool cold, bool dust, float wet, float passed,
 
 void Footprints::begin(uint32_t id, uint32_t type)
 {
-    g.drawing = (g.snow || g.cold || g.dust) && id != 0;
+    g.kind = Mounts::of(type);
+    g.drawing = (g.snow || g.cold || g.dust || (g.kind && Mounts::heard())) && id != 0;
     g.found = false;
     g.id = id;
-    g.legs = legsOf(type);
 }
 
 void Footprints::posed(const void* skeleton)
@@ -269,13 +369,13 @@ void Footprints::posed(const void* skeleton)
     }
     const auto* s = static_cast<const uint8_t*>(skeleton);
     Rig& rig = g.rigs[skeleton];
-    if (rig.count && rig.legs == g.legs && read(s, rig, g.pose))
+    if (rig.count && rig.kind == g.kind && read(s, rig, g.pose))
     {
         g.found = rig.walks;
         return;
     }
     rig = Rig();
-    rig.legs = g.legs;
+    rig.kind = g.kind;
     g.found = look(s, rig) && rig.walks && read(s, rig, g.pose);
 }
 
@@ -294,7 +394,7 @@ void Footprints::posed(const float (&marks)[5][3])
     }
     std::memcpy(g.pose.head, marks[4], 12);
     g.pose.hasHead = true;
-    g.legs = Legs::Seen;
+    g.kind = nullptr;
     g.found = true;
 }
 
@@ -306,11 +406,27 @@ bool Footprints::found()
 bool Footprints::mouth(const Place& place, Smoke::Mouth& out)
 {
     const Pose& p = g.pose;
-    if (!g.cold || g.legs == Legs::Six || !p.hasHead || !p.has[0] || !p.has[1])
+    if (!g.cold || !p.hasHead || !p.has[0] || !p.has[1])
     {
         return false;
     }
     float dx = 0.0f, dy = 0.0f, foot = 0.0f;
+    if (g.kind)
+    {
+        const float (&muzzle)[2] = g.kind->muzzle;
+        if (!p.hasJaw || !(muzzle[0] > 0.0f) || !heading(*g.kind, dx, dy))
+        {
+            return false;
+        }
+        const double y = place.top + static_cast<double>(p.jaw[1] + dy * muzzle[0]) * place.down;
+        out.x = place.left + static_cast<double>(p.jaw[0] + dx * muzzle[0]) * place.across;
+        out.y = y - static_cast<double>(p.jaw[2] + muzzle[1]) * place.up;
+        out.row = y - static_cast<double>(place.ground) * place.up;
+        out.dirX = dx;
+        out.dirY = dy;
+        out.size = (g.kind->legs > 2 ? 17.0f : 10.0f) * place.across;
+        return std::hypot(out.x - place.x, out.row - place.y) < 600.0;
+    }
     for (int l = 0; l < 2; ++l)
     {
         dx += p.tip[l][0] - p.ankle[l][0];
@@ -336,10 +452,146 @@ bool Footprints::mouth(const Place& place, Smoke::Mouth& out)
     return std::hypot(out.x - place.x, out.row - place.y) < 600.0;
 }
 
+namespace
+{
+    // One of the mounts of ours: its legs are those Mounts tells of, and what they do is heard as well as seen.
+    void mount(const Footprints::Place& place, Walker& w, bool again, float takes, float painted)
+    {
+        const Mounts::Kind& kind = *g.kind;
+        const Pose& p = g.pose;
+        const float flat = place.across / std::max(place.down, 0.01f);     // the ground lies flat: down the screen it is that much shorter
+        const int limbs = kind.wings ? kind.legs + 2 : kind.legs;
+        float x[kLimbs], y[kLimbs], high[kLimbs], dx, dy;                  // its tips: the ground below them in the world's pixels, how high over it
+        for (int l = 0; l < limbs; ++l)
+        {
+            x[l] = static_cast<float>(place.left + static_cast<double>(p.tip[l][0]) * place.across);
+            y[l] = static_cast<float>(place.top + static_cast<double>(p.tip[l][1]) * place.down - static_cast<double>(place.ground) * place.up);
+            high[l] = p.tip[l][2] - place.ground;
+            if (!p.has[l] || !(std::abs(high[l]) < 1000.0f) || std::hypot(x[l] - place.x, y[l] - place.y) > 600.0)
+            {
+                w.known = false;
+                return;
+            }
+        }
+        if (!heading(kind, dx, dy))
+        {
+            return;
+        }
+        // The game stands still, a menu is open: the same bones, frame after frame.
+        const bool same = std::memcmp(w.posed, p.tip, sizeof(p.tip[0]) * limbs) == 0 && std::memcmp(w.posed[kLimbs], p.head, sizeof(p.head)) == 0;
+        std::memcpy(w.posed, p.tip, sizeof(p.tip[0]) * limbs);
+        std::memcpy(w.posed[kLimbs], p.head, sizeof(p.head));
+        w.still = same ? w.still + g.passed : 0.0f;
+        if (!again)
+        {
+            w.speed = 0.0f;
+            w.still = 1.0f;
+            w.gapes = true;         // whatever it was about to say, it has said
+        }
+        else if (g.passed > 0.0f)
+        {
+            const float now = static_cast<float>(std::hypot(place.x - w.x, 2.0 * (place.y - w.y))) / g.passed;
+            w.speed += (std::min(now, 1500.0f) - w.speed) * std::min(g.passed / 0.2f, 1.0f);
+        }
+        w.x = place.x;
+        w.y = place.y;
+        const Mounts::Beast beast{&kind, g.id, static_cast<float>(place.x), static_cast<float>(place.y), w.speed > 40.0f};
+        const float strong = std::clamp((w.speed - 120.0f) / 200.0f, 0.0f, 1.0f), snow = std::max(takes, painted);
+        const bool flies = kind.flies > 0.0f && std::min(high[2], high[3]) > kind.flies;
+        if (w.still < 0.2f)
+        {
+            Mounts::seen(beast);
+            if (flies)
+            {
+                Mounts::flies(beast);
+            }
+        }
+        if (g.told < 12 && (Config::debug.d3dStats || Config::debug.menuTour))
+        {
+            ++g.told;
+            LOG("Footprints: {} {} at ({:.1f}, {:.1f}) looks to ({:+.2f}, {:+.2f}), {:.0f} a second, tips {:.1f} {:.1f} {:.1f} {:.1f} high, mouth {:.1f} open", kind.name, g.id, place.x, place.y,
+                dx, dy, w.speed, high[0], high[1], limbs > 2 ? high[2] : 0.0f, limbs > 3 ? high[3] : 0.0f, gapes(kind));
+        }
+        if (const float open = gapes(kind); open >= 0.0f)
+        {
+            if (!w.gapes && open > kind.gapes)
+            {
+                Mounts::gapes(beast);
+            }
+            w.gapes = open > (w.gapes ? 0.5f * kind.gapes : kind.gapes);
+        }
+        if (kind.wings)
+        {
+            // Both beat together. They are heard as they come down, from a sixth of the way on.
+            Limb& wing = w.limb[2];
+            const float hands = 0.5f * (high[2] + high[3]);
+            if (!again)
+            {
+                wing = Limb();
+                wing.low = wing.high = hands;
+            }
+            wing.low = std::min(wing.low + (hands - wing.low) * std::min(g.passed / 3.0f, 1.0f), hands);
+            wing.high = std::max(wing.high + (hands - wing.high) * std::min(g.passed / 1.5f, 1.0f), hands);
+            const float swing = wing.high - wing.low;
+            if (swing > 30.0f && hands > wing.low + 0.92f * swing)
+            {
+                wing.lifted = true;
+            }
+            else if (wing.lifted && hands < wing.low + 0.85f * swing)
+            {
+                wing.lifted = false;
+                Mounts::beats(beast);
+            }
+        }
+        for (int l = 0; l < kind.legs; ++l)
+        {
+            Limb& limb = w.limb[l];
+            if (!again)
+            {
+                limb = Limb();
+                limb.low = limb.high = high[l];
+                limb.x = x[l];
+                limb.y = y[l];
+                continue;
+            }
+            const bool down = !flies && high[l] < kind.tall;
+            if (comesDown(limb, high[l], 2.5f) && down)
+            {
+                Mounts::lands(beast, x[l], y[l], strong, snow);
+            }
+            if (!stands(limb) || !down)
+            {
+                continue;
+            }
+            const Mounts::Sole& sole = l < 2 ? kind.behind : kind.before;
+            const float wentX = x[l] - limb.x, wentY = (y[l] - limb.y) * flat, went = std::hypot(wentX, wentY), speed = went / std::max(limb.since, 0.08f);
+            if (went < sole.halfLength * place.across)
+            {
+                continue;
+            }
+            limb.x = x[l];
+            limb.y = y[l];
+            limb.since = 0.0f;
+            if (g.dust)
+            {
+                throwsUp(x[l], y[l], wentX, wentY, speed, std::clamp(3.0f * sole.halfLength * place.across, 14.0f, 48.0f), snow);
+            }
+            if (g.snow && kind.print >= 0.0f)
+            {
+                // To its left is (dy, -dx) here, where y goes down; which side this leg is on, the other one of its pair tells.
+                const float side = (x[l] - x[l ^ 1]) * dy - (y[l] - y[l ^ 1]) * flat * dx > 0.0f ? 1.0f : -1.0f;
+                const float ax = (dx * sole.ahead + side * dy * sole.out) * place.across, ay = (dy * sole.ahead - side * dx * sole.out) * place.across;
+                tread({x[l] + ax, y[l] + ay / flat, dx, dy, sole.halfLength * place.across, sole.halfWidth * place.across,
+                    std::clamp(std::max(takes, 2.5f * painted), 0.0f, 1.0f), kind.print, g.filled});
+            }
+        }
+    }
+}
+
 void Footprints::end(const Place& place, float takes, float painted)
 {
     g.drawing = g.found = false;
-    if (!g.snow && !g.dust)
+    if (!g.snow && !g.dust && !(g.kind && Mounts::heard()))
     {
         return;
     }
@@ -347,12 +599,17 @@ void Footprints::end(const Place& place, float takes, float painted)
     const bool again = w.known && g.frame - w.frame <= 2;
     w.frame = g.frame;
     w.known = true;
+    if (g.kind)
+    {
+        mount(place, w, again, takes, painted);
+        return;
+    }
     // On the ground straight below a point of the models' space, in the world's pixels.
     const auto below = [&](const float (&p)[3], float& x, float& y) {
         x = static_cast<float>(place.left + static_cast<double>(p[0]) * place.across);
         y = static_cast<float>(place.top + static_cast<double>(p[1]) * place.down - static_cast<double>(place.ground) * place.up);
     };
-    const bool onSix = g.legs == Legs::Six, onFour = !onSix && fourLegged(place);
+    const bool onFour = fourLegged(place);
     // A dragon, a great demon: feet longer than anybody else's (a horse's reach 35, theirs 60), with claws.
     const auto foot = [&place](int l)
     {
@@ -360,8 +617,8 @@ void Footprints::end(const Place& place, float takes, float painted)
         const float (&t)[3] = g.pose.tip[l];
         return g.pose.has[l] ? place.across * std::hypot(t[0] - a[0], t[1] - a[1], t[2] - a[2]) : 0.0f;
     };
-    const bool claws = !onSix && std::max(foot(0), foot(1)) > 48.0f;
-    for (int l = 0; l < (onSix ? 6 : onFour ? 4 : 2); ++l)
+    const bool claws = std::max(foot(0), foot(1)) > 48.0f;
+    for (int l = 0; l < (onFour ? 4 : 2); ++l)
     {
         const float (&a)[3] = g.pose.ankle[l];
         const float (&t)[3] = g.pose.tip[l];
@@ -369,7 +626,7 @@ void Footprints::end(const Place& place, float takes, float painted)
         {
             continue;
         }
-        const float size = place.across * std::hypot(t[0] - a[0], t[1] - a[1], t[2] - a[2]) * (onSix ? kClaw : 1.0f);
+        const float size = foot(l);
         const float high = place.up * (t[2] - place.ground);
         if (!(size > 0.5f) || !(size < 200.0f) || !(std::abs(high) < 2000.0f))
         {
@@ -383,36 +640,17 @@ void Footprints::end(const Place& place, float takes, float painted)
             below(t, limb.x, limb.y);
             continue;
         }
-        limb.since += g.passed;
-        limb.low = std::min(limb.low + (high - limb.low) * std::min(g.passed / 3.0f, 1.0f), high);
-        limb.high = std::max(limb.high + (high - limb.high) * std::min(g.passed / 1.5f, 1.0f), high);
+        comesDown(limb, high, 0.22f * size);
         w.hoofs = l == 0 ? limb.low * place.across > 0.2f * size * place.up : w.hoofs;
-        const float swing = limb.high - limb.low;
-        if (swing > 0.22f * size && high > limb.low + kLift * swing)
-        {
-            limb.lifted = true;
-            limb.stands = -1.0f;
-        }
-        else if (limb.lifted && high < limb.low + kLand * swing)
-        {
-            limb.lifted = false;
-            limb.stands = 0.0f;
-        }
-        if (limb.stands < 0.0f)
+        if (!stands(limb))
         {
             continue;
         }
-        limb.stands += g.passed;
-        if (limb.stands < 0.04f)
-        {
-            continue;
-        }
-        limb.stands = -1.0f;
         float ax, ay, tx, ty;
         below(a, ax, ay);
         below(t, tx, ty);
         // Who rides has its feet in the air, however they swing.
-        if (limb.low > (onSix ? 2.8f * size : std::max(1.4f * size, 5.0f)) || std::hypot(tx - limb.x, ty - limb.y) < 0.6f * size)
+        if (limb.low > std::max(1.4f * size, 5.0f) || std::hypot(tx - limb.x, ty - limb.y) < 0.6f * size)
         {
             continue;
         }
@@ -428,16 +666,21 @@ void Footprints::end(const Place& place, float takes, float painted)
         limb.since = 0.0f;
         if (g.dust)
         {
-            using Of = Smoke::Kick::Of;
-            const Of of = std::max(takes, painted) > 0.25f ? Of::Snow : g.wet > 0.35f ? Of::Water : Of::Dust;
-            const float much = of == Of::Water ? std::min(1.6f * g.wet, 1.0f) : of == Of::Dust ? 1.0f - 2.4f * g.wet : 1.0f;
-            Smoke::kicks({tx, ty, wentX / went, wentY / went, size, much * std::clamp((speed - 110.0f) / 190.0f, 0.0f, 1.0f), of});
+            throwsUp(tx, ty, wentX, wentY, speed, size, std::max(takes, painted));
         }
-        float dx = tx - ax, dy = (ty - ay) * flat;
-        const float far_ = std::max(std::hypot(dx, dy), 1e-3f);
-        dx /= far_;
-        dy /= far_;
-        const float ahead = onSix ? size : onFour ? 0.0f : -0.35f * size;
+        float dx = tx - ax, dy = (ty - ay) * flat, far_ = std::hypot(dx, dy);
+        // The bones of a paw may stand straight up (a hare's do) and point nowhere: then it looks where it goes. A print without a
+        // direction would be everywhere at once and fill its squares of the picture.
+        const bool upright = !(far_ > 0.1f * size);
+        if (upright)
+        {
+            dx = wentX;
+            dy = wentY;
+            far_ = went;
+        }
+        dx /= std::max(far_, 1e-3f);
+        dy /= std::max(far_, 1e-3f);
+        const float ahead = onFour ? 0.0f : -0.35f * size;
         if (g.snow)
         {
             // How long the print is, how wide, from the models' own soles: a shoe or a bare foot is 0.8 of these bones on either side of
@@ -457,11 +700,11 @@ void Footprints::end(const Place& place, float takes, float painted)
             }
             tread({tx + dx * ahead, ty + dy * ahead / flat, dx, dy, longer, wider, std::clamp(std::max(takes, 2.5f * painted), 0.0f, 1.0f), claws ? 2.0f : onFour ? 1.0f : 0.0f, g.filled});
         }
-        if (g.logged < 24 && (Config::debug.d3dStats || Config::debug.menuTour))
+        if ((g.logged < 24 || (upright && g.logged < 60)) && (Config::debug.d3dStats || Config::debug.menuTour))
         {
             ++g.logged;
-            LOG("Footprints: object {} at ({:.1f}, {:.1f}), limb {} at ({:+.1f}, {:+.1f}), foot {:.1f} long, goes {:.1f} to {:.1f} high, {:.0f} a second{}", g.id, place.x, place.y, l,
-                tx - place.x, ty - place.y, size, limb.low, limb.high, speed, onSix ? ", on six" : claws ? ", with claws" : onFour ? ", on four" : "");
+            LOG("Footprints: object {} at ({:.1f}, {:.1f}), limb {} at ({:+.1f}, {:+.1f}), foot {:.1f} long, goes {:.1f} to {:.1f} high, {:.0f} a second{}{}", g.id, place.x, place.y, l,
+                tx - place.x, ty - place.y, size, limb.low, limb.high, speed, claws ? ", with claws" : onFour ? ", on four" : "", upright ? ", upright" : "");
         }
     }
 }

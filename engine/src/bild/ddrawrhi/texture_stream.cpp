@@ -1,4 +1,5 @@
 #include "ddrawrhi/texture_stream.h"
+#include "background.h"
 #include "ddrawrhi/context.h"
 #include "game/files.h"
 #include "log.h"
@@ -303,7 +304,7 @@ namespace DDrawRhi::TextureStream
         };
         static Pak paks[kSlots];
         static std::mutex mutex;
-        if (slot >= kSlots)
+        if (slot >= kSlots || !GameFiles::othersMods())
         {
             return false;
         }
@@ -371,6 +372,7 @@ namespace DDrawRhi::TextureStream
             {
                 return false;
             }
+            AncariaPack::unblock(p, color);
             pixels.resize(bytes);
             if (s.bytesPerPixel() == 4)
             {
@@ -418,11 +420,12 @@ namespace DDrawRhi::TextureStream
             // Ancaria's pictures are three to five times the bytes of the game's.
             const unsigned count = AncariaPack::present() ? std::clamp(std::thread::hardware_concurrency() / 3, 1u, 6u)
                 : std::clamp(std::thread::hardware_concurrency() / 4, 1u, 3u);
-            for (unsigned i = 0; i < count; ++i)
+            unsigned at = 0;
+            while (at < count && background(work, std::ref(*made)))
             {
-                std::thread(work, std::ref(*made)).detach();
+                ++at;
             }
-            LOG("Texture streaming: {} worker threads", count);
+            LOG("Texture streaming: {} worker threads{}", at, at < count ? ", there was no room for more" : "");
             return made;
         }();
         LARGE_INTEGER now;
@@ -460,7 +463,14 @@ namespace DDrawRhi::TextureStream
         const uint32_t n = ++s_times;
         if (!(n & (n - 1)))     // 1, 2, 4, 8, ...
         {
-            LOG("Texture streaming: no memory for a picture, {} times so far", n);
+            try
+            {
+                LOG("Texture streaming: no memory for a picture, {} times so far", n);
+            }
+            catch (const std::bad_alloc&)
+            {
+                // nor for the line
+            }
         }
     }
 

@@ -106,6 +106,7 @@ namespace D3D12MA { class Allocator; class Allocation; class Pool; }  // sacred-
 #include <queue>
 #include <list>
 #include <mutex>
+#include <shared_mutex>
 #include <atomic>
 #include <unordered_map>
 #include <utility>
@@ -215,13 +216,26 @@ namespace nvrhi::d3d12
         void info(const std::string& message) const;
     };
 
+    // sacred-bild: a shader-visible heap as a command list uses it: which one it is and where it begins, taken together.
+    struct ShownHeap
+    {
+        ID3D12DescriptorHeap* heap = nullptr;
+        D3D12_GPU_DESCRIPTOR_HANDLE start = { 0 };
+        uint32_t stride = 0;
+        uint32_t generation = 0;    // 0: none yet
+
+        [[nodiscard]] D3D12_GPU_DESCRIPTOR_HANDLE at(DescriptorIndex index) const { return { start.ptr + UINT64(index) * stride }; }
+    };
+
     class StaticDescriptorHeap : public IDescriptorHeap
     {
     private:
         const Context& m_Context;
         RefCountPtr<ID3D12DescriptorHeap> m_Heap;
         RefCountPtr<ID3D12DescriptorHeap> m_ShaderVisibleHeap;
-        std::vector<RefCountPtr<ID3D12DescriptorHeap>> m_RetiredHeaps;     // SacredBild: see Grow
+        std::vector<RefCountPtr<ID3D12DescriptorHeap>> m_RetiredHeaps;     // sacred-bild: see allocateResources
+        std::atomic<uint32_t> m_Generation = 0;     // sacred-bild: counts the heaps there have been, see show
+        uint32_t m_LoggedUse = 50;                  // sacred-bild: percent; how full it is gets logged from here
         D3D12_DESCRIPTOR_HEAP_TYPE m_HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         D3D12_CPU_DESCRIPTOR_HANDLE m_StartCpuHandle = { 0 };
         D3D12_CPU_DESCRIPTOR_HANDLE m_StartCpuHandleShaderVisible = { 0 };
@@ -232,6 +246,7 @@ namespace nvrhi::d3d12
         DescriptorIndex m_SearchStart = 0;
         uint32_t m_NumAllocatedDescriptors = 0;
         std::mutex m_Mutex;
+        std::shared_mutex m_Moving;                 // sacred-bild: alone while everything moves to a larger heap, see writing
 
         HRESULT Grow(uint32_t minRequiredSize);
     public:
@@ -239,7 +254,13 @@ namespace nvrhi::d3d12
 
         HRESULT allocateResources(D3D12_DESCRIPTOR_HEAP_TYPE heapType, uint32_t numDescriptors, bool shaderVisible);
         void copyToShaderVisibleHeap(DescriptorIndex index, uint32_t count = 1);
+        // sacred-bild: to be held from asking where a descriptor is written until it has been copied to the shader-visible heap. Another thread may need a
+        // larger heap in that moment, and what was written to the old one would stay behind. Never while allocating from the same heap or giving back to it: that waits for
+        // the thread that is waiting for this.
+        [[nodiscard]] std::shared_lock<std::shared_mutex> writing() { return std::shared_lock(m_Moving); }
         D3D12_DESCRIPTOR_HEAP_TYPE getHeapType() const { return m_HeapType; }
+        // sacred-bild: brings what a command list knows of the shader-visible heap up to date; true when it was another heap.
+        bool show(ShownHeap& known);
         
         DescriptorIndex allocateDescriptors(uint32_t count) override;
         DescriptorIndex allocateDescriptor() override;
@@ -274,7 +295,21 @@ namespace nvrhi::d3d12
 
         uint8_t getFormatPlaneCount(DXGI_FORMAT format);
 
+        // sacred-bild: the binding sets with the same samplers share one table of them. Direct3D 12's heap of samplers holds 2048
+        // at most, and one table a set filled it in a long game: each texture has a set, and one more for each of its levels.
+        DescriptorIndex takeSamplerTable(const std::vector<D3D12_SAMPLER_DESC>& samplers);
+        void leaveSamplerTable(DescriptorIndex first);
+
     private:
+        struct SamplerTable
+        {
+            std::vector<D3D12_SAMPLER_DESC> samplers;
+            DescriptorIndex first;
+            uint32_t users;
+        };
+        std::vector<SamplerTable> m_SamplerTables;
+        std::mutex m_SamplerTableMutex;
+
         const Context& m_Context;
         std::unordered_map<DXGI_FORMAT, uint8_t> m_DxgiFormatPlaneCounts;
         std::mutex m_FormatMutex;       // sacred-bild: textures are made on more than one thread
@@ -504,6 +539,7 @@ namespace nvrhi::d3d12
         Sampler(const Context& context, const SamplerDesc& desc);
         
         void createDescriptor(size_t descriptor) const;
+        const D3D12_SAMPLER_DESC& getD3D12Desc() const { return m_d3d12desc; }
 
         const SamplerDesc& getDesc() const override { return m_Desc; }
 
@@ -721,7 +757,7 @@ namespace nvrhi::d3d12
 
         ~BindingSet() override;
 
-        void createDescriptors();
+        bool createDescriptors();   // sacred-bild: false when a heap had no room left
 
         const BindingSetDesc* getDesc() const override { return &desc; }
         IBindingLayout* getLayout() const override { return layout; }
@@ -1238,8 +1274,8 @@ namespace nvrhi::d3d12
 
         // Cache for internal state
 
-        ID3D12DescriptorHeap* m_CurrentHeapSRVetc = nullptr;
-        ID3D12DescriptorHeap* m_CurrentHeapSamplers = nullptr;
+        ShownHeap m_HeapSRVetc;
+        ShownHeap m_HeapSamplers;
         ID3D12Resource* m_CurrentUploadBuffer = nullptr;
         SinglePassStereoState m_CurrentSinglePassStereoState;
         

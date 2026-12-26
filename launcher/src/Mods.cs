@@ -168,12 +168,14 @@ namespace SacraAncaria
         public static bool Serves(string game) { try { return Ini.Latin.GetString(Util.Read(Path.Combine(game, "version.dll"))).Contains("remaster\\mod"); } catch (IOException) { return false; } }
 
         // The files of a mod where they belong: in the game while it is on, in its folder while it is off. Done twice it changes nothing more.
-        static void Put(string game, Mod m, Action<string> log)
+        // Two versions of one mod have files in common. While the new one is on, what lies in the game is the new one's: the old one, which is off, leaves it there.
+        static void Put(string game, Mod m, List<Mod> all, Action<string> log)
         {
             foreach (var x in m.files.Where(x => Extra(x.path)))
             {
                 string there = Path.Combine(game, x.path), here = Path.Combine(game, Folder, m.id, x.path), from = m.on ? here : there, to = m.on ? there : here;
-                if (!File.Exists(from)) continue; if (!m.on && Util.ShaFile(from) != x.sha) { log("not moved, it changed: " + x.path); continue; }
+                if (!File.Exists(from) || !m.on && all.Any(o => o != m && o.on && o.files.Any(y => Same(x, y)) && !File.Exists(Path.Combine(game, Folder, o.id, x.path)))) continue;
+                if (!m.on && Util.ShaFile(from) != x.sha) { log("not moved, it changed: " + x.path); continue; }
                 Directory.CreateDirectory(Path.GetDirectoryName(to));
                 if (File.Exists(to)) { if (Util.ShaFile(to) == x.sha) { Util.Normal(from); Util.Delete(from); } else log("not moved, another one is there: " + x.path); continue; }
                 Util.Move(from, to);
@@ -186,6 +188,16 @@ namespace SacraAncaria
             foreach (var m in l.Where(m => m.on && !m.added && m.files.Any(x => File.Exists(Path.Combine(game, Folder, m.id, x.path))))) m.on = false;
             l.RemoveAll(m => m.on && !m.added); Save(game, l); Tell(game, l);
         }
+        // Up to 0.9.4.1 the old version of a mod, off, took from the game the files it had in common with the new one: the one that is on gets them back from there.
+        static void GiveBack(string game, List<Mod> l, Action<string> log)
+        {
+            foreach (var m in l.Where(m => m.on)) foreach (var x in m.files.Where(x => Extra(x.path)))
+            {
+                string there = Path.Combine(game, x.path); if (File.Exists(there) || File.Exists(Path.Combine(game, Folder, m.id, x.path))) continue;
+                string twin = l.Where(o => !o.on).SelectMany(o => o.files.Where(y => Same(x, y) && y.sha == x.sha).Select(y => Path.Combine(game, Folder, o.id, y.path))).FirstOrDefault(File.Exists);
+                if (twin == null || Util.ShaFile(twin) != x.sha) continue; Directory.CreateDirectory(Path.GetDirectoryName(there)); Util.Copy(twin, there); log("given back to " + m.id + ": " + x.path);
+            }
+        }
         // What a stop in the middle left undone. NAME.new is a mod that was being copied here.
         public static void Settle(string game, Action<string> log)
         {
@@ -193,7 +205,7 @@ namespace SacraAncaria
             {
                 string root = Path.Combine(game, Folder); if (!Directory.Exists(root) || Util.IsLink(root)) return; var l = Load(game);
                 foreach (var d in Directory.GetDirectories(root, "*.new")) { string to = d.Substring(0, d.Length - 4); if (l.Any(m => m.id == Path.GetFileName(to)) && !Directory.Exists(to)) Util.Patient(() => Directory.Move(d, to)); else Util.DeleteDir(d, true); }
-                foreach (var m in l.OrderBy(m => m.on ? 1 : 0)) Put(game, m, log); Close(game, l);
+                foreach (var m in l.OrderBy(m => m.on ? 1 : 0)) Put(game, m, l, log); GiveBack(game, l, log); Close(game, l);
             }
         }
 
@@ -213,7 +225,7 @@ namespace SacraAncaria
         static string Look(string who, int files) { return who != "" ? Texts.T("m_look_of", who) : Texts.T(files == 1 ? "m_look1" : "m_look", files); }
         static string Say(string game, Mod m)
         {
-            if (m.kind == "gfx") return Texts.T("m_gfx"); bool hidden = m.files.Any(x => !Extra(x.path) && File.Exists(Path.Combine(game, Nuova.Folder, x.path)));      // the ones of Nuova Ancaria come first there
+            if (m.kind == "gfx") return Texts.T("m_gfx"); bool hidden = !Modes.Four(game) && m.files.Any(x => !Extra(x.path) && File.Exists(Path.Combine(game, Nuova.Folder, x.path)));      // up to 0.9.4.1 the ones of Nuova Ancaria came first
             if (m.kind == "rules") return Texts.T(hidden ? "m_rules2" : "m_rules"); if (m.files.All(x => Sound.IsMatch(x.path))) return Texts.T("m_sound");
             var n = m.files.Select(x => Path.GetFileName(x.path)).ToList(); if (!m.added) return Look("", n.Count);
             return Look(Subjects_(n.Where(Loose).Concat(Packed(game, m))), n.Count) + (hidden ? " " + Texts.T("m_vanilla") : "");
@@ -270,6 +282,17 @@ namespace SacraAncaria
         }
         static Mod Found(string id, string name, IEnumerable<string> files, string note) { return new Mod { id = id, kind = "look", name = name, on = true, Note = note, files = files.Select(n => new ModFile { path = "pak\\" + n }).ToList() }; }
 
+        // Something of other people is on: what the ways to play without mods leave out.
+        public static bool Any(string game, Engine e, Action<string> log) { return In(game, e, log).Any(m => m.on && (m.kind == "look" || m.kind == "rules" || m.kind == "gear")); }
+        // The file of a mod that is on and takes the place of this one of the game; null: none does. In the order of version.dll: the first one that has it.
+        public static string Place(string game, string path)
+        {
+            foreach (var m in Load(game).Where(m => m.on && m.kind != "gear")) { string f = Path.Combine(game, Folder, m.id, path); if (m.files.Any(x => x.path.Equals(path, StringComparison.OrdinalIgnoreCase)) && File.Exists(f)) return f; }
+            return null;
+        }
+        // The files of the game somebody changed in their place: they are in every way to play, whatever is chosen.
+        public static List<string> Altered(string game) { Lists(); return Changed(game).Select(Path.GetFileName).Distinct(StringComparer.OrdinalIgnoreCase).ToList(); }
+
         // Files of the game that are not as they came. I know one edition only, the one on Steam: if too little of it is here, what differs says nothing.
         static readonly Dictionary<string, string> seen = new Dictionary<string, string>();
         static string Print(FileInfo f)
@@ -283,7 +306,8 @@ namespace SacraAncaria
             foreach (var o in originals)
             {
                 var f = new FileInfo(Path.Combine(game, o.Key)); if (!f.Exists) continue;
-                if (AsItCame(f, o.Value)) same++; else l.Add(o.Key);
+                // DefPos.bin of a hero's folder the game writes anew by itself, each time a story begins with that hero: no mod did that.
+                if (o.Key.EndsWith("\\defpos.bin", StringComparison.OrdinalIgnoreCase) || AsItCame(f, o.Value)) same++; else l.Add(o.Key);
             }
             return same * 10 < originals.Count * 7 ? new List<string>() : l;
         }
@@ -306,7 +330,7 @@ namespace SacraAncaria
                     if (on || what.Fixed) return gone;
                     m = new Mod { id = Free(game, l, what.id), name = what.name, by = what.by, kind = what.kind, files = Prints(game, what.files) }; l.Add(m);
                 }
-                Action<Mod> off = o => { o.on = false; Save(game, l); Put(game, o, log); gone.Add(o.name); };
+                Action<Mod> off = o => { o.on = false; Save(game, l); Put(game, o, l, log); gone.Add(o.name); };
                 if (on)
                 {
                     HashSet<string> bare = Bare(m), packed = Packed(game, m);
@@ -315,7 +339,7 @@ namespace SacraAncaria
                     var loose = m.files.Where(x => Extra(x.path) && File.Exists(Path.Combine(game, x.path)) && Util.ShaFile(Path.Combine(game, x.path)) != x.sha).ToList();      // nobody's: who put them there by hand gets them back
                     if (loose.Count > 0) { var o = new Mod { id = Free(game, l, "look_before"), kind = "look", name = Subjects_(loose.Select(x => Path.GetFileName(x.path))), files = Prints(game, loose) }; l.Add(o); off(o); }
                 }
-                if (on && !m.on) { l.Remove(m); l.Add(m); } m.on = on; Save(game, l); Put(game, m, log); Close(game, l); log("mod " + m.id + (on ? " on" : " off") + (gone.Count > 0 ? ", off: " + string.Join(", ", gone) : "")); return gone;
+                if (on && !m.on) { l.Remove(m); l.Add(m); } m.on = on; Save(game, l); Put(game, m, l, log); Close(game, l); log("mod " + m.id + (on ? " on" : " off") + (gone.Count > 0 ? ", off: " + string.Join(", ", gone) : "")); return gone;
             }
         }
         static List<ModFile> Prints(string game, IEnumerable<ModFile> files) { return files.Select(x => new ModFile { path = x.path, sha = Util.ShaFile(Path.Combine(game, x.path)) }).ToList(); }
@@ -327,7 +351,7 @@ namespace SacraAncaria
             {
                 var l = Load(game); m.added = true; m.on = false; l.Add(m); Save(game, l); string d = Path.Combine(game, Folder, m.id); Util.Patient(() => Directory.Move(d + ".new", d));
                 if (m.kind != "gear") return Turn(game, m, true, log);
-                m.on = true; Save(game, l); Put(game, m, log); Gear.Switch(game, m.files, true); log("mod " + m.id + " on"); return new List<string>();
+                m.on = true; Save(game, l); Put(game, m, l, log); Gear.Switch(game, m.files, true); log("mod " + m.id + " on"); return new List<string>();
             }
         }
         public static string New(string game, string name) { lock (one) return Free(game, Load(game), Slug(name)); }
@@ -337,7 +361,7 @@ namespace SacraAncaria
             lock (one)
             {
                 var l = Load(game); var m = l.Find(x => x.id == what.id && x.added); if (m == null) return;
-                m.on = false; Save(game, l); Tell(game, l); Put(game, m, log); Clear(game, m); l.Remove(m); Save(game, l); log("mod " + m.id + " gone");
+                m.on = false; Save(game, l); Tell(game, l); Put(game, m, l, log); Clear(game, m); l.Remove(m); Save(game, l); log("mod " + m.id + " gone");
             }
         }
         static void Clear(string game, Mod m)
@@ -352,7 +376,7 @@ namespace SacraAncaria
             lock (one)
             {
                 Settle(game, log); foreach (var p in Packs) Unmark(game, p); var l = Load(game); if (l.Count == 0) return; foreach (var m in l) m.on = !m.added; Save(game, l);
-                foreach (var m in l.OrderBy(m => m.on ? 1 : 0)) { Put(game, m, log); if (m.added) Clear(game, m); }
+                foreach (var m in l.OrderBy(m => m.on ? 1 : 0)) { Put(game, m, l, log); if (m.added) Clear(game, m); }
                 l.RemoveAll(m => m.added); Close(game, l); log("the other mods are as they were" + (l.Count > 0 ? ", but not " + string.Join(", ", l.Select(m => m.id)) : ""));
             }
         }

@@ -13,22 +13,30 @@ Free, for anyone who owns the game. &nbsp; [Download](../../releases/latest) · 
 - **A new light**, on DirectX 12: sun and moon with shadows, a real day and night, street lamps, lit windows, open doors that light the ground in front of the house, water that reflects, rain, fog and snow that settles.
 - **A living world**: wind in the trees, falling leaves, smoking chimneys, footprints in the snow, butterflies, a thunderstorm now and then, eyes that shine in the dark, and no two beasts alike. One tick in the options turns it all off.
 - **A sharp and steady picture**, with a smooth zoom and a smooth walk, at any resolution, up to 4K and ultrawide.
-- **The world map** painted again, as large as your screen.
-- **Characters, monsters, weapons and the game's own windows** sharper: the original art at twice the resolution.
+- **The world map** painted again, as large as your screen, with a zoom.
+- **Characters, monsters, armour and weapons** repainted at twice the resolution, and the game's own windows made sharper.
 - **New menus**: start page, hero selection, loading screens, options and mouse pointers, made for 4K and ultrawide too.
 - **The logos, the intro and the films** in 4K at 60 frames per second, with their original sound.
 - **A new 3D model for the wood elf** (optional, off unless you choose it: see the known problems).
 - **Nine languages**: English, Italian, German, French, Spanish, Polish, Czech, Japanese and Portuguese. One button in the launcher, *Language*, changes the whole game, our options and the launcher together.
 - **The same game underneath**: rules and balance are untouched, and no original file is lost.
 
-## Two ways to play
+## Four ways to play
 
-The launcher asks which one you want, every time you play:
+Choose in the launcher, every time you play:
 
-- **Vanilla**: the game as it always was, with the new graphics. The games you already have are here.
-- **Nuova Ancaria**: all of Vanilla, plus what we add to it. It begins with five beasts of our own to ride, besides the horses: five stable keepers sell them, each in a land that suits the beast and far from where you start, for 40,000 to 50,000 gold. It keeps its saved games in a place of its own; you can bring a copy of yours there, and the originals stay where they are.
+| | On its own | With the mods you add |
+|---|---|---|
+| The game as it always was, with the new graphics | **Vanilla** | **Vanilla Modded** |
+| All of that, plus what we add to it | **Sacra Ancaria** | **Sacra Ancaria MOD** |
 
-![The five beasts of Nuova Ancaria](docs/images/beasts.jpg)
+- The games you already have are in **Vanilla**. Each way keeps its saved games in a place of its own; you can bring a copy of yours from one to another, and the originals stay where they are.
+- **Sacra Ancaria** begins with five beasts of our own to ride, besides the horses: five stable keepers sell them, each in a land that suits the beast and far from where you start, for 40,000 to 50,000 gold. 28 towns and villages have more people: they sell at the market, draw water, talk, and go home in the evening.
+- In the two ways without mods the files of other mods stay where they are, but the game does not see them.
+
+Up to version 0.9.4.1 there were two ways, and Sacra Ancaria was called *Nuova Ancaria*: your games in it are where they were.
+
+![The five beasts of Sacra Ancaria](docs/images/beasts.jpg)
 
 | | |
 |---|---|
@@ -45,31 +53,31 @@ The pictures are taken in the game, at 2560x1440.
 - **Sacred Gold** from Steam or GOG, the English edition; you can then play it in any of the nine languages. The mod does not contain the game.
 - **Windows 10 or 11**, 64 bit.
 - **A graphics card with DirectX 12.** Without one the game still runs, with the world and the light of before. I can test the mod on one PC only, with an RTX 4090: tell me how it goes on yours.
-- **About 24 GB** of free space.
+- **About 13 GB** of free space.
 
 ## Install
 
 1. Download **`SacraAncaria.exe`** from the [latest release](../../releases/latest) and open it. It is the only file you need.
-2. Press **Install**. It finds the game, downloads about 23 GB and puts everything in its place. If you stop it or the connection drops, it goes on from there the next time.
+2. Press **Install**. It finds the game, downloads about 12 GB and puts everything in its place. If you stop it or the connection drops, it goes on from there the next time.
 3. Press **Play**. The first start takes about a minute more.
 
-From then on there is an icon, *Sacra Ancaria*, on your desktop: open it to play, to change between Vanilla and Nuova Ancaria, to read the news. When there is a new version it tells you, and one press brings it. You can also start the game from Steam or GOG as always.
+From then on there is an icon, *Sacra Ancaria*, on your desktop: open it to play, to choose the way, to read the news. When there is a new version it tells you, and one press brings it. You can also start the game from Steam or GOG as always.
 
 If you prefer to download by hand, get all the `.bin` files that the notes of the release list (those that did not change are in an earlier release, and the notes link to it) and put them in the same folder as the launcher: it uses those.
 
 ## Remove
 
-Open the launcher, press **Help**, then **Remove**: the game goes back to exactly what it was. The games you saved in Nuova Ancaria stay in the folder `remaster\nuova_ancaria\save`, in case you come back. The files the launcher replaced are in the folder `Sacra Ancaria - backup` inside the game: please leave it there until then.
+Open the launcher, press **Help**, then **Remove**: the game goes back to exactly what it was. The games you saved in the other ways stay in the folder `remaster` (`nuova_ancaria\save`, `nuova_ancaria_mod\save` and `vanilla_mod\save`), in case you come back. The files the launcher replaced are in the folder `Sacra Ancaria - backup` inside the game: please leave it there until then.
 
 ## Keys
 
 | Key | |
 |---|---|
-| F11 | the new light off and on: the "before and after" (F10 if you have Sacred Gear, whose mods open with F11) |
-| Shift+F11 | starts or stops the snow (Shift+F10 with Sacred Gear) |
+| F10 | the new light off and on: the "before and after" |
+| Shift+F10 | changes the weather: snow, rain, thunderstorm, blizzard, fog, clear sky, and the game's own again |
 | Alt+Enter | full screen or window |
 | Ctrl+B | a clean picture, in the folder `Capture` |
-| M | the world map: drag it with the right mouse button, hold the left one on a place to see it from close |
+| M | the world map: drag it with the right mouse button, zoom with the wheel, hold the left button on a place to see it from close |
 
 Everything else is in the options of the game, in the main menu or while playing: resolution, full screen, borderless or window, monitor, sharpness, light, snow, frame rate, films. Resolution, monitor and interface size change when the game starts again, the rest at once. Over the whole screen the world waits while you are in another program (not in network games). The launcher keeps your choices when you repair, update or install again.
 
@@ -83,7 +91,7 @@ Everything else is in the options of the game, in the main menu or while playing
 
 **Do my savegames still work?** Yes. The mod does not touch them, nor `Settings.cfg`.
 
-**Where do I buy the beasts?** In Nuova Ancaria, from five stable keepers of the game. You can look for them yourself, or open this:
+**Where do I buy the beasts?** In Sacra Ancaria, from five stable keepers of the game. You can look for them yourself, or open this:
 
 <details><summary>Show me where</summary>
 
@@ -103,9 +111,9 @@ Each of them is sold once in a game, so take care of it. The skill Trading lower
 
 **How do I play in my language?** In the launcher press **Language** and choose it: the game, our options and the launcher change together, and you can change back whenever you like. The game's texts belong to the game, so we do not hand them out. If your copy lacks the language you want, the launcher opens the page of the language pack for Sacred on ModDB (1.4 GB): download it, and the launcher finds it and takes only the language you chose. English, Italian, German and Spanish have voices of their own; in the other languages you hear those that your game has. **Remove** takes away what it added.
 
-**Does it work online?** Not tested yet. For online games, for now, remove the mod or try it with friends who know, and always in Vanilla: whoever plays with you does not have the beasts of Nuova Ancaria.
+**Does it work online?** Not tested yet. For online games, for now, remove the mod or try it with friends who know, and always in Vanilla: whoever plays with you does not have the beasts of Sacra Ancaria.
 
-**Does it work with other mods?** The launcher has a page for them, **Other mods**: it recognizes those you already have and switches each of them on and off, and it adds the ones you download (a zip, rar or 7z file: drag it in). Sacred Gear, also by kirides, starts together with our engine, as it does with SacredBild; we have not tried each of its mods. The game's own files never change, and a skin or a set of windows that you add is not covered by our pictures. Mods that bring graphics of their own (SacredBild, Ancaria Reforged, dgVoodoo2 and others) cannot run together with this one: the launcher puts them aside, and Remove puts them back. ReBorn is a game apart, with its own program: it stays as it is, without our graphics.
+**Does it work with other mods?** Yes, in *Vanilla Modded* and in *Sacra Ancaria MOD*. The launcher has a page for them, **Other mods**: it recognizes those you already have and switches each of them on and off, and it adds the ones you download (a zip, rar or 7z file: drag it in). Sacred Gear, also by kirides, starts together with our engine, as it does with SacredBild; we have not tried each of its mods. The game's own files never change, and a skin or a set of windows that you add is not covered by our pictures. Mods that bring graphics of their own (SacredBild, Ancaria Reforged, dgVoodoo2 and others) cannot run together with this one: the launcher puts them aside, and Remove puts them back. ReBorn is a game apart, with its own program: it stays as it is, without our graphics.
 
 **Steam repaired or updated the game and the mod is gone.** Open the launcher: it notices, and one press puts the files back.
 
@@ -114,13 +122,12 @@ Each of them is sold once in a game, so take care of it. The skill Trading lower
 ## Known problems
 
 - **Wood elf:** some of the game's armours do not fit the new model yet, and the body shows through in places. So she stays as in the game unless you choose the new one, in the launcher under **Help**.
-- **Characters and monsters** have the skins of the original game made sharper, but their shapes are still the original ones.
+- **Characters and monsters** have finer pictures, which shows only from very close: their shapes are still those of the original game.
 - **A graphics card that stops:** on a player's laptop (RTX 4050) the card stopped within a second after the game came back from a film or from the map, most likely while it went from rest to full power. Should yours stop, the game says so and closes. From the next start on it uses the card more carefully and, since 0.9.2, asks an NVIDIA card to stay awake while the game is open. If it stops again, please send me the report (*Help*): it says what the card was doing. On a laptop this can help too: NVIDIA Control Panel, *Manage 3D settings*, `Sacred.exe`, *Power management mode*, *Prefer maximum performance*.
 - **The German edition** of the game, which has a program file of its own, is accepted but has not been tried. Other editions are refused. This has nothing to do with the language you play in.
 - **Polish, Czech, Japanese and Portuguese:** I wrote the words that are ours (options, messages, the launcher) with an AI, and no native speaker has read them yet. If something sounds wrong, please tell me.
 - **The settings panel** (a small program, next to the game) is only in Italian for now, and is installed only if you choose Italian. The options inside the game are in all nine languages.
 - **Online play** has not been tested.
-- **Parts of the world** may still show the original art here and there: the last buildings and objects come with the next version.
 
 Found something else? Open an [issue](../../issues), if you can with a picture (Ctrl+B) and the file that the launcher prepares for you (**Help**, *Do you want to ask us for a hand?*): it never contains your game keys. Please never attach `Settings.cfg` yourself: they are in there.
 
@@ -145,9 +152,9 @@ Sacred was created by Ascaron. This is an unofficial fan project; all rights to 
 
 **Sacra Ancaria è un remaster grafico di Sacred Gold, di Bardur.** Gratis, per chi possiede il gioco: mondo ridipinto al doppio della risoluzione, luce nuova con giorno e notte, un mondo più vivo (orme nella neve, camini, foglie, temporali), mappa del mondo a tutto schermo, menu e filmati rifatti.
 
-**Installare:** scarica **`SacraAncaria.exe`** dall'[ultima versione](../../releases/latest), aprilo e premi **Installa**. È l'unico file che ti serve: trova il gioco da solo, scarica il resto (circa 23 GB) e lo mette al suo posto. Poi premi **Gioca**. Sul desktop resta l'icona «Sacra Ancaria», per giocare, leggere le novità e aggiornare.
+**Installare:** scarica **`SacraAncaria.exe`** dall'[ultima versione](../../releases/latest), aprilo e premi **Installa**. È l'unico file che ti serve: trova il gioco da solo, scarica il resto (circa 12 GB) e lo mette al suo posto. Poi premi **Gioca**. Sul desktop resta l'icona «Sacra Ancaria», per giocare, leggere le novità e aggiornare.
 
-**Due modi di giocare**, si sceglie nel launcher: **Vanilla** è il gioco di sempre con la grafica nuova; **Nuova Ancaria** ha in più le nostre aggiunte, a cominciare da cinque bestie da cavalcare, in vendita da cinque stallieri lontani dall'inizio (40-50 mila monete; dove, è scritto più su, in *Where do I buy the beasts?*), e le sue partite stanno separate dalle altre.
+**Quattro modi di giocare**, si sceglie nel launcher: **Vanilla** è il gioco di sempre con la grafica nuova; **Sacra Ancaria** ha in più le nostre aggiunte: cinque bestie da cavalcare, in vendita da cinque stallieri lontani dall'inizio (40-50 mila monete; dove, è scritto più su, in *Where do I buy the beasts?*), e 28 fra città e villaggi pieni di gente. **Vanilla Modded** e **Sacra Ancaria MOD** sono le stesse due con le mod che aggiungi tu. Ogni modo tiene le sue partite. Fino alla 0.9.4.1 Sacra Ancaria si chiamava *Nuova Ancaria*: le partite sono dov'erano.
 
 **Togliere:** nel launcher, **Aiuto** e poi **Togli**: il gioco torna esattamente com'era.
 
@@ -157,10 +164,10 @@ Sacred was created by Ascaron. This is an unofficial fan project; all rights to 
 
 **La lingua:** nel launcher premi **Lingua** e scegli: gioco, opzioni e launcher cambiano insieme. Sono nove: inglese, italiano, tedesco, francese, spagnolo, polacco, ceco, giapponese e portoghese; le voci sono tradotte in italiano, tedesco e spagnolo. I testi sono del gioco e non li distribuiamo noi: se al tuo manca la lingua che vuoi, il launcher ti apre la pagina del pacchetto lingue su ModDB (1,4 GB) e poi prende da lì solo quella.
 
-**Tasti:** F11 luce prima e dopo, Maiusc+F11 neve (F10 e Maiusc+F10 se hai Sacred Gear), Alt+Invio schermo intero o finestra, Ctrl+B foto, M mappa del mondo (si trascina col tasto destro). Il resto è nelle opzioni del gioco.
+**Tasti:** F10 luce prima e dopo, Maiusc+F10 cambia il tempo (neve, pioggia, temporale, tormenta, nebbia, sereno), Alt+Invio schermo intero o finestra, Ctrl+B foto, M mappa del mondo (si trascina col tasto destro, la rotella avvicina). Il resto è nelle opzioni del gioco.
 
 **È una beta:** sul mio PC funziona tutto, adesso serve provarla sui vostri. Se qualcosa non va, in **Aiuto** il launcher prepara il file da mandarmi, e **Togli** rimette sempre il gioco com'era. La 1.0 arriverà da sola, col bottone *Aggiorna*.
 
-**Altre mod:** il launcher riconosce quelle che hai già, le accende e le spegne, e aggiunge quelle che scarichi. Non cambia mai i file del gioco.
+**Altre mod:** il launcher riconosce quelle che hai già, le accende e le spegne, e aggiunge quelle che scarichi; valgono in Vanilla Modded e in Sacra Ancaria MOD. Non cambia mai i file del gioco.
 
-**Da sapere:** qua e là il mondo può avere ancora il disegno originale (gli ultimi edifici e oggetti arrivano con la prossima versione); il gioco online non è ancora stato provato; con alcune armature il nuovo modello dell'elfa silvana lascia vedere il corpo attraverso (per questo resta quella del gioco, finché non scegli la nuova in **Aiuto**).
+**Da sapere:** il gioco online non è ancora stato provato; con alcune armature il nuovo modello dell'elfa silvana lascia vedere il corpo attraverso (per questo resta quella del gioco, finché non scegli la nuova in **Aiuto**).

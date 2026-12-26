@@ -1,4 +1,5 @@
 #include "font_shadow.h"
+#include "accents.h"
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/surface.h"
 #include "ddraw9/gpu.h"
@@ -18,6 +19,7 @@
 #include <atomic>
 #include <mutex>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 #include <string>
 #include <memory>
@@ -185,6 +187,14 @@ namespace
     };
     Gdi g_gdi;
 
+    // Where `g` lies in the page's pixels. The game's rows are one pixel closer than the cells are high: the end of the tails of one lies in the first
+    // row of the next, which is blank above the letters (drawn from (1, 1)).
+    RECT cellOf(const Page& page, const Glyph& g)
+    {
+        const auto at = [&](int v) { return std::min(page.size, static_cast<int>(std::lround(v * page.scale))); };
+        return {at(g.dstX), at(g.dstY), at(g.dstX + g.w), std::min(page.size, std::max(at(g.dstY + g.h), at(g.dstY + g.h - 1) + static_cast<int>(std::lround(page.scale))))};
+    }
+
     // Draws `g` at `page.scale` into the page's pixels. g_lock held.
     void renderImpl(Page& page, const Glyph& g);
     void render(Page& page, const Glyph& g)
@@ -210,22 +220,25 @@ namespace
         {
             return;
         }
-        std::memset(g_gdi.bits, 0, size_t(g_gdi.size) * g_gdi.size * 4);
         HGDIOBJ old = SelectObject(g_gdi.dc, font);
         SetTextColor(g_gdi.dc, 0xFFFFFF);
         SetBkColor(g_gdi.dc, 0);
         SetBkMode(g_gdi.dc, OPAQUE);
         // As the game: the rectangle measured from (1, 1), then the character drawn into it.
         const int origin = static_cast<int>(std::lround(s));
-        RECT r = {origin, origin, static_cast<LONG>(std::lround(64.0f * s)), static_cast<LONG>(std::lround(64.0f * s))};
-        DrawTextW(g_gdi.dc, &g.ch, 1, &r, DT_SINGLELINE | DT_CALCRECT);
-        DrawTextW(g_gdi.dc, &g.ch, 1, &r, DT_SINGLELINE);
-        GdiFlush();
+        const RECT r = {origin, origin, static_cast<LONG>(std::lround(64.0f * s)), static_cast<LONG>(std::lround(64.0f * s))};
+        const Accents::Canvas canvas = {g_gdi.dc, g_gdi.bits, g_gdi.size};
+        if (const Accents::Made made = Accents::of(g_gdi.dc, g.ch))
+        {
+            Accents::draw(canvas, made, r);
+        }
+        else
+        {
+            canvas.write(&g.ch, 1, r);
+        }
         SelectObject(g_gdi.dc, old);
         // The cell, scaled: the same scaled rectangle out of the drawing and into the page.
-        const int x0 = static_cast<int>(std::lround(g.dstX * s)), y0 = static_cast<int>(std::lround(g.dstY * s));
-        const int x1 = std::min(page.size, static_cast<int>(std::lround((g.dstX + g.w) * s)));
-        const int y1 = std::min(page.size, static_cast<int>(std::lround((g.dstY + g.h) * s)));
+        const auto [x0, y0, x1, y1] = cellOf(page, g);
         const int sx = static_cast<int>(std::lround(g.srcX * s)), sy = static_cast<int>(std::lround(g.srcY * s));
         for (int y = y0; y < y1; ++y)
         {
@@ -240,8 +253,8 @@ namespace
                     const uint32_t p = g_gdi.bits[size_t(srcRow) * g_gdi.size + srcCol];
                     gray = ((p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF)) / 3;
                 }
-                // White, the gray level as alpha (the game's 16-bit page does the same in 4 bits).
-                out[x] = gray << 24 | 0x00FFFFFF;
+                // White, the gray level as alpha (the game's 16-bit page does the same in 4 bits), beside what a neighbour has there.
+                out[x] = std::max(out[x], gray << 24 | 0x00FFFFFF);
             }
         }
         page.dirty = true;
@@ -396,6 +409,22 @@ namespace
             pageTexture({&surface, int(surface.width()), int(surface.height())}));
     }
 
+    // A texture of the game's, if it is one of the pages: otherwise its key is null.
+    Host hostOf(IDirectDrawSurface7* page)
+    {
+        if (page && Config::ui.nativeFonts && Config::ddraw.nvrhi)
+        {
+            const DDrawRhi::Surface* s = DDrawRhi::Surface::from(page);
+            return s && s->fontPage() ? Host{s, int(s->width()), int(s->height())} : Host{};
+        }
+        if (page && Config::ui.nativeFonts && Config::ddraw.d3d9)
+        {
+            const DDraw9::Surface* s = DDraw9::Surface::from(page);
+            return s && s->fontPage() ? Host{s, int(s->width()), int(s->height())} : Host{};
+        }
+        return {};
+    }
+
     void pageGone(const void* surface)
     {
         std::scoped_lock lock(g_lock);
@@ -423,7 +452,9 @@ namespace
     // itself on its first call (writing over this hook): put back, the function it resolved to called from then on.
     int WINAPI hookDrawTextW(HDC dc, LPCWSTR text, int count, LPRECT rect, UINT format)
     {
-        const int result = g_origDrawTextW(dc, text, count, rect, format);
+        // A letter the face lacks is measured, and drawn here, as what stands in its place; its accent comes with the copy (renderImpl).
+        const Accents::Made made = text && count == 1 ? Accents::of(dc, text[0]) : Accents::Made{};
+        const int result = g_origDrawTextW(dc, made ? made.letters : text, made ? made.count : count, rect, format);
         if (*g_drawTextWSlot != &hookDrawTextW)
         {
             g_origDrawTextW = *g_drawTextWSlot;
@@ -440,14 +471,13 @@ namespace
     // character and the font selected, for the copy.
     int WINAPI hookDrawTextA(HDC dc, LPCSTR text, int count, LPRECT rect, UINT format)
     {
-        const int result = g_origDrawTextA(dc, text, count, rect, format);
-        if (text && count == 1 && !(format & DT_CALCRECT))
+        wchar_t ch = 0;
+        const bool one = text && count == 1 && MultiByteToWideChar(CP_ACP, 0, text, 1, &ch, 1) == 1;
+        const Accents::Made made = one ? Accents::of(dc, ch) : Accents::Made{};
+        const int result = made ? DrawTextW(dc, made.letters, made.count, rect, format) : g_origDrawTextA(dc, text, count, rect, format);
+        if (one && !(format & DT_CALCRECT))
         {
-            wchar_t ch = 0;
-            if (MultiByteToWideChar(CP_ACP, 0, text, 1, &ch, 1) == 1)
-            {
-                t_current = {static_cast<HFONT>(GetCurrentObject(dc, OBJ_FONT)), ch};
-            }
+            t_current = {static_cast<HFONT>(GetCurrentObject(dc, OBJ_FONT)), ch};
         }
         return result;
     }
@@ -478,6 +508,11 @@ namespace
         g.h = *reinterpret_cast<const uint16_t*>(srcRect + 3);
         g.dstX = dstPos[0];
         g.dstY = dstPos[1];
+        if (Config::debug.uiTrace)
+        {
+            LOG("UiTrace: glyph U+{:04X} font height {} width {} weight {}: cell {},{} {}x{} to {},{} of page {}", static_cast<unsigned>(g.ch), g.font.lfHeight,
+                g.font.lfWidth, g.font.lfWeight, g.srcX, g.srcY, g.w, g.h, g.dstX, g.dstY, page);
+        }
         std::scoped_lock lock(g_lock);
         g_stats.glyphs++;
         g_generation.fetch_add(1, std::memory_order_release);
@@ -490,10 +525,31 @@ namespace
         {
             page9->setFontPage(true);
         }
-        // A cell used again replaces its old glyph.
-        std::erase_if(p.glyphs, [&](const Glyph& o) { return o.dstX == g.dstX && o.dstY == g.dstY; });
+        const bool drawn = !p.pixels.empty() && p.scale == uiScale();
+        // A cell used again replaces its old glyph; the neighbours whose ends lie in it are drawn again.
+        const auto old = std::find_if(p.glyphs.begin(), p.glyphs.end(), [&](const Glyph& o) { return o.dstX == g.dstX && o.dstY == g.dstY; });
+        if (old != p.glyphs.end())
+        {
+            const RECT was = cellOf(p, *old);
+            p.glyphs.erase(old);
+            if (drawn)
+            {
+                for (LONG y = was.top; y < was.bottom; ++y)
+                {
+                    std::fill(p.pixels.begin() + y * p.size + was.left, p.pixels.begin() + y * p.size + was.right, 0x00FFFFFFu);
+                }
+                for (const Glyph& o : p.glyphs)
+                {
+                    const RECT r = cellOf(p, o);
+                    if (r.left < was.right && r.right > was.left && r.top < was.bottom && r.bottom > was.top)
+                    {
+                        render(p, o);
+                    }
+                }
+            }
+        }
         p.glyphs.push_back(g);
-        if (!p.pixels.empty() && p.scale == uiScale())
+        if (drawn)
         {
             render(p, g);
         }
@@ -514,6 +570,64 @@ namespace
         addGlyph(dst, dstPos, srcRect);
         t_current = {};
     }
+}
+
+float FontShadow::showTail(IDirectDrawSurface7* page, float& top, float& bottom, float& v0, float& v1, float high)
+{
+    const Host host = hostOf(page);
+    const float s = uiScale();
+    if (!host.key || s <= 1.0f)
+    {
+        return 0.0f;
+    }
+    constexpr float eps = 0.02f;
+    const float size = static_cast<float>(host.height), t0 = v0 * size, t1 = v1 * size;
+    if (std::fabs(t0 - std::floor(t0) - 0.5f) > eps || std::fabs(t1 - std::round(t1)) > eps || t1 - t0 < 4.0f || std::fabs(t1 - t0 + 2.5f - high) > 0.1f)
+    {
+        return 0.0f;
+    }
+    // The rows render() has put there, in the game's.
+    Page shape;
+    shape.scale = s;
+    shape.size = static_cast<int>(std::lround(std::max(host.width, host.height) * s));
+    Glyph g = {};
+    g.dstY = static_cast<int>(std::floor(t0));
+    g.h = static_cast<int>(std::lround(t1 - t0 + 2.5f));
+    const RECT cell = cellOf(shape, g);
+    const float from = (cell.top + std::round(s)) / s, to = cell.bottom / s, pixels = (bottom - top) / (t1 - t0);
+    top += (from - t0) * pixels;
+    bottom += (to - t1) * pixels;
+    v0 = from / size;
+    v1 = to / size;
+    return 0.5f / s;
+}
+
+bool FontShadow::secondColon(IDirectDrawSurface7* page, float x, float y, float u, float v)
+{
+    struct Quad
+    {
+        IDirectDrawSurface7* page;
+        float x, y, u, v;
+    };
+    thread_local Quad t_last = {};
+    const Quad last = std::exchange(t_last, {page, x, y, u, v});
+    if (!page || last.page != page || last.u != u || last.v != v || last.y != y || x <= last.x || x > last.x + 10.0f)
+    {
+        return false;
+    }
+    const Host host = hostOf(page);
+    if (!host.key)
+    {
+        return false;
+    }
+    std::scoped_lock lock(g_lock);
+    const auto it = g_pages.find(host.key);
+    if (it == g_pages.end())
+    {
+        return false;
+    }
+    const int column = static_cast<int>(u * static_cast<float>(host.width)), row = static_cast<int>(v * static_cast<float>(host.height));
+    return std::any_of(it->second.glyphs.begin(), it->second.glyphs.end(), [&](const Glyph& g) { return g.dstX == column && g.dstY == row && g.ch == L':'; });
 }
 
 void FontShadow::install()

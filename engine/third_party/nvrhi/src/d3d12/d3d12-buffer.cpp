@@ -290,6 +290,7 @@ namespace nvrhi::d3d12
             return m_ClearUAV;
 
         m_ClearUAV = m_Resources.shaderResourceViewHeap.allocateDescriptor();
+        const auto writing = m_Resources.shaderResourceViewHeap.writing();
         createUAV(m_Resources.shaderResourceViewHeap.getCpuHandle(m_ClearUAV).ptr, Format::R32_UINT,
             EntireBuffer, ResourceType::TypedBuffer_UAV);
         m_Resources.shaderResourceViewHeap.copyToShaderVisibleHeap(m_ClearUAV);
@@ -650,16 +651,16 @@ namespace nvrhi::d3d12
         }
         commitBarriers();
 
-        commitDescriptorHeaps();
-
         DescriptorIndex clearUAV = b->getClearUAV();
         assert(clearUAV != c_InvalidDescriptorIndex);
+
+        commitDescriptorHeaps();    // sacred-bild: after the view is made, which may grow the heap
 
         m_Instance->referencedResources.push_back(b);
 
         const uint32_t values[4] = { clearValue, clearValue, clearValue, clearValue };
         m_ActiveCommandList->commandList->ClearUnorderedAccessViewUint(
-            m_Resources.shaderResourceViewHeap.getGpuHandle(clearUAV),
+            m_HeapSRVetc.at(clearUAV),
             m_Resources.shaderResourceViewHeap.getCpuHandle(clearUAV),
             b->resource, values, 0, nullptr);
     }

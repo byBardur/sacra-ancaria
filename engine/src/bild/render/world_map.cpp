@@ -16,6 +16,7 @@
 #include "sig.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <optional>
 #include <vector>
@@ -62,14 +63,42 @@ namespace
     constexpr int kJump = 48;                                   // a scroll of the game's own beyond this is a place it wants shown
 
     bool g_installed = false;
-    // The view: the map's point in the screen's corner. Lives while the map is open.
-    float g_x = 0.0f, g_y = 0.0f;
+    // The view: the map's point in the screen's corner, and how much larger the map is than the game shows it. Lives while the map is open.
+    float g_x = 0.0f, g_y = 0.0f, g_zoom = 1.0f;
+    float g_zoomTo = 1.0f;                      // where the wheel sent it
+    std::atomic<int> g_wheel{0};                // from the window's thread, in WM_MOUSEWHEEL units
+    // What the pointer was on when the wheel began to turn, and where the pointer was. It comes back under it as soon as the sheet's edges let it.
+    struct Hold
+    {
+        float mapX = 0.0f, mapY = 0.0f, x = 0.0f, y = 0.0f, left = 0.0f;     // left: seconds it is still held
+    };
+    Hold g_hold;
+    constexpr float kHeld = 0.7f;
+    constexpr float kNotch = 1.22f;             // a wheel notch
+    constexpr float kFollow = 13.0f;            // how fast the view follows it: this much of what is left, a second
+    constexpr float kFinest = 4.0f;             // the painting's points for one of the map's: larger is not finer
+    constexpr float kAround = 1.045f;           // the whole sheet and a little of the table around it
     bool g_open = false;
     int g_left[2] = {};             // the scroll the window was left with
     bool g_dragging = false;
     float g_grabX = 0.0f, g_grabY = 0.0f;       // the cursor at the last frame
     int g_lensAt[2] = {};                       // what the lens shows, on the map
     LONGLONG g_tick = 0;
+
+    // What the game puts on its map: pictures and lines much smaller than its tiles.
+    constexpr float kSymbolMost = 96.0f, kSymbolLeast = 6.0f;   // the map's pixels; what is smaller is no place to point at
+    struct Symbol
+    {
+        float x, y, halfX, halfY;       // on the map
+    };
+    std::vector<Symbol> g_symbols, g_symbolsNow;        // of the last frame and of this one
+    const Symbol* g_pointed = nullptr;                  // the one of g_symbols the pointer is on
+    // A row of pictures side by side is a word: it stays together.
+    struct Row
+    {
+        float x = 0.0f, y = 0.0f, right = -1e9f, line = -1e9f;
+    };
+    Row g_row;
 
     // While the game's window draws.
     bool g_drawing = false, g_last = false, g_after = false, g_inLens = false, g_carrying = false;
@@ -83,6 +112,7 @@ namespace
         UiCanvas::Frame frame;
         UiCanvas::Bounds region;        // of the screen
     };
+    Pass g_pass{};                      // the one being drawn
 
     bool sizeKnown(cUI_Control2* map)
     {
@@ -96,11 +126,21 @@ namespace
 
     float width() { return static_cast<float>(Resolution::width()); }
     float height() { return static_cast<float>(Resolution::height()); }
-    float scale() { return Mappa::fit(0, 0, static_cast<uint32_t>(Resolution::width()), static_cast<uint32_t>(Resolution::height())).scale; }
+    // The screen's pixels for one of the canvas', and for one of the map's.
+    float canvasScale() { return Mappa::fit(0, 0, static_cast<uint32_t>(Resolution::width()), static_cast<uint32_t>(Resolution::height())).scale; }
+    float scale() { return canvasScale() * g_zoom; }
+    // The symbols, against the canvas: from afar still readable, close by not over half the country.
+    float symbolZoom() { return std::pow(g_zoom, g_zoom < 1.0f ? 0.35f : 0.25f); }
+    float smallest()
+    {
+        const float s = canvasScale() * kAround;
+        return std::min({1.0f, width() / (Mappa::kWide * s), height() / (Mappa::kHigh * s)});
+    }
+    float largest() { return std::max(1.6f, kFinest / canvasScale()); }
 
     WorldMap::Canvas canvasNow()
     {
-        const float s = scale();
+        const float s = canvasScale();
         return {s, std::floor((width() - kWide * s) * 0.5f), std::floor((height() - kHigh * s) * 0.5f)};
     }
 
@@ -115,16 +155,15 @@ namespace
         g_y = std::round(g_y * s) / s;
     }
 
-    // The scroll the game's window would have for this view, in the canvas.
-    float scrollX() { const auto c = canvasNow(); return g_x + c.left / c.scale; }
-    float scrollY() { const auto c = canvasNow(); return g_y + c.top / c.scale; }
+    // The scroll the game's window would have for this view: the same in the middle.
+    float scrollX() { return g_x + width() * 0.5f / scale() - kWide * 0.5f; }
+    float scrollY() { return g_y + height() * 0.5f / scale() - kHigh * 0.5f; }
 
     // The game's window scrolled to a place of its own choice (opened, a quest chosen): the view follows.
     void follow(cUI_Control2* map)
     {
-        const auto c = canvasNow();
-        g_x = scrollOf(map, kScrollX) - c.left / c.scale;
-        g_y = scrollOf(map, kScrollY) - c.top / c.scale;
+        g_x = scrollOf(map, kScrollX) + kWide * 0.5f - width() * 0.5f / scale();
+        g_y = scrollOf(map, kScrollY) + kHigh * 0.5f - height() * 0.5f / scale();
         keepInside();
     }
 
@@ -140,12 +179,13 @@ namespace
     Pass passFor(cUI_Control2* map, float x0, float y0, float x1, float y1)
     {
         const auto c = canvasNow();
-        const float midX = g_x + (x0 + x1) * 0.5f / c.scale, midY = g_y + (y0 + y1) * 0.5f / c.scale;
+        const float s = scale();
+        const float midX = g_x + (x0 + x1) * 0.5f / s, midY = g_y + (y0 + y1) * 0.5f / s;
         Pass p;
         // Not beyond the map's edges, where the game's window does not go either: its border's width there had no symbols before.
         p.scrollX = std::clamp(static_cast<int>(std::lround(midX)) - kWide / 2, 0, std::max(sizeOf(map, kSizeX) - kWide, 0));
         p.scrollY = std::clamp(static_cast<int>(std::lround(midY)) - kHigh / 2, 0, std::max(sizeOf(map, kSizeY) - kHigh, 0));
-        p.frame = {p.scrollX - scrollX(), p.scrollY - scrollY(), true};
+        p.frame = {((p.scrollX - g_x) * s - c.left) / c.scale, ((p.scrollY - g_y) * s - c.top) / c.scale, true, g_zoom};
         p.region = {x0, y0, x1, y1};
         return p;
     }
@@ -167,27 +207,58 @@ namespace
     struct Grid
     {
         int columns, rows;
+        UiCanvas::Bounds sheet;         // what of the screen shows map
         int count() const { return columns * rows; }
         void rect(int n, float& x0, float& y0, float& x1, float& y1) const
         {
             const int c = n % columns, r = n / columns;
-            x0 = std::floor(width() * c / columns);
-            x1 = std::floor(width() * (c + 1) / columns);
-            y0 = std::floor(height() * r / rows);
-            y1 = std::floor(height() * (r + 1) / rows);
+            const float w = sheet.right - sheet.left, h = sheet.bottom - sheet.top;
+            x0 = sheet.left + std::floor(w * c / columns);
+            x1 = sheet.left + std::floor(w * (c + 1) / columns);
+            y0 = sheet.top + std::floor(h * r / rows);
+            y1 = sheet.top + std::floor(h * (r + 1) / rows);
         }
         int at(float x, float y) const
         {
-            const int c = std::clamp(static_cast<int>(x * columns / width()), 0, columns - 1), r = std::clamp(static_cast<int>(y * rows / height()), 0, rows - 1);
-            return r * columns + c;
+            const auto part = [](float at, float from, float to, int count) { return std::clamp(static_cast<int>((at - from) * count / std::max(to - from, 1.0f)), 0, count - 1); };
+            return part(y, sheet.top, sheet.bottom, rows) * columns + part(x, sheet.left, sheet.right, columns);
         }
     };
     Grid grid()
     {
         const float s = scale();
-        // A symbol's half within the border is still drawn whole: a little less than the inside.
-        const auto parts = [](float shown, float inside) { return std::max(1, static_cast<int>(std::ceil(shown / (inside - 24.0f)))); };
-        return {parts(width() / s, kInRight - kInLeft), parts(height() / s, kInBottom - kInTop)};
+        Grid g;
+        g.sheet = {std::floor(std::max(-g_x * s, 0.0f)), std::floor(std::max(-g_y * s, 0.0f)), std::ceil(std::min((Mappa::kWide - g_x) * s, width())),
+            std::ceil(std::min((Mappa::kHigh - g_y) * s, height()))};
+        // A symbol's half within the border is still drawn whole, as large as it is against the map: a little less than the inside.
+        const float grown = 24.0f * std::max(symbolZoom() / g_zoom, 1.0f);
+        const auto parts = [&](float shown, float inside) { return std::max(1, static_cast<int>(std::ceil(shown / (inside - grown)))); };
+        g.columns = parts((g.sheet.right - g.sheet.left) / s, kInRight - kInLeft);
+        g.rows = parts((g.sheet.bottom - g.sheet.top) / s, kInBottom - kInTop);
+        return g;
+    }
+
+    // The symbol at a point of the screen, as large as it is drawn there: larger than the window knows when the map is seen from afar.
+    const Symbol* symbolAt(float x, float y)
+    {
+        const float grown = symbolZoom() / g_zoom, s = scale();
+        if (grown <= 1.0f)
+        {
+            return nullptr;
+        }
+        const float atX = g_x + x / s, atY = g_y + y / s;
+        const Symbol* best = nullptr;
+        float closest = 1.0f;
+        for (const Symbol& it : g_symbols)
+        {
+            const float away = std::max(std::abs(atX - it.x) / (it.halfX * grown), std::abs(atY - it.y) / (it.halfY * grown));
+            if (away <= closest)
+            {
+                closest = away;
+                best = &it;
+            }
+        }
+        return best;
     }
 
     double sinceLast()
@@ -273,9 +344,31 @@ namespace
     // Dragging and scrolling at the screen's edges.
     void move(cUI_Control2* map)
     {
-        const float dt = static_cast<float>(sinceLast()), s = scale();
+        const float dt = static_cast<float>(sinceLast());
         float x, y;
         UiCanvas::cursor(x, y);
+        // The wheel: what the pointer is on stays under it.
+        g_hold.left -= dt;
+        if (const int delta = g_wheel.exchange(0))
+        {
+            if (g_hold.left <= 0.0f || std::abs(x - g_hold.x) > 6.0f || std::abs(y - g_hold.y) > 6.0f)
+            {
+                g_hold = {g_x + x / scale(), g_y + y / scale(), x, y};
+            }
+            g_hold.left = kHeld;
+            const float to = std::clamp(g_zoomTo * std::pow(kNotch, static_cast<float>(delta) / WHEEL_DELTA), smallest(), largest());
+            // On its way in or out it stops where the game shows the map.
+            g_zoomTo = (g_zoomTo < 0.999f && to > 1.0f) || (g_zoomTo > 1.001f && to < 1.0f) || std::abs(to - 1.0f) < 0.02f ? 1.0f : to;
+        }
+        if (g_zoom != g_zoomTo)
+        {
+            g_zoom *= std::pow(g_zoomTo / g_zoom, 1.0f - std::exp(-kFollow * dt));
+            g_zoom = std::abs(g_zoom / g_zoomTo - 1.0f) < 0.002f ? g_zoomTo : g_zoom;
+            g_x = g_hold.mapX - g_hold.x / scale();
+            g_y = g_hold.mapY - g_hold.y / scale();
+            g_hold.left = kHeld;
+        }
+        const float s = scale();
         const bool drags = dragged(map);
         if (drags && g_dragging)
         {
@@ -288,10 +381,11 @@ namespace
         g_edgeX = g_edgeY = 0;
         if (!drags && !carries(map))
         {
-            g_edgeX = x < 1.0f ? -1 : x > width() - 2.0f ? 1 : 0;
-            g_edgeY = y < 1.0f ? -1 : y > height() - 2.0f ? 1 : 0;
-            g_x += kEdgeSpeed * dt * g_edgeX;
-            g_y += kEdgeSpeed * dt * g_edgeY;
+            // Nowhere to go where the sheet ends on the screen.
+            g_edgeX = width() / s >= Mappa::kWide ? 0 : x < 1.0f ? -1 : x > width() - 2.0f ? 1 : 0;
+            g_edgeY = height() / s >= Mappa::kHigh ? 0 : y < 1.0f ? -1 : y > height() - 2.0f ? 1 : 0;
+            g_x += kEdgeSpeed * dt * g_edgeX / g_zoom;
+            g_y += kEdgeSpeed * dt * g_edgeY / g_zoom;
         }
     }
 
@@ -383,6 +477,7 @@ void WorldMap::onFrame()
         g_open = false;
         g_tick = 0;
         g_dragging = false;
+        g_zoom = g_zoomTo = 1.0f;
     }
     if (proxy)
     {
@@ -412,7 +507,17 @@ bool WorldMap::canvas(Canvas& out)
 
 void WorldMap::view(View& out)
 {
-    out = {g_x, g_y, scale()};
+    out = {g_x, g_y, scale(), canvasScale() * symbolZoom()};
+}
+
+bool WorldMap::wheel(int delta)
+{
+    if (!delta || !g_open || !mapWindow() || UiState::inputBlocked())
+    {
+        return false;
+    }
+    g_wheel.fetch_add(delta);
+    return true;
 }
 
 bool WorldMap::owns(const cUI_Control2* object)
@@ -424,7 +529,9 @@ bool WorldMap::owns(const cUI_Control2* object)
 void WorldMap::shown(cUI_Window2*, bool)
 {
     g_open = false;
+    g_zoom = g_zoomTo = 1.0f;
     g_controls.clear();
+    g_symbols.clear();
 }
 
 uint32_t WorldMap::render(cUI_Control2* self, void* edx, IDirect3DDevice7* device, RenderFn original)
@@ -472,6 +579,7 @@ uint32_t WorldMap::render(cUI_Control2* self, void* edx, IDirect3DDevice7* devic
     float x, y;
     UiCanvas::cursor(x, y);
     const int under = parts.at(x, y);
+    g_pointed = symbolAt(x, y);
     uint32_t result = 0;
     bool jumped = false;
     g_carrying = carries(self);
@@ -482,6 +590,8 @@ uint32_t WorldMap::render(cUI_Control2* self, void* edx, IDirect3DDevice7* devic
         float x0, y0, x1, y1;
         parts.rect(part, x0, y0, x1, y1);
         const Pass pass = passFor(self, x0, y0, x1, y1);
+        g_pass = pass;
+        g_row = {};
         g_last = part == under;
         g_after = false;
         g_drawing = true;
@@ -526,6 +636,9 @@ uint32_t WorldMap::render(cUI_Control2* self, void* edx, IDirect3DDevice7* devic
     }
     g_controls.swap(g_drawn);
     g_drawn.clear();
+    g_pointed = nullptr;
+    g_symbols.swap(g_symbolsNow);
+    g_symbolsNow.clear();
     leave(self);
     return result;
 }
@@ -554,8 +667,10 @@ uint32_t WorldMap::receiveEvent(cUI_Control2* self, void* edx, cEvent* event, Ev
     const Pass pass = passFor(self, x0, y0, x1, y1);
     scrollOf(self, kScrollX) = pass.scrollX;
     scrollOf(self, kScrollY) = pass.scrollY;
-    mouse->x = static_cast<int>(std::lround(savedX - pass.frame.x));
-    mouse->y = static_cast<int>(std::lround(savedY - pass.frame.y));
+    const Symbol* const on = symbolAt(x, y);
+    const auto inside = [](float at, int map) { return std::clamp(static_cast<int>(std::lround(at)), 0, map - 1); };
+    mouse->x = inside(on ? on->x : pass.scrollX + (savedX - pass.frame.x) / pass.frame.scale, sizeOf(self, kSizeX)) - pass.scrollX;
+    mouse->y = inside(on ? on->y : pass.scrollY + (savedY - pass.frame.y) / pass.frame.scale, sizeOf(self, kSizeY)) - pass.scrollY;
     uint32_t result;
     {
         UiCanvas::FrameScope frame{pass.frame};
@@ -583,6 +698,10 @@ int WorldMap::cursorInside(int at, int size)
         return at;
     }
     const int edge = size == kWide ? g_edgeX : g_edgeY;
+    if (g_pointed && g_last && !g_edgeX && !g_edgeY)
+    {
+        at = static_cast<int>(std::lround(size == kWide ? g_pointed->x - g_pass.scrollX : g_pointed->y - g_pass.scrollY));
+    }
     return edge < 0 ? 0 : edge > 0 ? size - 1 : std::clamp(at, 2, size - 3);
 }
 
@@ -624,21 +743,11 @@ bool WorldMap::leavesOut(DWORD fvf, const void* verts, DWORD count, UINT stride,
         }
         return true;
     }
-    if (count != 4 || !textured || !verts || !(fvf & D3DFVF_XYZRHW))
+    if (count != 4 || !verts || !(fvf & D3DFVF_XYZRHW))
     {
         return false;
     }
     const UiCanvas::Bounds r = extent(verts, count, stride);
-    if (g_carrying && std::abs(r.left + r.right - kWide) < 2.0f && std::abs(r.top + r.bottom - kHigh) < 2.0f)
-    {
-        // While the marker is carried the window has its picture in the middle: of the screen, once.
-        if (g_last)
-        {
-            UiCanvas::clearRegion();
-            moved(0.0f);
-        }
-        return !g_last;
-    }
     if (!g_buttons && (fvf & D3DFVF_DIFFUSE) && *reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(verts) + 16) == kNameBox)
     {
         if (!g_last)
@@ -651,10 +760,67 @@ bool WorldMap::leavesOut(DWORD fvf, const void* verts, DWORD count, UINT stride,
         // The name of what the pointer is on, the last thing drawn on the map: over the parts' borders, and all of it on the screen.
         const UiCanvas::Bounds screen = UiCanvas::screenBounds();
         const UiCanvas::Frame now = UiCanvas::frame();
+        int atX, atY;
+        UiCanvas::frameCursor(atX, atY);
         UiCanvas::clearRegion();
-        g_buttons.emplace(UiCanvas::Frame{now.x + std::min(0.0f, screen.right - 2.0f - r.right), now.y + std::min(0.0f, screen.bottom - 2.0f - r.bottom), false});
+        // Beside the pointer, and as large as ever whatever the map is.
+        const float boxX = now.x + atX * (now.scale - 1.0f), boxY = now.y + atY * (now.scale - 1.0f);
+        const float right = screen.right * now.scale + now.x - boxX, bottom = screen.bottom * now.scale + now.y - boxY;
+        // Where the screen ends before it does, on the pointer's other side: moved only as far as the edge, the pointer lay on it.
+        const float aside = right - 2.0f < r.right ? atX - 4.0f - r.right : 0.0f;
+        g_buttons.emplace(UiCanvas::Frame{boxX + aside, boxY + std::min(0.0f, bottom - 2.0f - r.bottom), false});
         return false;
     }
+    if (!textured)
+    {
+        return false;
+    }
+    if (g_carrying && std::abs(r.left + r.right - kWide) < 2.0f && std::abs(r.top + r.bottom - kHigh) < 2.0f)
+    {
+        // While the marker is carried the window has its picture in the middle: of the screen, once.
+        if (g_last)
+        {
+            UiCanvas::clearRegion();
+            moved(0.0f);
+        }
+        return !g_last;
+    }
     // One of the map's tiles, 256x256 each.
-    return r.right - r.left > 250.0f && r.bottom - r.top > 250.0f;
+    if (r.right - r.left > 250.0f && r.bottom - r.top > 250.0f)
+    {
+        return true;
+    }
+    const float wide = r.right - r.left, high = r.bottom - r.top;
+    if (!g_buttons && wide <= kSymbolMost && high <= kSymbolMost && std::min(wide, high) >= kSymbolLeast)
+    {
+        g_symbolsNow.push_back({g_pass.scrollX + (r.left + r.right) * 0.5f, g_pass.scrollY + (r.top + r.bottom) * 0.5f, wide * 0.5f, high * 0.5f});
+    }
+    return false;
+}
+
+void WorldMap::place(const void* verts, DWORD count, UINT stride, UiCanvas::Placement& at)
+{
+    if (g_zoom == 1.0f || g_inLens || g_after || g_buttons || !verts || !count)
+    {
+        return;
+    }
+    const UiCanvas::Bounds r = extent(verts, count, stride);
+    if (r.right - r.left > kSymbolMost || r.bottom - r.top > kSymbolMost)
+    {
+        return;
+    }
+    // It keeps its middle on the map, a word that of its first letter.
+    const float x = (r.left + r.right) * 0.5f, y = (r.top + r.bottom) * 0.5f;
+    const bool goesOn = std::abs(y - g_row.line) < 4.0f && r.left > g_row.right - 4.0f && r.left < g_row.right + 6.0f && r.bottom - r.top >= kSymbolLeast;
+    if (!goesOn)
+    {
+        g_row.x = x;
+        g_row.y = y;
+    }
+    g_row.right = r.right;
+    g_row.line = y;
+    const float to = at.scale / g_zoom * symbolZoom();
+    at.originX += g_row.x * (at.scale - to);
+    at.originY += g_row.y * (at.scale - to);
+    at.scale = to;
 }

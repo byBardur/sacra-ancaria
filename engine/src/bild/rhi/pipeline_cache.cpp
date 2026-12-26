@@ -1,4 +1,5 @@
 #include "rhi/pipeline_cache.h"
+#include "background.h"
 #include "log.h"
 
 #include <windows.h>
@@ -131,7 +132,7 @@ void Rhi::PipelineCache::save(const Identity& id, std::vector<uint8_t> data)
     Header h = headerFor(id);
     h.size = data.size();
     h.hash = hash(data.data(), data.size());
-    std::thread([h, data = std::move(data)] {
+    background([h, data = std::move(data)] {
         std::scoped_lock lock(g_writeLock);
         const std::wstring file = path(h.api);
         const std::wstring temp = file + L".tmp";
@@ -151,5 +152,5 @@ void Rhi::PipelineCache::save(const Identity& id, std::vector<uint8_t> data)
             return;
         }
         LOG("RHI: pipeline cache saved ({} KB)", data.size() / 1024);
-    }).detach();
+    });
 }

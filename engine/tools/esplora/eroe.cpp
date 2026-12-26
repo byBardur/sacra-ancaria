@@ -236,6 +236,7 @@ void Gioco::Hero::draw(const Entry& entry)
 {
     g_entry = entry;
     put(0x0C, uint32_t(1));
+    put(0x10, settings.heroType);
     put(0x7C, 0.0f);
     put(0x80, 0.0f);
     put(0x84, 0.0f);

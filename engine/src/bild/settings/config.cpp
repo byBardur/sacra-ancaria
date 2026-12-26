@@ -234,6 +234,8 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::ui.hardwareCursor = readInt(ini, L"UI", L"HardwareCursor", Config::ui.hardwareCursor) != 0;
     Config::ui.anchor = readInt(ini, L"UI", L"Anchor", Config::ui.anchor) != 0;
     Config::ui.labelScale = static_cast<float>(_wtof(readString(ini, L"UI", L"LabelScale", L"0").c_str()));
+    Config::ui.labelBand = std::clamp(readInt(ini, L"UI", L"LabelBand", Config::ui.labelBand), 0, 100);
+    Config::ui.labelShadow = std::clamp(readInt(ini, L"UI", L"LabelShadow", Config::ui.labelShadow), 0, 100);
     readPosition(ini, L"Taskbar", Config::ui.taskbar);
     readPosition(ini, L"Chat", Config::ui.chat);
     readPosition(ini, L"Inventory", Config::ui.inventory);
@@ -309,6 +311,9 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.wildlife = readInt(ini, L"Render", L"Wildlife", Config::render.wildlife) != 0;
     Config::render.leaves = readInt(ini, L"Render", L"Leaves", Config::render.leaves) != 0;
     Config::render.storms = readInt(ini, L"Render", L"Storms", Config::render.storms) != 0;
+    Config::render.rainSound = readInt(ini, L"Render", L"RainSound", Config::render.rainSound) != 0;
+    Config::render.mountSounds = readInt(ini, L"Render", L"MountSounds", Config::render.mountSounds) != 0;
+    Config::render.mountSaddle = readInt(ini, L"Render", L"MountSaddle", Config::render.mountSaddle) != 0;
     Config::render.eyes = readInt(ini, L"Render", L"Eyes", Config::render.eyes) != 0;
     Config::render.variety = readInt(ini, L"Render", L"Variety", Config::render.variety) != 0;
     Config::render.crowd = std::clamp(readInt(ini, L"Render", L"Crowd", Config::render.crowd), -1, 1);
@@ -316,6 +321,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.sharpness = std::clamp(readInt(ini, L"Render", L"Sharpness", Config::render.sharpness), 0, 100);
     Config::render.groundSharpness = std::clamp(readInt(ini, L"Render", L"GroundSharpness", Config::render.groundSharpness), 0, 100);
     Config::render.bounce = std::clamp(readInt(ini, L"Render", L"Bounce", Config::render.bounce), 0, 200);
+    Config::render.skyShade = std::clamp(readInt(ini, L"Render", L"SkyShade", Config::render.skyShade), 0, 100);
     Config::render.dayColours = std::clamp(readInt(ini, L"Render", L"DayColours", Config::render.dayColours), 0, 100);
     Config::render.smoothWalk = readInt(ini, L"Render", L"SmoothWalk", Config::render.smoothWalk) != 0;
     Config::render.groundHeights = readInt(ini, L"Render", L"GroundHeights", Config::render.groundHeights) != 0;
@@ -413,8 +419,9 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::debug.tourLoad = readInt(ini, L"Debug", L"TourLoad", Config::debug.tourLoad);
     Config::debug.eat = readInt(ini, L"Debug", L"Eat", Config::debug.eat);
     Config::debug.eatAt = readInt(ini, L"Debug", L"EatAt", Config::debug.eatAt);
-    Config::debug.silent = readInt(ini, L"Debug", L"Silent", Config::debug.silent) != 0;
+    Config::debug.silent = std::clamp(readInt(ini, L"Debug", L"Silent", Config::debug.silent), 0, 1000);
     Config::debug.lightBlink = std::max(readInt(ini, L"Debug", L"LightBlink", Config::debug.lightBlink), 0);
+    Config::debug.weatherRound = std::max(readInt(ini, L"Debug", L"WeatherRound", Config::debug.weatherRound), 0);
     Config::debug.gentleStart = readInt(ini, L"Debug", L"GentleStart", Config::debug.gentleStart) != 0;
     Config::debug.groundTrouble = readInt(ini, L"Debug", L"GroundTrouble", Config::debug.groundTrouble);
     Config::debug.slow = std::clamp(readInt(ini, L"Debug", L"Slow", Config::debug.slow), 1, 1000);      // at 8000 the driver itself gave up
@@ -439,6 +446,8 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::debug.guide.clear();
     std::ranges::transform(guide, std::back_inserter(Config::debug.guide), [](wchar_t c) { return static_cast<char>(c); });
     Config::debug.ways = readInt(ini, L"Debug", L"Ways", Config::debug.ways);
+    Config::debug.fakePad = std::clamp(readInt(ini, L"Debug", L"FakePad", Config::debug.fakePad), 0, 3);
+    Config::debug.noPointer = readInt(ini, L"Debug", L"NoPointer", Config::debug.noPointer) != 0;
     Config::debug.rain = std::clamp(readInt(ini, L"Debug", L"Rain", Config::debug.rain), -1, 100);
     Config::debug.storm = std::max(readInt(ini, L"Debug", L"Storm", Config::debug.storm), 0);
     Config::debug.day = readInt(ini, L"Debug", L"Day", Config::debug.day);
@@ -451,7 +460,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     {
         SetEnvironmentVariableW(L"ANCARIA_PACK", L"-");                     // no such file: the game's own sheets (ancaria_pack.cpp)
         Config::render.luce = Config::render.wind = Config::render.footprints = Config::render.smoke = Config::render.dust = false;
-        Config::render.wildlife = Config::render.leaves = Config::render.storms = Config::render.eyes = Config::render.variety = false;
+        Config::render.wildlife = Config::render.leaves = Config::render.storms = Config::render.eyes = Config::render.variety = Config::render.mountSounds = false;
         Config::render.snow = Config::render.sharpness = Config::render.smaa = Config::render.crowd = 0;
     }
     if (const std::wstring adapter = readString(ini, L"Debug", L"Adapter", L""); !adapter.empty())

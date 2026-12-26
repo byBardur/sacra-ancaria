@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <algorithm>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 namespace DDrawRhi::Context
@@ -213,9 +214,9 @@ namespace DDrawRhi::Context
         bool g_trackMoved = false;
     }
 
-    void trackMovedTextures(bool on)
+    bool trackMovedTextures(bool on)
     {
-        g_trackMoved = on;
+        return std::exchange(g_trackMoved, on);
     }
 
     void Cmd::moved(nvrhi::ITexture* texture)
@@ -357,6 +358,11 @@ namespace DDrawRhi::Context
 
     void Cmd::setGraphicsState(const nvrhi::GraphicsState& state)
     {
+        m_blind = !state.pipeline || std::ranges::any_of(state.bindings, [](const nvrhi::IBindingSet* set) { return !set; });
+        if (m_blind)
+        {
+            return;
+        }
         if (m_direct)
         {
             m_direct->setGraphicsState(state);
@@ -404,6 +410,10 @@ namespace DDrawRhi::Context
 
     void Cmd::draw(const nvrhi::DrawArguments& args)
     {
+        if (m_blind)
+        {
+            return;
+        }
         if (m_direct)
         {
             m_direct->draw(args);
@@ -415,6 +425,10 @@ namespace DDrawRhi::Context
 
     void Cmd::drawIndexed(const nvrhi::DrawArguments& args)
     {
+        if (m_blind)
+        {
+            return;
+        }
         if (m_direct)
         {
             m_direct->drawIndexed(args);
@@ -426,6 +440,10 @@ namespace DDrawRhi::Context
 
     void Cmd::drawIndexedIndirect(uint32_t offsetBytes, uint32_t drawCount)
     {
+        if (m_blind)
+        {
+            return;
+        }
         if (m_direct)
         {
             m_direct->drawIndexedIndirect(offsetBytes, drawCount);
@@ -438,6 +456,10 @@ namespace DDrawRhi::Context
 
     void Cmd::setPushConstants(const void* data, size_t bytes)
     {
+        if (m_blind)
+        {
+            return;
+        }
         if (m_direct)
         {
             m_direct->setPushConstants(data, bytes);
@@ -451,6 +473,10 @@ namespace DDrawRhi::Context
     void Cmd::dispatch(nvrhi::IComputePipeline* pipeline, nvrhi::IBindingSet* set, const void* push, size_t pushBytes,
         uint32_t x, uint32_t y, uint32_t z, nvrhi::ITexture* after)
     {
+        if (!pipeline || !set)
+        {
+            return;
+        }
         const DispatchArgs a = {pipeline, set, after, x, y, z, static_cast<uint32_t>(pushBytes)};
         if (m_direct)
         {

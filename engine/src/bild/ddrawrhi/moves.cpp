@@ -83,7 +83,7 @@ namespace DDrawRhi::Moves
             Maps m;
             const AncariaPack::Picture* p = AncariaPack::find("MOTI");
             uint32_t head[4] = {};
-            if (!p || p->kind != 1 || p->levels != 1 || !AncariaPack::read(*p, m.pixels, nullptr) || m.pixels.size() < sizeof(head))
+            if (!p || p->kind != 1 || p->blocks || p->levels != 1 || !AncariaPack::read(*p, m.pixels, nullptr) || m.pixels.size() < sizeof(head))
             {
                 return {};
             }

@@ -160,8 +160,11 @@ namespace
             disposition == OPEN_EXISTING && !(flags & (FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING)) &&
             GetFileType(h) == FILE_TYPE_DISK)
         {
-            LARGE_INTEGER size = {};
-            if (GetFileSizeEx(h, &size))
+            // A pack version.dll shows the game unpacked is longer than on the disk, and only its own hooks can read it.
+            LARGE_INTEGER size = {}, seen = {};
+            seen.LowPart = g_setFilePointer(h, 0, &seen.HighPart, FILE_END);
+            g_setFilePointer(h, 0, nullptr, FILE_BEGIN);
+            if (GetFileSizeEx(h, &size) && size.QuadPart == seen.QuadPart)
             {
                 const Locked locked;
                 if (const auto it = g_files.find(h); it != g_files.end())       // a handle value used before

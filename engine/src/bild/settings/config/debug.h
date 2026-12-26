@@ -34,11 +34,14 @@ namespace Config
         int awake = 0;                 // of a hundred houses so many are lit in the evening (1000: all, all night); 0 = the usual share. Only for looking at it
         int look = 0;                  // instead of the lit world what the light reads of it (Luce::look): 3 height over the ground, 4 row, 6 kind and glass
         int aura = 0;                  // the hero shows a resistance to blows (1), fire (2), magic (4), poison (8), whatever is worn. Only for looking at it
-        bool silent = false;           // not a sound of the game's or the films': tests at night
+        int silent = 0;                // 1: not a sound of the game's or the films': tests at night; more: so many thousandths of the volume (diag/silence.h)
         int lightBlink = 0;            // the light goes off and on by itself, as by its key, every so many ms
+        int weatherRound = 0;          // the weather goes on to the next by itself, as by its key with Shift, every so many seconds
         bool gentleStart = false;      // the lit world starts with few frames a second after a pause, as with [DDraw] Careful
         int groundTrouble = 0;         // trouble for the ground on purpose, by bits: 1 odd states at its draws, 2 no buffers, 4 textures not to be had, 8 draws refused
         bool original = false;         // the game as it was, for a film's "before": none of Ancaria's pictures, its light and what it adds
+        int fakePad = 0;               // a make-believe pad: 1 its left stick never rests in its middle, 2 a button of it is held as well, 3 it also moves
+        bool noPointer = false;        // what Windows is given as the pointer is not shown, as where another program hides it
         int ways = 0;                  // the tour's home and world: the window goes through its ways (WindowMode), so many seconds each; 0 = not
         std::string film;              // "movie\\Intro.wmv": played in the place of the first film of the start
         bool uiTrace = false;          // Scroll Lock logs one UI frame's draws with their frames and callers

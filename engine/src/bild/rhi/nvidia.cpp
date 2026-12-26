@@ -1,5 +1,6 @@
 #include "rhi/nvidia.h"
 
+#include "background.h"
 #include "log.h"
 
 #include <windows.h>
@@ -90,7 +91,7 @@ void Rhi::Nvidia::watchPower()
         LOG("RHI: NVIDIA: the card's power state can't be read");
         return;
     }
-    std::thread([state, reason, gpu = gpus[0]] {
+    background([state, reason, gpu = gpus[0]] {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
         int before = -1;
         uint32_t told = 0;      // the reasons already told of this state
@@ -116,5 +117,5 @@ void Rhi::Nvidia::watchPower()
             }
             Sleep(40);
         }
-    }).detach();
+    });
 }

@@ -1,4 +1,5 @@
 #include "net/udp_endpoint.h"
+#include "background.h"
 #include "net/udp_protocol.h"
 #include "log.h"
 
@@ -199,7 +200,17 @@ bool UdpEndpoint::open(uint16_t port, bool broadcast)
     {
         g_socket6 = openSocket(AF_INET6, 0, false, g_port6);
     }
-    std::thread(run).detach();
+    if (!background(run))
+    {
+        LOG("UDP endpoint: no thread for it");
+        closesocket(g_socket4);
+        if (g_socket6 != INVALID_SOCKET)
+        {
+            closesocket(g_socket6);
+        }
+        g_socket4 = g_socket6 = INVALID_SOCKET;
+        return false;
+    }
     g_open = true;
     if (g_socket6 != INVALID_SOCKET)
     {

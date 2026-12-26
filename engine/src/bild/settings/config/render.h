@@ -45,10 +45,11 @@ namespace Config
         // below 100 the last frames together bring it back to size (luce.hlsl's faiRiporta). LuceAuto writes both: where it begins the next time.
         bool luceLighter = false;
         int luceSize = 100;
-        // [Render] LuceKey: this key (a virtual key's number) turns it off and on in the game, to compare. 0: none.
-        int luceKey = 122;      // F11
+        // [Render] LuceKey: this key (a virtual key's number) turns it off and on in the game, to compare. 0: none. As it comes, F10 (121; 122, F11,
+        // in the files of before): F10 for everybody, and F11 too where Sacred Gear doesn't open its mods with it.
+        int luceKey = 121;
         // [Render] Snow, with the light: snowfalls outside the far north too, where the game has them (render/snowfall.h). 0 never,
-        // 1 now and then (one in four days of the game's calendar, a night long), 2 always. Shift and LuceKey: snow now, or no more.
+        // 1 now and then (one in four days of the game's calendar, a night long), 2 always. Shift and LuceKey: another weather now (render/weather.h).
         int snow = 1;
         // [Render] Wind, with the light: trees, bushes and flowers sway a little (render/plants.inc).
         bool wind = true;
@@ -65,11 +66,17 @@ namespace Config
         bool leaves = true;
         // [Render] Storms, with the light: lightning and thunder in some of the heaviest rains (render/storm.h).
         bool storms = true;
+        // [Render] RainSound, with the light: the rain is heard, as loud as it falls (render/rain_sound.h).
+        bool rainSound = true;
+        // [Render] MountSounds, with the light: the mounts of Sacra Ancaria are heard, their feet, their wings, their voices (render/mounts.h).
+        bool mountSounds = true;
+        // [Render] MountSaddle, with the light and AsyncAnimation: whoever climbs one of them swings up to where its saddle is (render/saddle.h).
+        bool mountSaddle = true;
         // [Render] Eyes, with the light: the eyes the game has painted burning shine in the dark (ddrawrhi/shaders/eyes.hlsl).
         bool eyes = true;
         // [Render] Variety, with the light: every creature has a size and a shade of its own (render/variety.h).
         bool variety = true;
-        // [Render] Crowd, with the light: the towns have the people towns have (render/crowd.h). 0 no, 1 yes, -1 in Nuova Ancaria only
+        // [Render] Crowd, with the light: the towns have the people towns have (render/crowd.h). 0 no, 1 yes, -1 in Sacra Ancaria only, with mods or without
         // (Crowd::on).
         int crowd = -1;
         // [Render] Aura, with the light: who wears enough against blows, fire, magic or poison shines along the outline, in the element's
@@ -82,6 +89,8 @@ namespace Config
         // [Render] Bounce, with the light: how much of its light the ground throws back at the walls, the rocks and the trees on it, and how dark it is
         // at their foot (Rimbalza in luce.hlsl), 0-200.
         int bounce = 100;
+        // [Render] SkyShade, with the light: how much darker it is where walls, roofs and trees hide a part of the sky (Volta in luce.hlsl), 0-100.
+        int skyShade = 80;
         // [Render] DayColours, with the light: how much of its colour what is bright by day keeps, sand above all (faiFinale in luce.hlsl), 0-100.
         int dayColours = 100;
         // [Render] SmoothWalk, with the light: whoever walks and the camera that goes along are drawn between the game's whole steps

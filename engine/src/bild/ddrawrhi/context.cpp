@@ -1143,7 +1143,19 @@ namespace DDrawRhi
             if (g_available)
             {
                 g_async = Config::render.asyncRecording;
-                g_renderThread = std::thread(&renderThread);
+                try
+                {
+                    g_renderThread = std::thread(&renderThread);
+                }
+                catch (const std::system_error&)
+                {
+                    LOG("NVRHI backend: no thread to draw with");
+                    Rhi::shutdown();
+                    g_available = false;
+                }
+            }
+            if (g_available)
+            {
                 SetThreadDescription(g_renderThread.native_handle(), L"SacredBild render");
                 g_renderThread.detach();    // lives as long as the process
                 LOG("NVRHI backend: command lists are {} and frames presented by one render thread",
@@ -1225,6 +1237,19 @@ namespace DDrawRhi
             return commandsKeepPending();
         }
 
+        // The two textures of one pixel, written by the first list there is. The table shaders read textures through may be named by its draws
+        // already: they are made ready for it here, whether the devices ask for that (trackMovedTextures) yet or not.
+        static void writeFirst()
+        {
+            const bool tracked = trackMovedTextures(true);
+            const uint32_t white = 0xFFFFFFFFu, clear = 0;
+            g_cmd.writeTexture(g_white, 0, 0, &white, 4);
+            g_cmd.writeTexture(g_clear, 0, 0, &clear, 4);
+            g_cmd.sampleMoved();
+            trackMovedTextures(tracked);
+            g_whiteUploaded = true;
+        }
+
         Cmd* commandsKeepPending()
         {
             if (!g_open && g_async)
@@ -1248,11 +1273,7 @@ namespace DDrawRhi
                 gpuTimerBegin(&g_cmd);
                 if (!g_whiteUploaded)
                 {
-                    const uint32_t white = 0xFFFFFFFFu;
-                    g_cmd.writeTexture(g_white, 0, 0, &white, 4);
-                    const uint32_t clear = 0;
-                    g_cmd.writeTexture(g_clear, 0, 0, &clear, 4);
-                    g_whiteUploaded = true;
+                    writeFirst();
                 }
             }
             else if (!g_open)
@@ -1279,11 +1300,7 @@ namespace DDrawRhi
                 gpuTimerBegin(&g_cmd);
                 if (!g_whiteUploaded)
                 {
-                    const uint32_t white = 0xFFFFFFFFu;
-                    g_cmd.writeTexture(g_white, 0, 0, &white, 4);
-                    const uint32_t clear = 0;
-                    g_cmd.writeTexture(g_clear, 0, 0, &clear, 4);
-                    g_whiteUploaded = true;
+                    writeFirst();
                 }
             }
             return &g_cmd;

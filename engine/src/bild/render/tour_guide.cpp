@@ -3,11 +3,16 @@
 #include "controller/aim_assist.h"
 #include "controller/controller.h"
 #include "controller/inject.h"
+#include "display/focus.h"
 #include "display/resolution.h"
 #include "display/zoom.h"
+#include "overlay/overlay.h"
 #include "render/world_light.h"
+#include "render/world_map.h"
 #include "sacred/render.h"
 #include "settings/config/debug.h"
+#include "settings/config/render.h"
+#include "ui/ui_canvas.h"
 #include "log.h"
 
 #include <algorithm>
@@ -162,7 +167,19 @@ bool TourGuide::onFrame(bool world, double seconds)
         else if (is(s, "click") || is(s, "right") || is(s, "over"))
         {
             const int x = static_cast<int>(s.a * Resolution::width()), y = static_cast<int>(s.b * Resolution::height());
-            if (is(s, "over"))
+            if (Overlay::isOpen() || g_times > 0)       // SacredBild's own pages listen to the window, not to the game's mouse
+            {
+                done = is(s, "over") || g_time > 0.12;
+                const LPARAM at = MAKELPARAM(x, y);
+                PostMessageW(Focus::window(), WM_MOUSEMOVE, 0, at);
+                if (!is(s, "over") && (first || done))
+                {
+                    const bool right = is(s, "right");
+                    PostMessageW(Focus::window(), first ? (right ? WM_RBUTTONDOWN : WM_LBUTTONDOWN) : (right ? WM_RBUTTONUP : WM_LBUTTONUP), 0, at);
+                }
+                ++g_times;
+            }
+            else if (is(s, "over"))
             {
                 Controller::pointAt(x, y, static_cast<unsigned long>(1000.0 * s.seconds + 800.0));
             }
@@ -175,7 +192,11 @@ bool TourGuide::onFrame(bool world, double seconds)
         {
             for (int i = 0; i < std::abs(static_cast<int>(s.a)); ++i)
             {
-                Zoom::wheel(s.a > 0.0 ? 120 : -120);
+                const int notch = s.a > 0.0 ? 120 : -120;
+                if (!WorldMap::wheel(notch))
+                {
+                    Zoom::wheel(notch);
+                }
             }
         }
         else if (is(s, "key") || is(s, "shift"))
@@ -190,6 +211,18 @@ bool TourGuide::onFrame(bool world, double seconds)
                 Inject::key(static_cast<int>(s.a), !done);
                 ++g_times;
             }
+        }
+        else if (is(s, "down") || is(s, "up"))
+        {
+            Inject::hold(static_cast<int>(s.a), is(s, "down"));
+        }
+        else if (is(s, "trace"))    // [Debug] UiTrace: the next frame of the interface, as with Scroll Lock
+        {
+            UiCanvas::traceNext();
+        }
+        else if (is(s, "sky"))      // [Render] SkyShade from here on: the same spot with it and without
+        {
+            Config::render.skyShade = std::clamp(static_cast<int>(s.a), 0, 100);
         }
         if (done)
         {

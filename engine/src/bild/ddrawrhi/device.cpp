@@ -876,6 +876,31 @@ namespace DDrawRhi
         m_vsDirty = true;
     }
 
+    void Device::openings(const Openings& where)
+    {
+        std::scoped_lock lock(m_lock);
+        if (where == m_openings)
+        {
+            return;
+        }
+        stateChanged();
+        m_openings = where;
+        m_vsDirty = true;
+    }
+
+    void Device::behind(const Opening& about)
+    {
+        std::scoped_lock lock(m_lock);
+        if (!m_inWorld || !m_light || !Luce::wantsBehind())
+        {
+            return;
+        }
+        stateChanged();
+        Luce::behind(Context::commands(), static_cast<float>(m_worldFrame.left) + m_shift[0] + about.x * m_worldScale,
+            static_cast<float>(m_worldFrame.top) + m_shift[1] + about.y * m_worldScale, about.reach * m_worldScale, m_lightArt);
+        m_vsDirty = m_psDirty = true;
+    }
+
     void Device::setModel(float ground, float glow, float x, float y, const Look& look)
     {
         std::scoped_lock lock(m_lock);
@@ -907,7 +932,8 @@ namespace DDrawRhi
 
     Device::DrawWords Device::drawWords() const
     {
-        const DrawConstants c = {m_vsBase, m_boneBase, m_textureFactor, m_alphaState | (m_spriteMips0 ? 64u : 0u) | (m_light ? m_lightFine : 0u), m_stageState[0],
+        const DrawConstants c = {m_vsBase, m_mapSnow ? m_mapSnow : m_boneBase, m_textureFactor,
+            m_alphaState | (m_spriteMips0 ? 64u : 0u) | (m_mapSnow ? 128u : 0u) | (m_light ? m_lightFine : 0u), m_stageState[0],
             m_stageState[1],
             m_stageState[2] | (m_light ? lightBits() : 0u), m_textureSlots, m_samplerSlots};
         static_assert(sizeof(c) == sizeof(DrawWords));
@@ -1047,7 +1073,8 @@ namespace DDrawRhi
                     if (m_look[1] >= 4.0f)
                     {
                         const uint32_t eyes = m_textures[0] ? m_textures[0]->eyes() : 0;
-                        c.groundTransform[1] = eyes ? m_look[1] + 128.0f * static_cast<float>(eyes) : std::fmod(m_look[1], 4.0f);
+                        c.groundTransform[1] = m_look[1] >= 128.0f ? m_look[1] :       // the one who draws it has said which
+                            eyes ? m_look[1] + 128.0f * static_cast<float>(eyes) : std::fmod(m_look[1], 4.0f);
                     }
                 }
                 c.depthMap[2] = m_worldScale;
@@ -1076,6 +1103,14 @@ namespace DDrawRhi
                     c.skinColor[0] = shore[0] - static_cast<float>(m_worldFrame.left);
                     c.skinColor[1] = shore[1] - static_cast<float>(m_worldFrame.top);
                     c.skinColor[2] = shore[2];
+                    // ... and its `opening`: these draws transform no texture coordinates.
+                    static_assert(sizeof(m_openings) == sizeof(c.texTransform));
+                    Openings where = m_openings;
+                    for (Opening& o : where)
+                    {
+                        o = {x + o.x * s, y + o.y * s, o.reach * s, o.left};
+                    }
+                    std::memcpy(c.texTransform, where.data(), sizeof(c.texTransform));
                 }
             }
             c.flags = flags;
@@ -1158,6 +1193,7 @@ namespace DDrawRhi
             const uint32_t between = m_light && rhw && !ground ? Moves::place(m_rs[Moves::kState]) : 0;
             m_moves = between != 0;
             m_textureFactor = m_moves ? between : m_rs[D3DRENDERSTATE_TEXTUREFACTOR];
+            m_mapSnow = m_light || skin || !m_textures[0] ? 0 : Luce::onMap(m_textures[0]->snows());
             m_alphaState = (m_rs[D3DRENDERSTATE_ALPHATESTENABLE] ? m_rs[D3DRENDERSTATE_ALPHAFUNC] & 15 : 0) |
                 (m_rs[D3DRENDERSTATE_SPECULARENABLE] ? 16u : 0u) | (m_psFilter ? 32u : 0u) |
                 (m_rs[D3DRENDERSTATE_ALPHAREF] & 0xFF) << 8;
@@ -1214,6 +1250,10 @@ namespace DDrawRhi
                     extra.setBlendEnable(true).setSrcBlend(i == Luce::kTargets ? nvrhi::BlendFactor::One : nvrhi::BlendFactor::SrcAlpha)
                         .setDestBlend(nvrhi::BlendFactor::InvSrcAlpha).setSrcBlendAlpha(moves ? nvrhi::BlendFactor::One : nvrhi::BlendFactor::Zero)
                         .setDestBlendAlpha(nvrhi::BlendFactor::InvSrcAlpha);
+                    if (i == 1)
+                    {
+                        extra.setSrcBlendAlpha(nvrhi::BlendFactor::SrcAlpha);       // 1 again where something solid is drawn, a little less for ff.hlsl's mark
+                    }
                     if (i == 2 && moves && !model)
                     {
                         extra.setColorWriteMask(nvrhi::ColorMask::Alpha);
@@ -2785,7 +2825,7 @@ namespace DDrawRhi
         uint32_t firstIndex, uint32_t indexCount, const DDraw9::Skin::Draw& draw)
     {
         std::scoped_lock lock(m_lock);
-        if (!m_target || !vertices || !indices || !draw.palette || draw.bones == 0 || draw.bones > DDraw9::Skin::kMaxBones ||
+        if (!m_target || !vertices || !indices || !draw.palette || draw.bones == 0 || draw.bones > DDraw9::Skin::kMaxBonesNvrhi ||
             draw.paletteId == 0 || indexCount < 3)
         {
             return false;
@@ -3066,6 +3106,7 @@ namespace DDrawRhi
         m_worldScale = scale;
         m_shift[0] = m_shift[1] = 0.0f;
         m_inWorld = true;
+        m_openings = {};
         m_worldFrame = {room.left, room.top, room.left + wide, room.top + high};
         Luce::reach(Hdr::most());
         const Luce::Shown shown = smaller ? Luce::Shown{m_target->width(), m_target->height(), scale} : Luce::Shown{static_cast<uint32_t>(wide), static_cast<uint32_t>(high), 1.0f};
@@ -3252,6 +3293,13 @@ namespace DDrawRhi
             Context::Cmd* cmd = Context::commands();    // draws what is held back into the world's targets first
             if (view)
             {
+                Openings where = m_openings;
+                for (Opening& o : where)
+                {
+                    o = {static_cast<float>(m_worldFrame.left) + m_shift[0] + o.x * m_worldScale, static_cast<float>(m_worldFrame.top) + m_shift[1] + o.y * m_worldScale,
+                        o.reach * m_worldScale, o.left};
+                }
+                Luce::openings(&where[0].x, static_cast<uint32_t>(std::find_if(where.begin(), where.end(), [](const Opening& o) { return !(o.reach > 0.0f); }) - where.begin()));
                 picture = Luce::apply(cmd, m_worldColor, *view, m_lightFire || view->shines);
             }
             m_light = false;
@@ -3926,17 +3974,16 @@ namespace DDrawRhi
         }
         if (surface != m_textures[stage])
         {
+            Surface* const old = m_textures[stage];
+            // A pixel's constants tell whether there is a texture, and what snow does to it if it is a piece of the map (m_mapSnow).
+            m_psDirty = m_psDirty || (surface == nullptr) != (old == nullptr) || (stage == 0 && surface && surface->snows() != old->snows());
             if (surface)
             {
                 surface->AddRef();
             }
-            if (m_textures[stage])
+            if (old)
             {
-                m_textures[stage]->Release();
-            }
-            if ((surface == nullptr) != (m_textures[stage] == nullptr))
-            {
-                m_psDirty = true;
+                old->Release();     // it may have been the last one that held it
             }
             m_textures[stage] = surface;
             m_vsDirty = m_vsDirty || (stage == 0 && m_light && m_look[1] >= 4.0f);      // whether it has eyes that shine

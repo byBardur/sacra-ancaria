@@ -1,4 +1,5 @@
 #include "net/matchmaker.h"
+#include "background.h"
 #include "net/lan_protocol.h"
 #include "net/udp_endpoint.h"
 #include "net/udp_protocol.h"
@@ -162,7 +163,7 @@ namespace
             return;
         }
         g_resolvedAt = now;
-        std::thread([] {
+        const bool asks = background([] {
             addrinfo hints{};
             hints.ai_family = AF_UNSPEC;
             hints.ai_socktype = SOCK_DGRAM;
@@ -219,7 +220,11 @@ namespace
             }
             g_resolving = false;
             UdpEndpoint::wake();
-        }).detach();
+        });
+        if (!asks)
+        {
+            g_resolving = false;
+        }
     }
 
     // A request with the nonce and the cookie, to the matchmaker's address in each family (or only in `only`);

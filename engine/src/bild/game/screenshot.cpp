@@ -231,23 +231,30 @@ namespace
             LOG("Screenshot: Capture\\shot0000 .. shot9999 are all taken");
             return true;
         }
-        Image image;
-        image.width = desc.dwWidth;
-        image.height = desc.dwHeight;
-        image.bgr.resize(static_cast<size_t>(image.width) * 3 * image.height);
-        const int blue = bgrx ? 0 : 2, red = 2 - blue;
-        uint8_t* out = image.bgr.data();
-        for (UINT y = 0; y < image.height; ++y)
+        try
         {
-            const uint8_t* in = bits + static_cast<ptrdiff_t>(y) * pitch;
-            for (UINT x = 0; x < image.width; ++x, in += 4, out += 3)
+            Image image;
+            image.width = desc.dwWidth;
+            image.height = desc.dwHeight;
+            image.bgr.resize(static_cast<size_t>(image.width) * 3 * image.height);
+            const int blue = bgrx ? 0 : 2, red = 2 - blue;
+            uint8_t* out = image.bgr.data();
+            for (UINT y = 0; y < image.height; ++y)
             {
-                out[0] = in[blue];
-                out[1] = in[1];
-                out[2] = in[red];
+                const uint8_t* in = bits + static_cast<ptrdiff_t>(y) * pitch;
+                for (UINT x = 0; x < image.width; ++x, in += 4, out += 3)
+                {
+                    out[0] = in[blue];
+                    out[1] = in[1];
+                    out[2] = in[red];
+                }
             }
+            std::thread(save, std::move(image), number, Config::screenshot.jpeg).detach();
         }
-        std::thread(save, std::move(image), number, Config::screenshot.jpeg).detach();
+        catch (const std::exception& e)     // 25 MB at 4K: a full memory costs the picture, not the game
+        {
+            LOG("Screenshot: {}", e.what());
+        }
         return true;
     }
 

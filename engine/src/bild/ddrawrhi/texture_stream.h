@@ -33,6 +33,7 @@ namespace DDrawRhi::TextureStream
         uint32_t offset = 0;    // of the entry's header in the pak
         uint32_t size = 0;      // of the data after the header
         uint8_t hints = Figures::kUnknown;      // what its name tells of what it is made of (figures.h)
+        uint32_t snows = 0;     // one of the map's pictures of the land: how much snow its corners take (render/snowfall.h's takesPicture)
         const AncariaPack::Picture* picture = nullptr;  // Ancaria's picture in the entry's place (it may be larger)
 
         uint32_t bytesPerPixel() const { return type == 6 ? 4 : 2; }

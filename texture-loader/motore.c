@@ -156,7 +156,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD motivo, LPVOID r) {
         snprintf(p, MAX_PATH, "%ssacred_motore.log", g_cartella_mod);
         g_log = fopen(p, "w");
         carica_vera();
-        registro("DLL del remaster v7i (24/12/2026)");
+        registro("DLL del remaster v7j (25/12/2026)");
         registro("version.dll di sistema: %s", g_vero ? "caricata" : "NON TROVATA");
         {
             char ip[MAX_PATH];

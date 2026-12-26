@@ -19,3 +19,4 @@ EXPORTS
     VerQueryValueA=Prx_VerQueryValueA@16
     VerQueryValueW=Prx_VerQueryValueW@16
     AncariaPath=Prx_AncariaPath@8
+    AncariaMode=Prx_AncariaMode@0

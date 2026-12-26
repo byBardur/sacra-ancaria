@@ -40,9 +40,9 @@ StructuredBuffer<uint4> data : register(t2);
 struct DrawConstants
 {
     uint vsBase;            // the vertex block: device.cpp's VertexConstants (16-byte elements of `data`)
-    uint boneBase;          // FLAG_SKIN: the palette, 3 rows a bone
+    uint boneBase;          // FLAG_SKIN: the palette, 3 rows a bone; one of the map's pictures: how much snow lies at its corners, a byte each
     uint textureFactor;     // D3DCOLOR
-    uint alpha;             // alpha function | specular << 4 | 2D filter << 5 | sprite mips << 6 | reference << 8 | FINE << 16
+    uint alpha;             // alpha function | specular << 4 | 2D filter << 5 | sprite mips << 6 | snow on a map << 7 | reference << 8 | FINE << 16
     uint stage0;            // COLOROP | COLORARG1 << 8 | COLORARG2 << 16 | ALPHAOP << 24
     uint stage1;
     uint alphaArgs;         // per stage, 16 bits apart: ALPHAARG1 | ALPHAARG2 << 6 | texture bound << 12
@@ -107,6 +107,8 @@ float4x4 vsMatrix(uint at) { return float4x4(vsVector(at), vsVector(at + 1), vsV
 #define veste vsVector(28)
 #define skinColor vsVector(29)          // FLAG_SKINCOLOR
 #define riva vsVector(29)               // LUCE, the world's own quads: from the target's pixels to the world's (x, y), and the seconds (Luce::shore)
+#define OPENINGS 8                      // ... and where the drawings open about somebody, in the texture transforms' place (Device::openings)
+#define opening(k) vsVector(12 + (k))   // x, y, how far it reaches (target pixels; 0: no more of them), how much of a drawing is left in its middle
 #define depthMap vsVector(30)           // FLAG_DEPTHBAND: clip z = z * x + y * w
 // Texture transforms at 12 and 16, the lights (7 elements each, as many as lightCount) from 31 on.
 
@@ -561,7 +563,7 @@ VSOut vsMain(VSIn v)
         o.wind.z = (float)outline;
         const uint shade = (uint)veste.x;
         o.diffuse.rgb *= float3(shade & 127, shade >> 7 & 127, shade >> 14 & 127) / 64.0;
-        o.wind.x = (float)(shade >> 21) / 7.0;
+        o.wind.x = (shade >> 21) > 6 ? -1.0 : (float)(shade >> 21) / 6.0;
         o.wind.y = floor(veste.y * 0.25);
         o.ground.w = posed.x;
         o.went = went;
@@ -1001,6 +1003,22 @@ static bool ownSheet = false;       // psLuce has sampled stage 0's texture itse
 static float4 ownTexel;
 #endif
 
+#if !defined(LUCE) && !defined(GROUND_ARRAY)
+// Ancaria's snow on one of the game's pictures of the land, which the map in the corner and the large one over the world are put together from:
+// what lies at its corners is in boneBase. Not on the water, nor in the dark between and under things, whose shapes stay; a red roof shows through.
+float3 innevata(float3 c, float2 uv)
+{
+    const float4 corners = float4((boneBase.xxxx >> uint4(0, 8, 16, 24)) & 255) / 255.0;
+    const float2 at = saturate(uv);
+    const float lies = lerp(lerp(corners.x, corners.y, at.x), lerp(corners.z, corners.w, at.x), at.y);
+    const float light = dot(c, float3(0.30, 0.59, 0.11));
+    const float water = smoothstep(0.03, 0.11, c.b - c.r) * smoothstep(-0.05, 0.01, c.b - c.g);
+    const float takes = smoothstep(0.06, 0.34, light) * (1.0 - water) * (1.0 - 0.30 * smoothstep(0.08, 0.22, c.r - c.g));
+    const float3 snow = min(float3(0.80, 0.85, 0.93) * (0.50 + 0.85 * light), 0.97);
+    return lerp(c, snow, 0.86 * lies * takes);
+}
+#endif
+
 float4 psMain(VSOut i) : SV_Target
 {
 #ifdef GROUND_ONEPASS
@@ -1048,6 +1066,9 @@ float4 psMain(VSOut i) : SV_Target
 #ifdef LUCE
         if (ownSheet)
             texel0 = ownTexel;
+#elif !defined(GROUND_ARRAY)
+        [branch] if ((DRAW.alpha & 128) != 0)
+            texel0.rgb = innevata(texel0.rgb, i.uv0);
 #endif
         current = stage(stage0, stage0b, current, i.diffuse, i.specular, texel0);
         if (stage1.x > 1)
@@ -1065,7 +1086,7 @@ float4 psMain(VSOut i) : SV_Target
 
 #ifdef LUCE
 // Ancaria: the same pixel, and beside its color what the light needs of it (luce.hlsl): the relief (normal x and y in camera
-// axes, window glass), the shape (height over the ground, thickness, kind: 0 ground, up to 1 water, 2 object, 2.25 model, 3 building, whose
+// axes, window glass; its alpha, 1 all over, falls a little where a drawing that opens there covers the pixel), the shape (height over the ground, thickness, kind: 0 ground, up to 1 water, 2 object, 2.25 model, 3 building, whose
 // fraction is how far back the middle of that thickness lies: houseVolume) and
 // the light it gives off itself. The alpha of each output is its blend factor: relief and shape change only where the
 // piece is solid, so a painted shadow leaves them to what lies below; the own light of what is behind goes with coverage.
@@ -1278,6 +1299,15 @@ float2 houseVolume(uint code, float high, float unit)
 #ifndef GROUND_ARRAY
 #include "eyes.hlsl"
 
+// The veins of the Bracerta (render/mounts.h, embers): what is painted glowing glows, the hotter the more. The upper fifth of its picture is
+// its saddle, with gold and red of its own.
+float3 embersGlow(float2 uv)
+{
+    const float3 painted = tex0.Sample(samp0, uv).rgb;
+    const float hot = saturate((painted.r - 0.55) * 3.5) * saturate((painted.r - painted.b - 0.35) * 4.0);
+    return painted * (0.75 * hot * step(0.2, frac(uv.y)));
+}
+
 // The eyes the game has painted burning, a wolf's, a goblin's, a demon's: in the dark they shine, in their own color. They go out as their
 // owner falls to the ground.
 float3 eyesShine(VSOut i, float3 painted)
@@ -1286,6 +1316,8 @@ float3 eyesShine(VSOut i, float3 painted)
     const uint what = (uint)(i.wind.y + 0.5), line2 = (what >> 5) * 2;
     if (line2 == 0 || (what & 31) == 0)
         return 0;
+    if (line2 == 126)
+        return embersGlow(i.uv0) * ((float)(what & 31) / 31.0);
     const float4 at = kEyes[line2 - 2], round4 = kEyes[line2 - 1];
     float2 off = frac(i.uv0) - at.xy, turned = float2(1, 1);
     if (at.z > 0.0 && off.x + at.x < at.z)
@@ -1396,6 +1428,25 @@ float packed(float2 went, float2 where)
     return f16tof32(1024 + steps.x * 175 + steps.y);
 }
 
+#ifndef SKIN_STREAM
+// The game opens what is drawn in front of the hero, and of whoever goes with him, about them. It makes a piece's corners fade; here it is round and
+// soft wherever the pieces are cut. How much of the drawing is left at a pixel, 0..1.
+float leftOf(float2 at)
+{
+    float left = 1.0;
+    [loop] for (uint k = 0; k < OPENINGS; ++k)
+    {
+        const float4 o = opening(k);
+        if (o.z <= 0.0)
+            break;
+        const float2 d = (at - o.xy) / o.z;
+        left = min(left, lerp(o.w, 1.0, smoothstep(0.12, 1.0, length(d))));
+    }
+    return left;
+}
+#define OPENS 0.30      // with less of it left than that, the light is that of what lies behind; up to the whole of it, it goes over (luce.hlsl, faiPrepara)
+#endif
+
 LuceOut psLuce(VSOut i)
 {
     LuceOut o;
@@ -1429,6 +1480,17 @@ LuceOut psLuce(VSOut i)
     const float slope = length(float2(ddx(o.color.a), 0.5 * ddy(o.color.a))) * i.ground.y;
     if (i.ground.z == KIND_WATER && i.ground.x > 500.0)
         o.color.a = lerp(o.color.a, bank(i, o.color.a, slope), saturate(i.normal.w));
+#endif
+    float left = 1.0;
+    bool stays = true;      // its shape, for the light: the same in every square of two by two pixels, as the light works at half the size
+#ifndef SKIN_STREAM
+    // A drawing the hero may be behind says so with an alpha of 254 (render/world_statics.cpp).
+    if (i.ground.z > 0.5 && i.ground.z != KIND_MODEL && i.ground.z != KIND_WATER && abs(i.diffuse.a * 255.0 - 254.0) < 0.25)
+    {
+        left = leftOf(i.position.xy);
+        stays = leftOf(floor(i.position.xy * 0.5) * 2.0 + 1.0) > OPENS;
+        o.color.a = saturate(o.color.a * (255.0 / 254.0)) * left;
+    }
 #endif
     o.relief = float4(0, 0, 0, 0);
     o.shape = float4(0, 0, 0, 0);
@@ -1515,7 +1577,11 @@ LuceOut psLuce(VSOut i)
     const bool again = kind == KIND_HOUSE && i.glow > 0.0;
     if (again && (DRAW.alphaArgs & EXTRA_OPAQUE) == 0)
         o.color.a = o.fire.a = 0;
+#ifndef SKIN_STREAM
+    const float solid = cover > (again ? 0.5 : 0.55) * left && stays ? 1.0 : 0.0;
+#else
     const float solid = cover > (again ? 0.5 : 0.55) ? 1.0 : 0.0;
+#endif
     if (kind == KIND_MODEL)
     {
         float3 n = normalize(i.normal.xyz);
@@ -1529,7 +1595,7 @@ LuceOut psLuce(VSOut i)
             stuff = 0.01 + 0.19 * wears.b;
         }
 #endif
-        o.relief = float4(n.xy, i.wind.x, solid);       // where others have their window glass: how much snow stays on it (luce.hlsl, spolvera)
+        o.relief = float4(n.xy, i.wind.x, solid);       // where others have their window glass: how much snow stays on it (luce.hlsl, spolvera); -1: a chest
         o.shape = float4(max(i.normal.w, 0.0), i.ground.w > 0.5 ? packed(i.went, i.uv0) : 0.0, 2.25 + stuff, solid);      // where others have their thickness: how far it went
         o.fire = float4(o.color.rgb * (i.glow * cover), cover);
 #ifndef GROUND_ARRAY
@@ -1559,7 +1625,7 @@ LuceOut psLuce(VSOut i)
         if (house && i.ground.w > 0.5)
         {
             const float2 volume = houseVolume((uint)(i.ground.w + 0.5) & 8191, o.shape.x, unit);
-            o.shape.y = volume.x;
+            o.shape.y = min(volume.x, 4000.0);
             o.shape.z = 3.0 + min(volume.y / (1200.0 * unit), 0.998);
         }
     }
@@ -1569,6 +1635,13 @@ LuceOut psLuce(VSOut i)
         o.relief = float4(0, 0, 0, solid);
         o.shape = float4(i.ground.x > 0.5 * LOWER ? 0.0 : max(i.ground.x - y, 0.0), (house ? 140.0 : 24.0) * unit, house ? 3 : 2, solid);
     }
+#ifndef SKIN_STREAM
+    if (left < 0.998)
+        o.shape.y = 4096.0 + min(o.shape.y, 4000.0);        // for the light: something lies behind it (luce.hlsl, apre)
+    // With less than that nothing of it is there for the light but this mark: something is drawn over the pixel (luce.hlsl, Varchi).
+    if (!stays && cover > 0.55 * left)
+        o.relief = float4(0, 0, 0, 0.04);
+#endif
     if (i.ground.z > (float)kind + 0.125)
         o.shape.y = -max(o.shape.y, 0.5);       // KIND_INSIDE: a thickness below zero
     return o;

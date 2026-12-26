@@ -123,19 +123,28 @@ namespace nvrhi::d3d12
 
     bool CommandList::commitDescriptorHeaps()
     {
-        ID3D12DescriptorHeap* heapSRVetc = m_Resources.shaderResourceViewHeap.getShaderVisibleHeap();
-        ID3D12DescriptorHeap* heapSamplers = m_Resources.samplerHeap.getShaderVisibleHeap();
+        // sacred-bild: a heap grows on the thread that makes a binding set while this one records. The list takes the heap and
+        // where it begins in one go and keeps both until it asks again: its tables always lie in the heap it has set.
+        const bool begun = m_HeapSRVetc.generation != 0;
+        const bool otherSRVetc = m_Resources.shaderResourceViewHeap.show(m_HeapSRVetc);
+        const bool otherSamplers = m_Resources.samplerHeap.show(m_HeapSamplers);
 
-        if (heapSRVetc != m_CurrentHeapSRVetc || heapSamplers != m_CurrentHeapSamplers)
+        if (otherSRVetc || otherSamplers)
         {
-            ID3D12DescriptorHeap* heaps[2] = { heapSRVetc, heapSamplers };
+            ID3D12DescriptorHeap* heaps[2] = { m_HeapSRVetc.heap, m_HeapSamplers.heap };
             m_ActiveCommandList->commandList->SetDescriptorHeaps(2, heaps);
 
-            m_CurrentHeapSRVetc = heapSRVetc;
-            m_CurrentHeapSamplers = heapSamplers;
+            m_Instance->referencedNativeResources.push_back(m_HeapSRVetc.heap);
+            m_Instance->referencedNativeResources.push_back(m_HeapSamplers.heap);
 
-            m_Instance->referencedNativeResources.push_back(heapSRVetc);
-            m_Instance->referencedNativeResources.push_back(heapSamplers);
+            if (begun)
+            {
+                // The tables set so far lay in the heaps before: whoever draws next sets them all again.
+                m_CurrentGraphicsStateValid = false;
+                m_CurrentComputeStateValid = false;
+                m_CurrentMeshletStateValid = false;
+                m_CurrentRayTracingStateValid = false;
+            }
 
             return true;
         }
@@ -295,8 +304,8 @@ namespace nvrhi::d3d12
         m_CurrentComputeStateValid = false;
         m_CurrentMeshletStateValid = false;
         m_CurrentRayTracingStateValid = false;
-        m_CurrentHeapSRVetc = nullptr;
-        m_CurrentHeapSamplers = nullptr;
+        m_HeapSRVetc = ShownHeap();
+        m_HeapSamplers = ShownHeap();
         m_CurrentGraphicsVolatileCBs.resize(0);
         m_CurrentComputeVolatileCBs.resize(0);
         m_CurrentSinglePassStereoState = SinglePassStereoState();

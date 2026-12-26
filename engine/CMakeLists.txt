@@ -41,6 +41,8 @@ endif()
 
 # NVRHI and the D3D12 / Vulkan headers, vendored (third_party/README.md): the renderer of [DDraw] Backend=nvrhi (docs/NvrhiRenderer.md).
 add_compile_options(/Gw)
+# Errors, in what comes from others too: a function that ends without its answer (one of NVRHI's gave a chance one), a variable read before it is set.
+add_compile_options(/we4715 /we4700)
 add_subdirectory(third_party)
 
 set(COMMON_DEFINITIONS WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
@@ -111,6 +113,7 @@ set(DDRAWRHI_SOURCES
   src/bild/ddrawrhi/mappa.cpp
   src/bild/ddrawrhi/figures.cpp
   src/bild/ddrawrhi/moves.cpp
+  src/bild/ddrawrhi/names.cpp
   src/bild/ddrawrhi/pagine.cpp
   src/bild/ddrawrhi/titolo.cpp
   src/bild/ddrawrhi/skin.cpp
@@ -167,6 +170,7 @@ set(DDRAW_SOURCES
   src/bild/display/window_mode.cpp
   src/bild/render/frame_hooks.cpp
   src/bild/render/world_labels.cpp
+  src/bild/render/hidden_star.cpp
   src/bild/net/gameserver.cpp
   src/bild/perf/granny_math.cpp
   src/bild/perf/granny_simd.cpp
@@ -188,9 +192,16 @@ set(DDRAW_SOURCES
   src/bild/render/crowd_models.cpp
   src/bild/render/smoke.cpp
   src/bild/render/storm.cpp
+  src/bild/render/weather.cpp
+  src/bild/render/rain_sound.cpp
+  src/bild/render/sounds.cpp
+  src/bild/render/mounts.cpp
+  src/bild/render/saddle.cpp
+  src/bild/ui/note.cpp
   src/bild/render/shoal.cpp
   src/bild/render/roofs.cpp
   src/bild/render/variety.cpp
+  src/bild/render/opened.cpp
   src/bild/render/panes.cpp
   src/bild/render/cliffs.cpp
   src/bild/render/world_light.cpp
@@ -287,6 +298,7 @@ target_precompile_headers(ddraw PRIVATE src/bild/pch.h)
 # SAFESEH must stay off: Detours trampolines are not registered handlers.
 # The map file lets tools/re/profile_report.py name functions in SacredBild's own samples.
 target_link_options(ddraw PRIVATE /SAFESEH:NO /MAP /PDBALTPATH:ddraw.pdb)    # no path of the computer it was built on in the DLL
+target_link_options(ddraw PRIVATE /ENTRY:libraryEntry)                       # main.cpp: the statics are left alone when the game ends
 # Winsock and the IP helper load on first use (LAN relay), Media Foundation with the first movie, Common Controls
 # in the settings window (version 6 there, from its activation context).
 target_link_options(ddraw PRIVATE /DELAYLOAD:ws2_32.dll /DELAYLOAD:iphlpapi.dll /DELAYLOAD:mfplat.dll /DELAYLOAD:comctl32.dll)
@@ -496,6 +508,7 @@ add_executable(esplora
   tools/esplora/fotogramma.cpp
   tools/esplora/luce_mondo.cpp
   tools/esplora/mappa.cpp
+  tools/esplora/nomi.cpp
   "$<FILTER:$<TARGET_OBJECTS:ddraw>,EXCLUDE,[/\\\\](main|resolution|world_statics|frame_hooks|world_light|layout_check)[.]obj$|[.]res$>"
   $<TARGET_OBJECTS:bild_rhi>
   $<TARGET_OBJECTS:bild_gfx>)

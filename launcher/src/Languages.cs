@@ -32,7 +32,7 @@ namespace SacraAncaria
 
         // ------------------------------------------------------------------ the list of what was put in
 
-        public class Put { public string path, sha, from; public long size, when; }                    // from: what a text of Nuova Ancaria was made of
+        public class Put { public string path, sha, from; public long size, when; }                    // from: what a text of Sacra Ancaria was made of
         public class Added { public string lang; public bool whole; public List<Put> files = new List<Put>(); public Put Find(string path) { return files.Find(p => p.path == path); } }
         // chosen: only if it is not the game's own; due: chosen too, but perhaps not yet written in the settings; dirs: folders made here
         public class Book { public string chosen, due; public List<Added> langs = new List<Added>(); public List<string> dirs = new List<string>(); }
@@ -49,7 +49,7 @@ namespace SacraAncaria
             string f = Path.Combine(game, List); if (b.chosen != null || b.due != null || b.langs.Count > 0 || b.dirs.Count > 0) Util.WriteAll(f, Encoding.UTF8.GetBytes(Util.Json().Serialize(b))); else if (File.Exists(f)) Util.Delete(f);
         }
 
-        // The languages whose text for Nuova Ancaria is made here: the installer leaves them alone, or a new language would have it build everything again.
+        // The languages whose text for Sacra Ancaria is made here: the installer leaves them alone, or a new language would have it build everything again.
         public static HashSet<string> Dressed(string game) { return new HashSet<string>(Load(game).langs.Where(x => x.Find(New(x.lang)) != null).Select(x => x.lang), StringComparer.OrdinalIgnoreCase); }
 
         // ------------------------------------------------------------------ what is there
@@ -128,7 +128,7 @@ namespace SacraAncaria
             catch (Exception) { alone.Dispose(); throw; }
         }
 
-        // Nuova Ancaria reads texts of its own, with the names of the beasts: every language put in here has them there too, and so has one somebody put in by hand
+        // Sacra Ancaria reads texts of its own, with the names of the beasts: every language put in here has them there too, and so has one somebody put in by hand
         // after the installation. They are made anew when their text or the beasts change.
         static void Dress(Engine e, Book b)
         {
@@ -140,8 +140,8 @@ namespace SacraAncaria
                 if (!has || !t.Exists) { if (p != null) { if (File.Exists(f)) Util.Delete(f); x.files.Remove(p); } continue; }
                 if (p == null && File.Exists(f)) continue;                                                           // made by the installer, which keeps it up to date
                 string from = t.Length + "|" + t.LastWriteTimeUtc.Ticks + "|" + Nuova.Words(e.M.nuova, x.lang); if (p != null && p.from == from && File.Exists(f)) continue;
-                byte[] made; try { made = Nuova.Texts(Util.Read(t.FullName), e.M.nuova, x.lang); } catch (NotThese n) { e.Log("no texts for Nuova Ancaria, " + x.lang + ": " + n.Message); continue; }
-                if (p == null) x.files.Add(p = new Put { path = New(x.lang) }); p.from = from; Dir(e, b, Path.GetDirectoryName(New(x.lang))); Save(e.Game, b); Util.WriteAll(f, made); e.Log("texts of Nuova Ancaria made: " + x.lang);
+                byte[] made; try { made = Nuova.Texts(Util.Read(t.FullName), e.M.nuova, x.lang); } catch (NotThese n) { e.Log("no texts for Sacra Ancaria, " + x.lang + ": " + n.Message); continue; }
+                if (p == null) x.files.Add(p = new Put { path = New(x.lang) }); p.from = from; Dir(e, b, Path.GetDirectoryName(New(x.lang))); Save(e.Game, b); Util.WriteAll(f, made); e.Log("texts of Sacra Ancaria made: " + x.lang);
             }
             b.langs.RemoveAll(x => x.files.Count == 0);
         }
@@ -237,8 +237,8 @@ namespace SacraAncaria
                 if (Directory.Exists(path)) Parcel.Folder(path, "", l);
                 else if (path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) Whole(Name, () =>
                 {
-                    var z = new ZipArchive(Util.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), ZipArchiveMode.Read); zipOf = z;
-                    foreach (var x in z.Entries) { var e = x; if (e.Name != "") l.Add(new Piece { From = e.FullName.Replace('/', '\\'), Size = e.Length, Crc = Crc == null ? null : Crc.GetValue(e) as uint?, Open = () => e.Open() }); } return 0;
+                    var z = Zip.Read(path); zipOf = z;
+                    foreach (var x in z.Entries) { var e = x; if (Util.Sound(e.FullName) && e.Name != "") l.Add(new Piece { From = e.FullName.Replace('/', '\\'), Size = e.Length, Crc = Crc == null ? null : Crc.GetValue(e) as uint?, Open = () => e.Open() }); } return 0;
                 });
                 else l.Add(Parcel.One(path, Path.GetFileName(path)));
                 zip = zipOf; Sort(l);
@@ -286,7 +286,7 @@ namespace SacraAncaria
         public bool Is(string own) { return !more && In.Any(l => l != own); }
         public static bool Of(string path, string own)
         {
-            if (!Directory.Exists(path) && !(path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && File.Exists(path))) return false; try { using (var p = new Pack(path)) return p.Is(own); } catch (SetupError) { return false; }
+            if (!Directory.Exists(path) && !(path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && File.Exists(path))) return false; try { using (var p = new Pack(path)) return p.Is(own); } catch (Exception) { return false; }      // what is wrong with it the next one says
         }
         public static Hunt See(string path) { using (var p = new Pack(path)) return new Hunt { File = path, In = p.In, Voices = p.Voices, Lone = p.all.Count(x => !x.Speech) == 1 && p.In.Count == 0 }; }
 

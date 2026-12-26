@@ -14,9 +14,11 @@
 #include "world_statics.h"
 #include "device_proxy.h"
 #include "world_light.h"
+#include "ddrawrhi/device.h"
 #include "ddrawrhi/moves.h"
 #include "ddrawrhi/surface.h"
 #include "render/crowd.h"
+#include "render/opened.h"
 #include "render/panes.h"
 #include "render/shoal.h"
 #include "engine/sacred_addr.h"
@@ -238,6 +240,103 @@ namespace
                 ++c->hits;
             }
         }
+    }
+
+    // The same in Ancaria's light, round and soft (ff.hlsl's leftOf): a piece only says with its alpha that it opens there. Not at once, either: who
+    // walks behind a house comes to be seen through it within a moment.
+    struct Seen
+    {
+        float x, y, open;
+        bool covered;
+    };
+    std::vector<Seen> g_seen, g_seenBefore;     // the circles of this frame, those of the last
+    constexpr double kOpens = 180.0;            // milliseconds
+    constexpr float kLeft = 0.10f;              // of a drawing, in the middle
+    constexpr uint32_t kOpensAlpha = 0xFE;
+
+    // Whether a piece between these corners (pixels of the frame) opens anywhere. Before the first one at a circle the light keeps what lies behind it.
+    bool opens(float left, float top, float right, float bottom, float reach, DeviceProxy* proxy)
+    {
+        bool any = false;
+        for (Seen& s : g_seen)
+        {
+            if (left < s.x + reach && right > s.x - reach && top < s.y + reach && bottom > s.y - reach)
+            {
+                DDrawRhi::Device* device = s.covered ? nullptr : DDrawRhi::Device::from(proxy->real());
+                if (device)
+                {
+                    device->behind({s.x, s.y, reach, 0.0f});
+                }
+                s.covered = any = true;
+            }
+        }
+        return any;
+    }
+
+    // Before a drawing that opens: the circles the game has made by now. It makes one for each of them as it draws them, and none are left when the next
+    // frame begins.
+    void openings(uint8_t* view, DeviceProxy* proxy, double now)
+    {
+        static double s_last = 0.0, s_passed = 0.0;
+        const size_t n = static_cast<size_t>(std::max(circleCount(view), 0));
+        if (n < g_seen.size() || !n)
+        {
+            if (!g_seen.empty())
+            {
+                g_seenBefore.swap(g_seen);
+                g_seen.clear();
+                s_passed = std::clamp(now - s_last, 0.0, 100.0);
+                s_last = now;
+            }
+            if (!n)
+            {
+                return;
+            }
+        }
+        const bool more = n > g_seen.size();
+        while (g_seen.size() < n)
+        {
+            const Circle& c = circles(view)[g_seen.size()];
+            Seen s{static_cast<float>(c.x), static_cast<float>(c.y), 1.0f, false};
+            float nearest = 96.0f * 96.0f;
+            for (const Seen& b : g_seenBefore)
+            {
+                const float dx = b.x - s.x, dy = b.y - s.y, d = dx * dx + dy * dy;
+                if (d < nearest)
+                {
+                    nearest = d;
+                    s.open = std::clamp(b.open + static_cast<float>((b.covered ? s_passed : -s_passed) / kOpens), 0.0f, 1.0f);
+                }
+            }
+            g_seen.push_back(s);
+        }
+        DDrawRhi::Device* device = more ? DDrawRhi::Device::from(proxy->real()) : nullptr;
+        if (!device)
+        {
+            return;
+        }
+        // More of them than the shader has room for: those nearest to the middle of the screen, where the hero is.
+        const Seen* order[100];
+        const size_t all = std::min(g_seen.size(), std::size(order));
+        for (size_t i = 0; i < all; ++i)
+        {
+            order[i] = &g_seen[i];
+        }
+        DDrawRhi::Device::Openings where = {};
+        const size_t some = std::min(all, where.size());
+        const float cx = **g.halfW, cy = **g.halfH;
+        const auto away = [cx, cy](const Seen* s) { return (s->x - cx) * (s->x - cx) + (s->y - cy) * (s->y - cy); };
+        if (all > some)
+        {
+            std::partial_sort(order, order + some, order + all, [&](const Seen* a, const Seen* b) { return away(a) < away(b); });
+        }
+        const float reach = *g.fadeRadius / zoom(view);
+        for (size_t i = 0; i < some; ++i)
+        {
+            const float open = order[i]->open * order[i]->open * (3.0f - 2.0f * order[i]->open);
+            where[i] = {order[i]->x, order[i]->y, reach, 1.0f - (1.0f - kLeft) * open};
+        }
+        device->openings(where);
     }
 
     // How much of a quad shows at `x`, `y`: a wall seen through goes from corner to corner over the two triangles (Batch).
@@ -500,7 +599,10 @@ namespace
         const bool flat = descFlags & 4 || (what && what->what & Drawing::Floor);
         // What a building shows only while the hero is in it (its static's mask without the first bit): rooms, and what stands in them.
         const uint16_t mask = static_cast<uint16_t>(record[0x2B] | record[0x2C] << 8);
-        const bool inside = (record[8] & 8) != 0 && mask != 0 && (mask & 1) == 0 && !(what && what->what & Drawing::Shell);
+        const int32_t placeX = *reinterpret_cast<const int32_t*>(record + 0xE), placeY = *reinterpret_cast<const int32_t*>(record + 0x12);
+        const bool inside = !luce ? false : (record[8] & 8) != 0 && mask != 0
+            ? (mask & 1) == 0 && !(what && what->what & Drawing::Shell && Opened::staysInView(index, placeX, placeY)) && !Opened::roofless(index, placeX, placeY)
+            : Opened::guest(index, placeX, placeY);
         const WorldLight::Kind stands = house ? shines ? WorldLight::Kind::HouseShines : WorldLight::Kind::House : WorldLight::Kind::Object;
         float box[4] = {1e9f, 1e9f, -1e9f, -1e9f};      // the whole drawing, for what the light knows of it
         for (uint32_t i = 0; what && i < count; ++i)
@@ -527,10 +629,25 @@ namespace
             : inside ? static_cast<WorldLight::Kind>(static_cast<uint32_t>(stands) + static_cast<uint32_t>(WorldLight::Kind::Inside)) : stands, row, lowest, lower,
             !what ? 0 : house ? WorldLight::volume(index, *what) : what->what & Drawing::Lantern ? WorldLight::kWarm
                 : WorldLight::bare(index) ? WorldLight::bare(index) : WorldLight::volume(index, *what));
+        // What of it was in view before the house opened is what it was then (opened.h).
+        Opened::Cut cut;
+        uint32_t marks[Opened::kMost + 1] = {mark};
+        if (inside && what && Opened::of(index, cut))
+        {
+            for (size_t i = 0; i < cut.sources; ++i)
+            {
+                const Opened::From& from = cut.froms[i];
+                const Drawing* was = WorldLight::drawing(from.number);
+                const bool built = was && (was->what & Drawing::Building) != 0;
+                const WorldLight::Kind kind = from.flat || (was && was->what & Drawing::Floor)
+                    ? was && was->what & Drawing::Shaped ? WorldLight::Kind::Cliff : built ? WorldLight::Kind::Deck : WorldLight::Kind::Flat
+                    : !built ? WorldLight::Kind::Object : shines ? WorldLight::Kind::HouseShines : WorldLight::Kind::House;
+                marks[i + 1] = !was ? mark : WorldLight::mark(kind, row, row, static_cast<float>(from.lower) / z, WorldLight::volume(from.number, *was));
+            }
+        }
         // The windows and open doors of a house: each has its own light, or none.
         Panes::Pane panes[Panes::kMost];
-        const size_t glazed = what && house && !shines ? Panes::of(index, *reinterpret_cast<const int32_t*>(record + 0xE),
-            *reinterpret_cast<const int32_t*>(record + 0x12), panes) : 0;
+        const size_t glazed = what && house && !shines ? Panes::of(index, placeX, placeY, panes) : 0;
         if (what && count)
         {
             float room = 1.0f;
@@ -551,6 +668,13 @@ namespace
         {
             const float* p = q + i * 9;
             plant = WorldLight::piece(p[1], p[2], p[3], p[4]) != 0xFF000088 ? plant : 0;    // the shader must know where a piece ends
+        }
+        const float reach = *g.fadeRadius / z;
+        if ((descFlags & 0x10) && luce)
+        {
+            float rest = 0.0f;
+            const int32_t ms = clock(g.timer(), rest);
+            openings(view, proxy, static_cast<double>(ms) + rest);
         }
         const float stands0 = plant ? WorldLight::bent(plant, row, *reinterpret_cast<const int32_t*>(record + 0xE),
             *reinterpret_cast<const int32_t*>(record + 0x12)) : 1.0f;
@@ -615,9 +739,16 @@ namespace
             {
                 v[0].color = v[1].color = v[2].color = v[3].color = 0xFFFFFFFF;
             }
-            if (descFlags & 0x10)
+            if ((descFlags & 0x10) && !luce)
             {
                 fade(view, v);
+            }
+            else if ((descFlags & 0x10) && opens(left, top, right, bottom, reach, proxy))
+            {
+                for (Vertex& p : v)
+                {
+                    p.color = kOpensAlpha << 24 | (p.color & 0xFFFFFF);
+                }
             }
             if (depth)
             {
@@ -684,33 +815,55 @@ namespace
             }
             if (x0 < maxX && minX < x1 && y0 < maxY && minY < y1)
             {
-                // Drawn for the light, a piece samples only its own texels and has no use for the strips.
-                const bool strips = z != 1.0f && !luce;
-                g_batch.add(proxy, v, strips ? 2 : static_cast<uint32_t>(glazed));
+                // Drawn for the light, a piece samples only its own texels and has no use for the strips. Nor has one the hero is seen through: twice
+                // over the same pixels they showed there as a grid.
+                const bool strips = z != 1.0f && !luce && (v[0].color & v[1].color & v[2].color & v[3].color) >> 24 == 0xFF;
+                // What of it lies between these corners, in the game's pixels from its own corner; false: nothing.
+                const auto within = [&](float left, float top, float right, float bottom, Vertex (&out)[4])
+                {
+                    const float x[2] = {std::max(v[0].x, (box[0] + left) / z + cx), std::min(v[2].x, (box[0] + right) / z + cx)};
+                    const float y[2] = {std::max(v[0].y, (box[1] + top) / z + cy), std::min(v[1].y, (box[1] + bottom) / z + cy)};
+                    if (!(x[1] > x[0]) || !(y[1] > y[0]))
+                    {
+                        return false;
+                    }
+                    const float du = (v[2].u - v[0].u) / (v[2].x - v[0].x), dv = (v[1].v - v[0].v) / (v[1].y - v[0].y);
+                    for (int c = 0; c < 4; ++c)
+                    {
+                        out[c] = v[c];
+                        out[c].x = x[c >> 1];
+                        out[c].y = y[c & 1];
+                        out[c].u = v[0].u + (out[c].x - v[0].x) * du;
+                        out[c].v = v[0].v + (out[c].y - v[0].y) * dv;
+                        out[c].z = depth ? g.spriteDepth(view, out[c].y, height) : out[c].z;
+                        out[c].color = alphaAt(v, out[c].x, out[c].y) | (out[c].color & 0xFFFFFF);
+                    }
+                    return true;
+                };
+                Vertex some[4];
+                for (size_t one = 0; one < cut.count; ++one)
+                {
+                    const Opened::Part& p = cut.parts[one];       // at the drawing's own edges the piece's
+                    if (within(p.x0 ? p.x0 : -1e6f, p.y0 ? p.y0 : -1e6f, p.x1 < cut.width ? p.x1 : 1e6f, p.y1 < cut.height ? p.y1 : 1e6f, some))
+                    {
+                        some[0].specular = some[1].specular = some[2].specular = some[3].specular = marks[p.from];
+                        g_batch.add(proxy, some);
+                    }
+                }
+                if (!cut.count)
+                {
+                    g_batch.add(proxy, v, strips ? 2 : static_cast<uint32_t>(glazed));
+                }
                 for (size_t pane = 0; pane < glazed; ++pane)
                 {
                     // The same pixels once more, and at the corners how dark this window is (ff.hlsl, psLuce).
                     const Panes::Pane& p = panes[pane];
-                    const float x[2] = {std::max(v[0].x, (box[0] + p.x0) / z + cx), std::min(v[2].x, (box[0] + p.x1) / z + cx)};
-                    const float y[2] = {std::max(v[0].y, (box[1] + p.y0) / z + cy), std::min(v[1].y, (box[1] + p.y1) / z + cy)};
                     const float dark = std::round(p.dark * 255.0f);
-                    if (!(p.x1 > p.x0) || !(x[1] > x[0]) || !(y[1] > y[0]) || dark < 1.0f)
+                    if (p.x1 > p.x0 && dark >= 1.0f && within(p.x0, p.y0, p.x1, p.y1, some))
                     {
-                        continue;
+                        some[0].rhw = some[1].rhw = some[2].rhw = some[3].rhw = 2.0f + dark;
+                        g_batch.add(proxy, some);
                     }
-                    const float du = (v[2].u - v[0].u) / (v[2].x - v[0].x), dv = (v[1].v - v[0].v) / (v[1].y - v[0].y);
-                    Vertex w[4] = {v[0], v[1], v[2], v[3]};
-                    for (int c = 0; c < 4; ++c)
-                    {
-                        w[c].x = x[c >> 1];
-                        w[c].y = y[c & 1];
-                        w[c].u = v[0].u + (w[c].x - v[0].x) * du;
-                        w[c].v = v[0].v + (w[c].y - v[0].y) * dv;
-                        w[c].z = depth ? g.spriteDepth(view, w[c].y, height) : w[c].z;
-                        w[c].rhw = 2.0f + dark;
-                        w[c].color = alphaAt(v, w[c].x, w[c].y) | (w[c].color & 0xFFFFFF);
-                    }
-                    g_batch.add(proxy, w);
                 }
                 if (strips)
                 {
@@ -740,7 +893,8 @@ namespace
         if (!s_logged)
         {
             s_logged = true;
-            LOG("World statics: first static object drawn by SacredBild ({} quads)", count);
+            LOG("World statics: first static object drawn by SacredBild ({} quads); about the hero they open {} pixels wide, down to {} of {} at first, {} later", count,
+                *g.fadeRadius, *g.fadeMin, *g.full, *g.fadeMax);
         }
         g.renderFlag(flags, 0x100, 0);
         g.renderFlag(flags, 1, 0);

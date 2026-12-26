@@ -4,10 +4,12 @@
 #include <cwchar>
 #include <iterator>
 #include <string>
+#include <string_view>
 
 namespace
 {
     using AncariaPath = const char*(WINAPI*)(const char* name, char* buffer);
+    using AncariaMode = const char*(WINAPI*)();
 
     // `name` in the game's folder.
     std::wstring beside(const wchar_t* name)
@@ -18,14 +20,38 @@ namespace
         return last ? std::wstring(path, last + 1) + name : std::wstring();
     }
 
+    FARPROC inVersionDll(const char* name)
+    {
+        const std::wstring path = beside(L"version.dll");       // the game's, not the one of Windows that it loads itself
+        const HMODULE module = path.empty() ? nullptr : GetModuleHandleW(path.c_str());
+        return module ? GetProcAddress(module, name) : nullptr;
+    }
+
     AncariaPath asks()
     {
-        static const AncariaPath ask = [] {
-            const std::wstring path = beside(L"version.dll");       // the game's, not the one of Windows that it loads itself
-            const HMODULE module = path.empty() ? nullptr : GetModuleHandleW(path.c_str());
-            return module ? reinterpret_cast<AncariaPath>(GetProcAddress(module, "AncariaPath")) : nullptr;
-        }();
+        static const auto ask = reinterpret_cast<AncariaPath>(inVersionDll("AncariaPath"));
         return ask;
+    }
+
+    // The way to play: vanilla (or nothing), vanilla_mod, nuova_ancaria, nuova_ancaria_mod. version.dll tells the one in force, which is Vanilla too when the folder of
+    // the one the launcher wrote is missing: people and mounts of the new one must not come into a Vanilla world. What the launcher wrote counts while version.dll
+    // hasn't chosen yet (this DLL can start first) and with one that doesn't tell.
+    std::string_view way()
+    {
+        static const auto tells = reinterpret_cast<AncariaMode>(inVersionDll("AncariaMode"));
+        if (const char* const inForce = tells ? tells() : nullptr)
+        {
+            return inForce;
+        }
+        static const std::string written = [] {
+            char mode[64] = "";
+            wchar_t wide[64] = L"";
+            GetPrivateProfileStringW(L"motore", L"modalita", L"", wide, static_cast<DWORD>(std::size(wide)), beside(L"remaster\\sacred_motore.ini").c_str());
+            WideCharToMultiByte(CP_ACP, 0, wide, -1, mode, static_cast<int>(sizeof(mode)) - 1, nullptr, nullptr);
+            _strlwr_s(mode);
+            return std::string(mode);
+        }();
+        return written;
     }
 }
 
@@ -37,10 +63,10 @@ std::string GameFiles::opened(const char* path)
 
 bool GameFiles::newAncaria()
 {
-    static const bool on = [] {
-        wchar_t mode[64] = L"";
-        GetPrivateProfileStringW(L"motore", L"modalita", L"", mode, static_cast<DWORD>(std::size(mode)), beside(L"remaster\\sacred_motore.ini").c_str());
-        return asks() && _wcsicmp(mode, L"nuova_ancaria") == 0;
-    }();
-    return on;
+    return asks() && way().starts_with("nuova_ancaria");
+}
+
+bool GameFiles::othersMods()
+{
+    return !asks() || way().ends_with("_mod");
 }

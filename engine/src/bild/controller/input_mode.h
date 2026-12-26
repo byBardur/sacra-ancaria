@@ -7,6 +7,8 @@
 namespace InputMode
 {
     bool controller();
+    // The mouse was moved or clicked a moment ago: a stick that moves by itself does not take the player's place then, a button does.
+    bool mouseInHand();
 
     // Input from the pad (the thread presenting frames).
     void controllerUsed();
@@ -15,4 +17,6 @@ namespace InputMode
     // A real WM_MOUSEMOVE (the window's thread): the keyboard and mouse once the cursor is a few pixels away from
     // where it was when the controller took over.
     void mouseMoved();
+    // The game put the cursor there itself (it does while the view scrolls): not the player's hand.
+    void mousePlaced(int x, int y);
 }

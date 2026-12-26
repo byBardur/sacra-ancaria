@@ -126,7 +126,12 @@ procedure with `0x811A20` through the delay-loaded `SetWindowLongA` (`[0xA23FB4]
   texture; `cTileRenderer_flush` (`0x61FAB0`) draws one `DrawIndexedPrimitiveVB` per texture group.
   This part is already batched.
 - `cWorldView_drawOverheadLabels` (`0x627180`): ALT labels; layout area from `cLabelLayout_init`
-  (`0x6620B0`, called with 1024, 768).
+  (`0x6620B0`, called with 1024, 768). The last thing `0x62FF60` draws. One record of 0x1C bytes each at view + `0x96B30`:
+  the object's id, its place, and from + 0x10 on the rectangle, which is worked out in here and then copied to view +
+  `0x96B24` for the mouse, so the function has to run where it is. It draws, for each, a band (`SetTexture(0, NULL)`, a
+  strip of 4 with FVF `0x1C4`, color `0xCF303030`), then letter by letter (strips of 4 with FVF `0x244`, `SetTexture`
+  where the font page changes) in the object's own color, `0xFFFFFF80` under the mouse. Without ALT it does the same
+  for the heroes' names in a network game (ids up to 0x10).
 - `renderSavePortrait` (`0x4B1450`, thiscall on `0xAACF80`, args path/304/360/0.6f; called from a UI
   window via `0x550550`): clears the back buffer, renders the hero with the same projection constants
   into its center, reads back 304x360 and writes the savegame JPEG (ijl). Not visible on screen.

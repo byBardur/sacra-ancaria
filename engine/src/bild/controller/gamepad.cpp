@@ -1,4 +1,6 @@
 #include "gamepad.h"
+#include "input_mode.h"
+#include "settings/config/debug.h"
 #include "log.h"
 
 #include <windows.h>
@@ -9,6 +11,7 @@
 #include <cmath>
 #include <cstring>
 #include <mutex>
+#include <ranges>
 #include <vector>
 
 namespace
@@ -40,7 +43,8 @@ namespace
     Gamepad::State g_state;
     uint32_t g_pressed = 0;
     uint32_t g_released = 0;
-    bool g_active = false;
+    bool g_taken = false;
+    std::atomic<bool> g_letGo{false};
     float g_deadzone = 0.24f;
 
     constexpr DWORD kIdleWaitMs = 100;      // the SDL thread's pace without frames (hot-plugging)
@@ -188,6 +192,15 @@ namespace
             {
                 readings.push_back(read(pad));
             }
+            if (const int kind = Config::debug.fakePad)
+            {
+                Reading r;
+                r.id = 0xFA0E;
+                r.lx = kind == 3 && GetTickCount() % 6000 < 3000 ? int16_t{0} : int16_t{29000};
+                r.ly = -9000;
+                r.buttons = kind == 2 ? Gamepad::X : 0u;
+                readings.push_back(r);
+            }
             std::scoped_lock lock(g_lock);
             g_readings.swap(readings);
         }
@@ -236,9 +249,56 @@ namespace
         return s;
     }
 
-    bool hasInput(const Gamepad::State& s)
+    // Where a pad's sticks lie while nobody holds it. A stick that comes back to its middle lies there again.
+    struct Rest
     {
-        return s.buttons || s.lx || s.ly || s.rx || s.ry;
+        SDL_JoystickID id = 0;
+        float lx = 0.0f, ly = 0.0f, rx = 0.0f, ry = 0.0f;
+        DWORD since = 0;
+        bool settled = false;           // looked at for long enough: SDL says zero until a pad's first report
+    };
+    std::vector<Rest> g_rests;
+    constexpr float kPush = 0.4f;       // of a stick's travel, away from there
+    constexpr DWORD kSettleMs = 1500;
+
+    bool pushed(int16_t rawX, int16_t rawY, float& restX, float& restY)
+    {
+        const float x = rawX / 32767.0f, y = rawY / 32767.0f;
+        if (std::hypot(x, y) <= std::max(g_deadzone, 0.1f))
+        {
+            restX = x;
+            restY = y;
+            return false;
+        }
+        return std::hypot(x - restX, y - restY) > kPush;
+    }
+
+    bool pushed(const Reading& r, bool letGo)
+    {
+        auto known = std::ranges::find_if(g_rests, [&](const Rest& a) { return a.id == r.id; });
+        if (known == g_rests.end())
+        {
+            known = g_rests.insert(g_rests.end(), Rest{r.id, 0.0f, 0.0f, 0.0f, 0.0f, GetTickCount(), false});
+        }
+        if (letGo || !known->settled)
+        {
+            known->lx = r.lx / 32767.0f;
+            known->ly = r.ly / 32767.0f;
+            known->rx = r.rx / 32767.0f;
+            known->ry = r.ry / 32767.0f;
+            if (!known->settled && GetTickCount() - known->since > kSettleMs)
+            {
+                known->settled = true;
+                if (std::hypot(known->lx, known->ly) > g_deadzone || std::hypot(known->rx, known->ry) > g_deadzone || convert(r).buttons)
+                {
+                    LOG("Controller: a pad does not rest in its middle (sticks {:.2f},{:.2f} and {:.2f},{:.2f}, triggers {:.2f} and {:.2f}, buttons {:04x}): that alone does not count as its use",
+                        known->lx, known->ly, known->rx, known->ry, r.lt / 32767.0f, r.rt / 32767.0f, r.buttons);
+                }
+            }
+            return false;
+        }
+        const bool left = pushed(r.lx, r.ly, known->lx, known->ly), right = pushed(r.rx, r.ry, known->rx, known->ry);
+        return left || right;
     }
 }
 
@@ -276,21 +336,27 @@ void Gamepad::poll()
     {
         g_current = readings.empty() ? 0 : readings.front().id;
     }
+    // What somebody does with one. A button counts if this pad was seen with it up, not if it came with it down.
+    const bool letGo = g_letGo.exchange(false) || (!InputMode::controller() && InputMode::mouseInHand());
+    g_taken = false;
+    std::erase_if(g_rests, [&](const Rest& a) { return find(readings, a.id) == readings.end(); });
     for (const Reading& r : readings)
     {
         const auto before = find(g_previous, r.id);
-        if (r.id != g_current && before != g_previous.end() && !(*before == r) && hasInput(convert(r)))
+        const bool seen = before != g_previous.end(), down = seen && (convert(r).buttons & ~convert(*before).buttons);
+        const bool stick = pushed(r, letGo), settled = std::ranges::any_of(g_rests, [&](const Rest& a) { return a.id == r.id && a.settled; });
+        if ((stick || (down && settled)) && (r.id == g_current || (seen && !(*before == r))))
         {
             g_current = r.id;
+            g_taken = true;
         }
     }
     const uint32_t previous = g_state.buttons;
     const auto current = find(readings, g_current);
     g_state = current != readings.end() ? convert(*current) : State{};
-    g_previous = std::move(readings);
     g_pressed = g_state.buttons & ~previous;
     g_released = previous & ~g_state.buttons;
-    g_active = hasInput(g_state);
+    g_previous = std::move(readings);
 }
 
 const Gamepad::State& Gamepad::state()
@@ -308,9 +374,14 @@ uint32_t Gamepad::released()
     return g_released;
 }
 
-bool Gamepad::active()
+bool Gamepad::taken()
 {
-    return g_active;
+    return g_taken;
+}
+
+void Gamepad::letGo()
+{
+    g_letGo = true;
 }
 
 void Gamepad::stop()
@@ -334,7 +405,8 @@ void Gamepad::stop()
     g_current = 0;
     g_state = {};
     g_pressed = g_released = 0;
-    g_active = false;
+    g_taken = false;
+    g_rests.clear();
 }
 
 void Gamepad::rumble(float strength, uint32_t milliseconds)

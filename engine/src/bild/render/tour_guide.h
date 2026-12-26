@@ -7,7 +7,9 @@
 //   fight SEC         at the nearest enemy, until there is none or the seconds are over
 //   click X Y SEC     a click at that place of the screen (0..1), then the seconds; right X Y SEC the other button, over X Y SEC only the cursor
 //   wheel N SEC       so many notches closer (below 0: farther)
-//   key VK SEC        a key, by its number; shift VK SEC with Shift held
+//   sky N SEC         [Render] SkyShade is that from here on
+//   key VK SEC        a key, by its number; shift VK SEC with Shift held; down VK SEC ... up VK SEC: held between them (Alt: 18)
+//   trace SEC         with [Debug] UiTrace: the next frame of the interface in the log, draw by draw
 //   wait SEC          nothing
 //   quit              the tour is over
 namespace TourGuide

@@ -58,15 +58,19 @@ target_compile_definitions(libdeflate_decompress PUBLIC LIBDEFLATE_STATIC)
 set_target_properties(libdeflate_decompress PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
 target_compile_options(libdeflate_decompress PRIVATE /experimental:c11atomics)
 
+# bcdec, the graphics card's block compression opened by the processor: Ancaria's pictures where no card samples them (ddrawrhi/ancaria_pack.cpp).
+add_library(bcdec STATIC bcdec/bcdec.c)
+target_include_directories(bcdec PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/bcdec)
+
 # Warnings are upstream's business; ours stay at /W4 for src/.
-foreach(t nvrhi nvrhi_d3d12 nvrhi_vk DirectX-Guids D3D12MA libdeflate_decompress)
+foreach(t nvrhi nvrhi_d3d12 nvrhi_vk DirectX-Guids D3D12MA libdeflate_decompress bcdec)
   target_compile_options(${t} PRIVATE /W0 /utf-8)
   set_target_properties(${t} PROPERTIES FOLDER "third_party")
 endforeach()
 
-# What src/bild/rhi links: NVRHI's libraries and the API headers its backends' public headers include.
+# What src/bild/rhi links: NVRHI's libraries and the API headers its backends' public headers include; and what reads its pictures.
 add_library(nvrhi_all INTERFACE)
-target_link_libraries(nvrhi_all INTERFACE nvrhi nvrhi_d3d12 nvrhi_vk Vulkan-Headers DirectX-Headers dxgi)
+target_link_libraries(nvrhi_all INTERFACE nvrhi nvrhi_d3d12 nvrhi_vk Vulkan-Headers DirectX-Headers dxgi bcdec)
 
 # kcp (https://github.com/skywind3000/kcp, fbd716b2, MIT): two files, for the UDP transport (src/bild/net).
 add_library(kcp STATIC kcp/ikcp.c)

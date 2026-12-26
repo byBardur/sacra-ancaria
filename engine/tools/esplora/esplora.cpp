@@ -22,7 +22,9 @@
 #include "ddrawrhi/titolo.h"
 #include "ddrawrhi/device.h"
 #include "game/film.h"
+#include "game/language.h"
 #include "overlay/overlay.h"
+#include "ui/note.h"
 #include "ui/options_page.h"
 #include "render/crowd.h"
 #include "render/device_proxy.h"
@@ -31,14 +33,17 @@
 #include "render/smoke.h"
 #include "render/snowfall.h"
 #include "render/storm.h"
+#include "render/weather.h"
 #include "render/world_light.h"
 #include "settings/config.h"
 #include "settings/config/ddraw.h"
 #include "settings/config/debug.h"
 #include "settings/config/display.h"
 #include "settings/config/render.h"
+#include "settings/config/ui.h"
 #include "log.h"
 
+#include <fstream>
 #include <filesystem>
 #include <windowsx.h>
 #include <dbghelp.h>
@@ -1581,7 +1586,7 @@ int main(int argc, char** argv)
     SetUnhandledExceptionFilter(&crashed);
     std::string people;
     std::wstring game = L"D:\\Steam\\steamapps\\common\\Sacred Gold";
-    std::string photo, places, series, hdrFile, lampFile;
+    std::string photo, places, series, hdrFile, lampFile, skyFile;
     bool hdr = false;
     RECT part = {0, 0, 0, 0};
     bool ownIni = false;
@@ -1592,9 +1597,13 @@ int main(int argc, char** argv)
     bool samples = false;
     double danceEnd = 0.0, danceSpeed = 0.0, drift[2] = {};
     bool light = true, mips = false, trails = false, white = false, rains = false;
+    std::string prints;
     double gallops = 0;
     double stroll = 0;
     std::vector<std::pair<double, double>> way;
+    int presses = 0, speaks = 0;
+    std::vector<double> keys;
+    const auto note = [] { DDrawRhi::over(g_real, [](nvrhi::ITexture* target) { Note::drawRhi(target); }); };
     Gioco::Settings& s = Gioco::settings;
     s.zoom = 0.5f;
     Config::render.smaa = 3;
@@ -1614,8 +1623,31 @@ int main(int argc, char** argv)
         else if (value("--neve=")) s.snow = std::clamp(float(std::atof(v)), 0.0f, 1.0f);
         else if (value("--galoppo=")) gallops = std::atof(v);     // a horse that runs past, so many of its pixels a second
         else if (a == "--orme") trails = true;               // who has walked there: a man, a horse, a crowd
+        else if (value("--orme=")) prints = v;              // ... these: a file, a line each (Footprints::add), its place seen from the picture's middle
         else if (value("--bagnato=")) { WorldLight::holdWet(std::atof(v)); rains = std::atof(v) > 0.35; }
         else if (value("--vento=")) Config::render.wind = std::atoi(v) != 0;
+        else if (value("--tempo="))                         // what the player asked for with the key (render/weather.h), there from the first frame on
+        {
+            static const char* const kKinds[] = {"naturale", "neve", "pioggia", "temporale", "bufera", "nebbia", "sereno"};
+            static_assert(std::size(kKinds) == Weather::kinds);
+            const auto at = std::find_if(std::begin(kKinds), std::end(kKinds), [&](const char* n) { return std::strcmp(n, v) == 0; });
+            known = at != std::end(kKinds);
+            Weather::ask(static_cast<Weather::Kind>(known ? at - std::begin(kKinds) : 0));
+        }
+        else if (value("--scritta="))                       // the line the key writes (ui/note.h) after that many presses in the picture, in that language: --scritta=3,IT
+        {
+            presses = std::atoi(v);
+            const char* comma = std::strchr(v, ',');
+            speaks = comma ? Language::ofOurs(comma + 1) : 0;
+            Note::hold(1.0);
+        }
+        else if (value("--nomi=")) s.names = std::atoi(v);          // so many names over the world, as with Alt
+        else if (a == "--nomi-prima") s.namesLit = true;            // ... under its light, as they were
+        else if (value("--ombra-nomi=")) known = sscanf_s(v, "%d,%d", &Config::ui.labelBand, &Config::ui.labelShadow) == 2;  // [UI] LabelBand, LabelShadow
+        else if (value("--tasti="))                         // with --serie: the key pressed at those seconds of it, --tasti=1,6.5
+        {
+            for (const char* p = v; p && *p; p = std::strchr(p, ',') ? std::strchr(p, ',') + 1 : nullptr) keys.push_back(std::atof(p));
+        }
         else if (value("--fumo=")) Config::render.smoke = std::atoi(v) != 0;
         else if (value("--occhi=")) Config::render.eyes = std::atoi(v) != 0;
         else if (value("--foglie=")) Config::render.leaves = std::atoi(v) != 0;
@@ -1683,7 +1715,10 @@ int main(int argc, char** argv)
         else if (value("--foto=")) photo = v;
         else if (value("--elenco=")) places = photo = v;
         else if (value("--lampade=")) lampFile = v;         // with --serie: every frame's lamps, a line each (Gioco::Light::tell)
-        else if (value("--serie=")) series = v;             // the frames of a movement, a line each: X Y (the middle, the world's pixels) ZOOM SECONDS [HOUR SNOW-THAT-LIES SNOW-THAT-FALLS]; --foto=-: to the standard output
+        else if (value("--cielo=")) skyFile = v;            // with --serie: every frame's weather, a line each (Gioco::Light::sky)
+        // The frames of a movement, a line each: X Y (the middle, the world's pixels) ZOOM SECONDS [HOUR SNOW-THAT-LIES SNOW-THAT-FALLS [THE GAME'S RAIN
+        // AND FLAKES]]; hours from 24 on are of the next days, a snow that lies of less than 0 is the calendar's; --foto=-: to the standard output
+        else if (value("--serie=")) series = v;
         else if (value("--ritaglio="))                      // ... and the part of them that goes to --foto, raw BGRA one after the other
         {
             known = sscanf_s(v, "%ld,%ld,%ld,%ld", &part.left, &part.top, &part.right, &part.bottom) == 4;
@@ -1728,6 +1763,7 @@ int main(int argc, char** argv)
         else if (value("--lustri=")) Config::render.groundGloss = std::atoi(v) != 0;
         else if (value("--colori=")) Config::render.dayColours = std::clamp(std::atoi(v), 0, 100);
         else if (value("--rimbalzo=")) Config::render.bounce = std::clamp(std::atoi(v), 0, 1000);
+        else if (value("--volta=")) Config::render.skyShade = std::clamp(std::atoi(v), 0, 100);
         else if (const char* f = a.starts_with("--shader=") ? a.c_str() + 9 : nullptr) Rhi::shadersFrom(std::wstring(f, f + std::strlen(f)));     // <entry>.dxil, instead of those built in
         else if (a == "--passi") DDrawRhi::Luce::profile(true);             // with --foto: what every pass of the light takes
         else if (value("--cammina=")) stroll = std::atof(v);
@@ -1754,6 +1790,7 @@ int main(int argc, char** argv)
             sscanf_s(v, "%lf,%lf", &danceEnd, &danceSpeed);
         }
         else if (a == "--eroe-ignoto") s.heroUnknown = true;
+        else if (value("--eroe-tipo=")) s.heroType = static_cast<uint32_t>(std::atoi(v));    // 5207: a barrel, 5209: a chest
         // The view goes by so many of the world's pixels a frame, to its place at the last one.
         else if (value("--gente=")) people = v;             // [Render] Crowd: the people of that file (motore\\folla), whom the game's folder has not yet
         else if (value("--scorre=")) sscanf_s(v, "%lf,%lf", &drift[0], &drift[1]);
@@ -1806,6 +1843,13 @@ int main(int argc, char** argv)
     if (trails)
     {
         walkers(s.x, s.y);
+    }
+    if (std::ifstream file(prints); file)
+    {
+        for (float p[8]; file >> p[0] >> p[1] >> p[2] >> p[3] >> p[4] >> p[5] >> p[6] >> p[7];)
+        {
+            Footprints::add(static_cast<float>(s.x) + p[0], static_cast<float>(s.y) + p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
+        }
     }
     g_hand.zoom = s.zoom;
     g_hand.light = light;
@@ -1874,7 +1918,13 @@ int main(int argc, char** argv)
     if (mapX >= 0)
     {
         ExitProcess(Mappa::test(g_ddraw, g_target, proxy, s.width, s.height, mapX, mapY, mapSymbols,
-            [&] { present(window); if (!photo.empty()) saveBmp(photo, s.width, s.height); }));
+            [&] { present(window); if (!photo.empty()) saveBmp(photo, s.width, s.height); },
+            [&](const char* what) {
+                if (photo.empty()) return;
+                std::filesystem::path name = photo;
+                name.replace_filename(name.stem().wstring() + L"_" + std::filesystem::path(what).wstring() + L".bmp");
+                saveBmp(name.string(), s.width, s.height);
+            }));
     }
     if (stroll > 0 && way.size() > 1)
     {
@@ -1900,7 +1950,12 @@ int main(int argc, char** argv)
 
     if (!series.empty())
     {
-        FILE *list = nullptr, *out = nullptr, *lamps = nullptr;
+        FILE *list = nullptr, *out = nullptr, *lamps = nullptr, *skies = nullptr;
+        if (!skyFile.empty() && fopen_s(&skies, skyFile.c_str(), "w") != 0)
+        {
+            fail("scrivere " + skyFile);
+        }
+        const int firstDay = s.day;
         if (!lampFile.empty() && fopen_s(&lamps, lampFile.c_str(), "w") != 0)
         {
             fail("scrivere " + lampFile);
@@ -1917,25 +1972,46 @@ int main(int argc, char** argv)
         }
         char line[256];
         int made = 0;
+        double pressed = -100.0;
         while (std::fgets(line, sizeof(line), list))
         {
             float lies = 0.0f, falls = 0.0f;
-            const int read = sscanf_s(line, "%lf %lf %f %lf %f %f %f", &s.x, &s.y, &s.zoom, &s.seconds, &s.hour, &lies, &falls);
+            const int read = sscanf_s(line, "%lf %lf %f %lf %f %f %f %f %f", &s.x, &s.y, &s.zoom, &s.seconds, &s.hour, &lies, &falls, &s.rain, &s.snow);
             if (read < 4)
             {
                 continue;
             }
-            if (read >= 7)
+            if (read >= 7 && lies >= 0.0f)
             {
                 Snowfall::hold(falls, lies);
             }
+            if (read >= 5 && s.hour >= 24.0f)
+            {
+                s.day = firstDay + static_cast<int>(s.hour / 24.0f);
+                s.hour = std::fmod(s.hour, 24.0f);
+            }
+            else if (read >= 5)
+            {
+                s.day = firstDay;
+            }
             Gioco::Hero::step();
+            while (made && !keys.empty() && s.seconds >= keys.front())
+            {
+                keys.erase(keys.begin());
+                Weather::next(light, speaks);
+                pressed = s.seconds;
+            }
             // The first one stands still until every texture is there.
             for (int turn = 0; turn < (made ? 1 : turns + 2); ++turn)
             {
                 Config::render.luce = light;
                 WorldLight::holdClock(100.0 + s.seconds);
                 Gioco::frame();
+                if (pressed >= 0.0)
+                {
+                    Note::hold(s.seconds - pressed);
+                    note();
+                }
                 present(window);
                 Gioco::finishTextures();
             }
@@ -1947,12 +2023,20 @@ int main(int argc, char** argv)
             {
                 Gioco::Light::tell(lamps, made);
             }
+            if (skies)
+            {
+                Gioco::Light::sky(skies, s.seconds);
+            }
             ++made;
         }
         std::fclose(out);
         if (lamps)
         {
             std::fclose(lamps);
+        }
+        if (skies)
+        {
+            std::fclose(skies);
         }
         std::printf("serie: %d fotogrammi di %ldx%ld in %s\n", made, part.right - part.left, part.bottom - part.top, photo.c_str());
         std::fflush(stdout);
@@ -2077,6 +2161,15 @@ int main(int argc, char** argv)
         {
             card.push_back(DDrawRhi::Luce::milliseconds());
         }
+    }
+    if (presses)
+    {
+        Weather::ask(Weather::Natural);
+        for (int i = 0; i < presses; ++i)
+        {
+            Weather::next(light, speaks);
+        }
+        note();
     }
     if (!hdrFile.empty() && !saveBack(hdrFile))
     {

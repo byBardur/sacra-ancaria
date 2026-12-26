@@ -1,5 +1,6 @@
 #include "granny_async.h"
 #include "diag/d3d_stats.h"
+#include "render/saddle.h"
 #include "settings/config/debug.h"
 #include "settings/config/display.h"
 #include "settings/config/render.h"
@@ -96,6 +97,7 @@ namespace
 
     void startJob(void* handle, double seconds)
     {
+        Saddle::before();
         g_jobHandle = handle;
         g_jobSeconds = seconds;
         g_total += seconds;
@@ -136,7 +138,9 @@ namespace
             _control87(g_jobFpu, _MCW_PC | _MCW_RC | _MCW_EM);
             _mm_setcsr(g_jobMxcsr);
             const int64_t start = qpc();
+            Saddle::move(true);     // the advance ends with the poses
             g_origAdvanceTime(g_jobHandle, g_jobSeconds);
+            Saddle::move(false);
             g_advanceTicks.fetch_add(qpc() - start, std::memory_order_relaxed);
             g_jobs.fetch_add(1, std::memory_order_relaxed);
             g_busy.store(false, std::memory_order_release);

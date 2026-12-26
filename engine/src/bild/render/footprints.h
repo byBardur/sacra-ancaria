@@ -11,8 +11,8 @@ namespace Smoke { struct Mouth; }
 namespace Footprints
 {
     // WorldLight, before the first model of a frame: whether there is snow for it, whether breath shows, whether feet throw something up and
-    // how wet the ground is, the seconds gone, and how fast the prints fill (1 / s).
-    void frame(bool snow, bool cold, bool dust, float wet, float passed, float fills);
+    // how wet the ground is, the seconds gone, and how fast the prints fill (1 / s). `anew`: another game was loaded, its snow is untrodden.
+    void frame(bool snow, bool cold, bool dust, float wet, float passed, float fills, bool anew);
 
     // Where the model that comes next is drawn: a point of the models' space to the world's pixels.
     struct Place

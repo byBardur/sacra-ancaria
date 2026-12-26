@@ -162,7 +162,11 @@ namespace DDrawRhi::Smaa
             g.weights = rt(kWeights, "smaa weights", true);
             if (!g.color || !g.edges || !g.weights)
             {
-                LOG("NVRHI backend: SMAA: its {}x{} textures could not be created", t.width, t.height);
+                if (static uint32_t s_told = 0; s_told != (t.width << 16 | t.height))      // tried again at every frame
+                {
+                    s_told = t.width << 16 | t.height;
+                    LOG("NVRHI backend: SMAA: its {}x{} textures could not be created", t.width, t.height);
+                }
                 g.width = g.height = 0;
                 return false;
             }

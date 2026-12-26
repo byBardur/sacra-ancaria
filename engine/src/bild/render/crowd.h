@@ -8,7 +8,7 @@
 // whoever is in somebody's way steps aside. Nobody can talk to them, hit them or be stopped by them. Render thread only.
 namespace Crowd
 {
-    // The setting, or without one: in Nuova Ancaria, not in Vanilla.
+    // The setting, or without one: in Sacra Ancaria, not in Vanilla.
     bool on();
 
     // The world's objects are drawn one after the other, from the back to the front; whoever of the crowd stands behind the next one is drawn

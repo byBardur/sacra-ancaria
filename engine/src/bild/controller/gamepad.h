@@ -55,8 +55,11 @@ namespace Gamepad
     const State& state();
     uint32_t pressed();     // buttons that went down in the last poll
     uint32_t released();    // ... and up
-    // Input in the last poll: a button held, or a stick out of its deadzone.
-    bool active();
+    // Somebody took the pad in hand in the last poll: a button went down, or a stick was pushed well away from where it lay. Not what a pad says
+    // all by itself: a worn stick, a pedal, a throttle or a make-believe pad that never rests at zero would else keep the mouse out for good.
+    bool taken();
+    // The player has the mouse in hand: where the sticks are now is where they lie.
+    void letGo();
 
     // Rumbles the pads for `milliseconds` at `strength` (0..1), replacing a rumble still running.
     void rumble(float strength, uint32_t milliseconds);

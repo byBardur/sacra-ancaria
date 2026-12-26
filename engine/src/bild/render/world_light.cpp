@@ -29,13 +29,18 @@
 #include "display/focus.h"
 #include "display/monitor.h"
 #include "display/resolution.h"
+#include "game/language.h"
 #include "render/crowd.h"
+#include "render/mounts.h"
 #include "render/panes.h"
+#include "render/saddle.h"
 #include "render/shoal.h"
 #include "render/smoke.h"
 #include "render/variety.h"
 #include "render/snowfall.h"
+#include "render/rain_sound.h"
 #include "render/storm.h"
+#include "render/weather.h"
 #include "rhi/rhi.h"
 #include "engine/sacred_addr.h"
 #include "sacred/engine.h"
@@ -52,6 +57,7 @@
 
 #include <windows.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
 #include <cmath>
@@ -96,6 +102,11 @@ namespace
     {
         float x, y, width, height, row;
     };
+    struct Torch
+    {
+        uint32_t id;
+        float x, row, height;
+    };
 
     // A light a drawing gives by itself (AncariaPack::Light), in the target's pixels.
     struct Own
@@ -138,6 +149,7 @@ namespace
         std::vector<Row> rows;
         std::vector<Found> lights;
         std::vector<Lantern> lanterns;
+        std::vector<Torch> torches;
         std::vector<Luce::Cast> casts;          // the trees' shadows (casts())
         std::vector<Own> own;
 
@@ -165,6 +177,7 @@ namespace
 
         // The hour shown: a script's leap (a night's sleep) runs by quickly instead of jumping.
         double lastFrame = -100.0;
+        double motionFrom = 0.0;                // motionSeconds
         float hour = 12.0f;
 
         // The weather: how wet the world is, and whether the last world was lit here (then the rain and the fog are drawn here).
@@ -173,7 +186,9 @@ namespace
         bool shown = false;
         bool blows = false;         // a wind bends the plants of this frame
         int day = 0;
-        bool snowAsked = false;     // the snow's key was pressed
+        double minute = -1e9;       // of the game's calendar, in the last frame (calendarNow)
+        double slips = 0.0, drift = 0.0;            // Luce::View's
+        float windBefore = 0.0f, clockBefore = 0.0f;
 
         bool logged = false, dungeonLogged = false, eyeLogged = false;
         DWORD nextLog = 0;
@@ -209,6 +224,22 @@ namespace
         LARGE_INTEGER t;
         QueryPerformanceCounter(&t);
         return static_cast<double>(t.QuadPart - start) / static_cast<double>(frequency);
+    }
+
+    // The seconds the water, the mist and the flames move by. The card counts them in floats, so they can't go on for ever, and where they begin anew everything leaps:
+    // after half an hour as soon as the world has been out of sight for half a second (a map, a page, a loading screen), after eight hours in any case.
+    float motionSeconds(double now)
+    {
+        if (g_held >= 0.0)
+        {
+            return static_cast<float>(std::fmod(g_held, 7200.0));
+        }
+        const double lasts = now - g.motionFrom;
+        if (lasts > 8.0 * 3600.0 || (lasts > 1800.0 && now - g.lastFrame > 0.5))
+        {
+            g.motionFrom = now;
+        }
+        return static_cast<float>(now - g.motionFrom);
     }
 
     int days(int year, int month, int day)
@@ -276,6 +307,21 @@ namespace
             return minutes / 60.0f;
         }
         return level <= 0.0f ? 12.5f : level >= 255.0f ? 0.0f : (1220.0f + level / 2.125f) / 60.0f;
+    }
+
+    // The minute of the game's calendar, from the midnight before a new game on. True: it is another one than a frame later, so a game was loaded or a
+    // script sent the clock on. One of them lasts 2.5 seconds, and a pause, however long, doesn't move it.
+    bool calendarNow(float hour)
+    {
+        float minutes = hour * 60.0f;
+        int day = 0;
+        if (Config::debug.hour < 0.0f)
+        {
+            readClock(minutes, day);        // the hour shown may come from the night's level
+        }
+        const double minute = g.day * 1440.0 + minutes, gone = minute - g.minute;
+        g.minute = minute;
+        return !(gone > -1.0 && gone < 10.0);
     }
 
     int32_t tableCount(const uint8_t* light) { return *reinterpret_cast<const int32_t*>(light + 0xFE14); }
@@ -489,26 +535,32 @@ namespace
     }
 
     // [Render] Eyes: how bright the eyes the game has painted burning (shaders/eyes.hlsl) are now, 0..31. In the dark, as the game's night
-    // falls, and not while they blink: everyone does in a time of its own.
-    uint32_t eyesNow(uint32_t id)
+    // falls, and not while they blink: everyone does in a time of its own. Veins of embers breathe instead (ff.hlsl's embersGlow).
+    uint32_t eyesNow(uint32_t id, bool embers)
     {
         const float dark = !Config::render.eyes ? 0.0f : g.light.dungeon ? 0.8f : nightLevel(g.hour * 60.0f) / 255.0f;
         if (!(dark > 0.0f))
         {
             return 0;
         }
+        if (embers)
+        {
+            constexpr uint32_t kEmbers = 63 * 32;      // the line of eyes.hlsl that stands for them
+            const double breath = 0.8 + 0.2 * std::sin(6.283185 * std::fmod(secondsNow() / 4.2 + id * 0.618, 1.0));
+            return kEmbers + static_cast<uint32_t>(std::lround(31.0 * dark * breath));
+        }
         const double span = 3.0 + 5.0 * std::fmod(id * 0.6180339887, 1.0), since = std::fmod(secondsNow() + id * 1.7, span);
         const double open = since < 0.16 ? std::abs(since / 0.08 - 1.0) : 1.0;
         return static_cast<uint32_t>(std::lround(31.0 * dark * open));
     }
 
-    // ff.hlsl's `veste`: the shade in whole 64ths and how much snow stays on it, the size (on it four times how bright the eyes are), and the
-    // spot of the ground it stands on.
+    // ff.hlsl's `veste`: the shade in whole 64ths and how much snow stays on it (sixths; 7: it lies there as on what is painted), the size (on it
+    // four times how bright the eyes are), and the spot of the ground it stands on.
     DDrawRhi::Device::Look dressed(const Variety::Look& look, uint32_t eyes, float x, float y)
     {
         const auto part = [](float of, float steps, float most) { return static_cast<uint32_t>(std::clamp(std::round(of * steps), 0.0f, most)); };
         const uint32_t shade = part(look.red, 64.0f, 127.0f) | part(look.green, 64.0f, 127.0f) << 7 | part(look.blue, 64.0f, 127.0f) << 14 |
-            part(look.powder, 7.0f, 7.0f) << 21;
+            (look.still ? 7u : part(look.powder, 6.0f, 6.0f)) << 21;
         return {static_cast<float>(shade), look.scale + 4.0f * static_cast<float>(eyes), x, y};
     }
 
@@ -644,10 +696,15 @@ namespace
             // Its size is about the spot it stands on: not known, it has the game's.
             Variety::Look own = Variety::of(type, object->id);
             own.scale = sound ? own.scale : 1.0f;
+            const bool worn = (*reinterpret_cast<const uint32_t*>(o + 0x14) & 0x400) != 0;     // it has a bearer, at +0x2C (ENG 00449920)
+            own.powder = type > Variety::kLastCreature && !worn ? 0.0f : own.powder;
             const float shines = glow + aura(object, flagsHigh);
-            model(ground, shines, beside ? x : 0.0f, beside ? y : 0.0f, dressed(own, eyesNow(object->id), standsX, standsY));
+            const Mounts::Kind* beast = Mounts::of(type);
+            model(ground, shines, beside ? x : 0.0f, beside ? y : 0.0f,
+                dressed(own, eyesNow(object->id, beast && beast->embers), standsX, standsY));
             g.underIce = onIce(self);
             Footprints::begin(g.haveOrigin ? object->id : 0, type);
+            Saddle::drawn(object);
             const uint32_t result = g_origDrawModel(self, edx, device, modelOf, instance, flagsLow, flagsHigh);
             g.underIce = false;
             if (Footprints::found() && eye(device))
@@ -699,6 +756,9 @@ namespace
         const float cx = lamp.x - 0.5f * w, cy = 2.0f * (y - 0.5f * h);
         all.push_back({lamp, first ? -1.0f : std::sqrt(cx * cx + cy * cy) / lamp.radius});
     }
+
+    constexpr int32_t kSparkling = 400;     // the light the game has at a crystal's foot, under its sparkles
+    constexpr float kSparkles = 0.95f;      // how far such a crystal shines, by the width of that light
 
     void gatherLamps(const uint8_t* light, Luce::View& v)
     {
@@ -792,6 +852,21 @@ namespace
             }
         }
 
+        // The torches the crowd carries.
+        for (const Torch& t : g.torches)
+        {
+            Luce::Lamp lamp = {};
+            lamp.x = t.x * g.scale;
+            lamp.row = t.row * g.scale;
+            lamp.height = t.height * g.scale;
+            lamp.radius = 270.0f * s;
+            lamp.red *= 0.75f;
+            lamp.green *= 0.75f;
+            lamp.blue *= 0.75f;
+            lamp.phase = Luce::Lamp::Torch + static_cast<float>(t.id % 397u) * 7.31f;
+            add(s_all, lamp, false);
+        }
+
         // The rest of the game's table: the hero, the spells, the fires.
         g.before.swap(g.moving);
         g.moving.clear();
@@ -866,10 +941,15 @@ namespace
                 const float art = g.scale / g.zoom, wx = (lamp.x + v.originX) / art, wy = (lamp.row + v.originY) / art;
                 const int32_t slack = hero >= 0 && !sure ? 2 : 24;
                 const bool follows = i != hero && (std::abs(2 * radius - wide) <= slack || std::abs(radius - wide) <= slack);
-                if (Config::debug.d3dStats && g.tableLights.size() < 12)
+                // A crystal that sparkles has a light of the game too, 400 wide, at its foot; no fire is there. It shines already, in its own
+                // color, and the two together burnt the floor white: one light. The same where the crystal is not in the picture yet.
+                const auto crystal = i == hero || follows ? g.own.end() : std::find_if(g.own.begin(), g.own.end(), [&](const Own& o) {
+                    return o.blue > o.red && std::abs(o.x - lamp.x) < 40.0f * s && lamp.row > o.y - 40.0f * s && lamp.row < o.row + 120.0f * s;
+                });
+                if (Config::debug.d3dStats && g.tableLights.size() < 40)
                 {
                     char text[64];
-                    sprintf_s(text, "%s%d at %.0f,%.0f", i == hero ? "the hero's " : follows ? "a companion's " : "", radius, wx, wy);
+                    sprintf_s(text, "%s%d at %.0f,%.0f", i == hero ? "the hero's " : follows ? "a companion's " : crystal != g.own.end() ? "a crystal's " : "", radius, wx, wy);
                     g.tableLights.push_back(text);
                 }
                 if (follows && !light[0x9E0C])
@@ -890,6 +970,21 @@ namespace
                     lamp.blue = 0.44f * strength;
                     lamp.phase = Luce::Lamp::Still;
                     add(s_all, lamp, i == hero);
+                    continue;
+                }
+                // Towards the edges of the picture it is no wider than the crystal's own: none grows all at once as the game takes it in.
+                const float edge = std::min({lamp.x, 2.0f * halfW * g.scale - lamp.x, lamp.row - 170.0f * s, 2.0f * halfH * g.scale - lamp.row});
+                const float within = std::clamp(edge / (200.0f * s), 0.0f, 1.0f);
+                if (crystal != g.own.end())
+                {
+                    const auto its = std::find_if(s_all.begin(), s_all.end(), [&](const Candidate& c) {
+                        return c.lamp.phase >= Luce::Lamp::Own && std::abs(c.lamp.x - crystal->x) < 1.0f && std::abs(c.lamp.row - crystal->row) < 1.0f;
+                    });
+                    if (its != s_all.end())
+                    {
+                        const float wider = static_cast<float>(radius) * s * kSparkles - its->lamp.radius;
+                        its->lamp.radius += std::max(wider, 0.0f) * within;
+                    }
                     continue;
                 }
                 Moving at = {wx, wy, radius};
@@ -931,8 +1026,8 @@ namespace
                 lamp.burns = at.melted * std::clamp(0.31f * static_cast<float>(radius), 40.0f, 100.0f) * art;
                 lamp.fire = at.melted;
                 g.moving.push_back(at);
-                // The wider, the softer: a glow over a whole square is no bonfire.
-                const float strength = std::min(1.0f, 320.0f / static_cast<float>(radius));
+                // The wider, the softer: a glow over a whole square is no bonfire. Sparkles without their crystal are fainter still.
+                const float strength = std::min(1.0f, 320.0f / static_cast<float>(radius)) * (radius == kSparkling ? 0.4f * within : 1.0f);
                 lamp.height = 40.0f * s;
                 lamp.radius = static_cast<float>(radius) * s * 1.6f;
                 lamp.red = 1.0f * strength;
@@ -998,6 +1093,26 @@ namespace
         const int hz = Monitor::chosen().hz > 1 ? Monitor::chosen().hz : 60, limit = Config::display.fpsLimit;
         const int own = limit < 0 ? hz / ((hz + 164) / 165) : limit;
         return own > 0 && Config::display.vsync ? std::min(own, hz) : own > 0 ? own : Config::display.vsync ? hz : 0;
+    }
+
+    // [Render] LuceKey, the keys it stands for (0: none). As it comes (F10, or F11 as the files of before have it) it is F10 for everybody, a key that
+    // neither the game nor Sacred Gear's mods use, and F11 too for who is used to it, unless Sacred Gear is there and opens its mods with it.
+    std::array<int, 2> luceKeys()
+    {
+        static const bool s_gear = GetModuleHandleW(L"SacredGear.dll") || GetModuleHandleW(L"SacredGear.asi");
+        const int key = Config::render.luceKey;
+        if (key == VK_F10 || key == VK_F11)
+        {
+            return {VK_F10, s_gear ? 0 : VK_F11};
+        }
+        return {key, 0};
+    }
+
+    // For the log: "F10 or ", nothing without a key.
+    std::string orItsKey()
+    {
+        const int key = luceKeys()[0];
+        return key <= 0 ? std::string() : key >= VK_F1 && key <= VK_F24 ? std::format("F{} or ", key - VK_F1 + 1) : std::format("key {} or ", key);
     }
 
     // [DDraw] Careful or [Debug] GentleStart, once per lit frame.
@@ -1102,7 +1217,7 @@ namespace
             s_tooMuch = true;
             s_off = true;
         }
-        LOG("Luce: {:.1f} ms of a frame of {:.1f} ms on this graphics card: {}", light, frame, step == LightPace::kOff ? "too much, off (F11 or the options turn it on again)"
+        LOG("Luce: {:.1f} ms of a frame of {:.1f} ms on this graphics card: {}", light, frame, step == LightPace::kOff ? std::format("too much, off ({}the options turn it on again)", orItsKey())
             : std::format("from now on the world at {}%{}", Config::render.luceSize, Config::render.luceLighter ? " and its lighter passes" : ""));
     }
 
@@ -1116,26 +1231,24 @@ namespace
         s_off = !on;
     }
 
-    // F11 opens Sacred Gear's mods too: with it in the game, LuceKey as it comes is F10, which neither the game nor those mods use.
-    int luceKey()
-    {
-        static const bool s_gear = GetModuleHandleW(L"SacredGear.dll") || GetModuleHandleW(L"SacredGear.asi");
-        return s_gear && Config::render.luceKey == VK_F11 ? VK_F10 : Config::render.luceKey;
-    }
-
-    // [Render] LuceKey: each press turns the light off and on again, the picture before and after; with Shift it lets it snow, or stop.
+    // [Render] LuceKey: each press turns the light off and on again, the picture before and after; with Shift the weather goes on to the next (weather.h).
     bool offByKey()
     {
         static bool s_down = false;
         static uint64_t s_looked = 0;
-        const int key = luceKey();
-        if (key <= 0)
+        const std::array<int, 2> keys = luceKeys();
+        if (keys[0] <= 0)
         {
             return s_off;
         }
         // Held, or tapped between two frames (the low bit: pressed since the last look). A tap from before a pause in the frames
         // (the menus, a load) or made in another program is not for the light.
-        const bool tapped = (GetAsyncKeyState(key) & 1) != 0;
+        bool tapped = false, held = false;
+        for (const int key : keys)
+        {
+            tapped |= key > 0 && (GetAsyncKeyState(key) & 1) != 0;
+            held |= key > 0 && Focus::keyDown(key);
+        }
         const uint64_t now = GetTickCount64();
         const bool fresh = now - s_looked < 300;
         s_looked = now;
@@ -1145,12 +1258,12 @@ namespace
             choose(s_off);
             LOG("Luce: {} by [Debug] LightBlink", s_off ? "off" : "on");
         }
-        const bool down = Focus::window() && Focus::foreground() && (Focus::keyDown(key) || (tapped && fresh));
+        const bool down = Focus::window() && Focus::foreground() && (held || (tapped && fresh));
         if (down && !s_down)
         {
             if (Focus::keyDown(VK_SHIFT))
             {
-                g.snowAsked = !s_off;
+                Weather::next(!s_off, Language::ofOurs(Language::code()));
             }
             else
             {
@@ -1159,6 +1272,11 @@ namespace
             }
         }
         s_down = down;
+        if (static uint64_t s_went = now; Config::debug.weatherRound && now - s_went >= static_cast<uint64_t>(Config::debug.weatherRound) * 1000)
+        {
+            s_went = now;
+            Weather::next(!s_off, Language::ofOurs(Language::code()));
+        }
         return s_off;
     }
 }
@@ -1276,11 +1394,13 @@ float WorldLight::beginFrame(cWorldView* view, IDirect3DDevice7* device, float w
     }
     g.asked = true;
     g.view = view;
+    Mounts::begin(view);
     g.zoom = view->zoom;
     g.scale = worldScale > 1.0f ? worldScale : Luce::steady() ? static_cast<float>(Config::render.luceSize) * 0.01f : 1.0f;
     const float sharpness = static_cast<float>(Config::render.sharpness) * 0.01f;
     Luce::sharpness(sharpness, sharpness * static_cast<float>(Config::render.groundSharpness) * 0.01f);
     Luce::bounce(static_cast<float>(Config::render.bounce) * 0.01f);
+    Luce::skyShade(static_cast<float>(Config::render.skyShade) * 0.01f);
     Luce::colours(static_cast<float>(Config::render.dayColours) * 0.01f);
     const auto fraction = [&](float half) {
         const double shift = static_cast<double>(half) * static_cast<double>(g.zoom);
@@ -1306,6 +1426,10 @@ void WorldLight::began(bool lit, bool starved)
         {
             couldNot();
         }
+        if (!g.asked)
+        {
+            Luce::snowLies(0.0f);
+        }
         return;
     }
     g_failed = 0;
@@ -1319,6 +1443,7 @@ void WorldLight::began(bool lit, bool starved)
     g.rows.clear();
     g.lights.clear();
     g.lanterns.clear();
+    g.torches.clear();
     g.own.clear();
     g.fromStatics.clear();
     g.offsetNow = g.offsetBad = false;
@@ -1331,12 +1456,12 @@ void WorldLight::began(bool lit, bool starved)
     g.light.shines = false;
     model(0.0f, 0.0f);
     Smoke::begin();
-    // The wind of the last frame (weatherNow), harder in rain and snow, none under the ground.
+    // The wind of the last frame (weatherNow), harder in rain and snow, none under the ground. No harder than a tree has room for (kBend).
     g.blows = Config::render.wind && !g.light.dungeon;
     const double t = secondsNow();
     const auto wave = [t](double lasts) { return static_cast<float>(6.283185307179586 * std::fmod(t / lasts, 1.0)); };
-    const float hard = (0.55f + 1.1f * std::abs(g.light.wind)) * (1.0f + 0.5f * std::max(g.light.rain, g.light.snow));
-    Luce::wind({std::copysign(hard, g.light.wind), wave(4.3), wave(2.7), wave(14.0)});
+    const float hard = std::min((0.55f + 1.1f * std::abs(g.light.wind)) * (1.0f + 0.5f * std::max(g.light.rain, g.light.snow)), 1.32f);
+    Luce::wind({hard * std::clamp(g.light.wind / 0.07f, -1.0f, 1.0f), wave(4.3), wave(2.7), wave(14.0)});
 }
 
 bool WorldLight::active()
@@ -1394,7 +1519,7 @@ void WorldLight::beforeRow(const cWorldView* view, const RowPos& pos)
     g.light.cornerX = g.worldX;
     g.light.cornerY = g.worldY;
     g.haveOrigin = true;
-    Luce::shore({g.light.originX, g.light.originY, static_cast<float>(std::fmod(secondsNow(), 7200.0))});
+    Luce::shore({g.light.originX, g.light.originY, motionSeconds(secondsNow())});
 }
 
 bool WorldLight::middle(double& x, double& y, double& zoom)
@@ -1758,6 +1883,14 @@ void WorldLight::lamp(uint32_t id, float x, float y, float radius, float row, fl
     }
 }
 
+void WorldLight::torch(uint32_t id, float x, float row, float height)
+{
+    if (height > 0.0f && g.torches.size() < 32)
+    {
+        g.torches.push_back({id, x, row, height});
+    }
+}
+
 void WorldLight::beforeRecord()
 {
     g.countBefore = tableCount(lightObject());
@@ -1807,9 +1940,19 @@ void WorldLight::afterRecord(float entryX, float entryY)
 
 namespace
 {
+    // The wind the game bends its flames with turns once a day: strong to the left at midnight, hardly any at noon; the rain never falls quite straight.
+    float windOf(float hour)
+    {
+        const float minutes = hour * 60.0f, blows = (2.0f * std::abs(minutes / 1439.0f - 0.5f) + 0.2f) * std::cos(0.0043641417f * minutes), wind = -0.26f * std::tanh(blows * 1.5f);
+        // Where it turns, at six in the morning and in the evening, it dies down for half a minute before and after.
+        const float calm = std::min(std::abs(wind) / 0.0105f, 1.0f);
+        return std::copysign(std::max(std::abs(wind), 0.07f * calm * (2.0f - calm)), wind);
+    }
+
     // What the sky does. The game moves its numbers slowly (a rain takes half a minute to fall in full); the ground gets wet in
-    // about as long and takes some two minutes to dry. After a pause (a game loaded, a sleep) it is as if it had rained for long.
-    void weatherNow(const uint8_t* light, Luce::View& v, float passed)
+    // about as long and takes some two minutes to dry. `anew`: the calendar has leapt (a game loaded, the light off for long): what lies on the ground
+    // is what this weather would have left there by now.
+    void weatherNow(const uint8_t* light, Luce::View& v, float passed, bool anew)
     {
         const auto now = [light](size_t at, float most) {
             const int32_t whole = *reinterpret_cast<const int32_t*>(light + at);
@@ -1817,38 +1960,52 @@ namespace
             const float x = whole > 0 && whole <= 100000 ? static_cast<float>(whole) : real > 0.5f && real <= 100000.0f ? real : 0.0f;
             return std::min(x / most, 1.0f);
         };
-        v.rain = v.dungeon ? 0.0f : Config::debug.rain >= 0 ? 0.01f * static_cast<float>(Config::debug.rain) : now(0x1C, 1200.0f);
-        v.fog = v.dungeon ? 0.0f : now(0x17C, 80.0f);
-        v.snow = v.dungeon ? 0.0f : now(0x9154, 1200.0f);
-        // Ancaria's own snowfalls. Where one comes down the game's rain is snow too.
-        const Snowfall::Sky& sky = Snowfall::now(static_cast<Snowfall::Mode>(Config::render.snow), g.day, v.hour * 60.0f, passed, g.snowAsked);
-        g.snowAsked = false;
         const float w = static_cast<float>(Resolution::width()) * g.scale, h = static_cast<float>(Resolution::height()) * g.scale;
         const auto takes = [&v](float x, float y) { return Snowfall::takes((x + v.originX) / v.art, (y + v.originY) / v.art); };
-        const float here = v.dungeon || !g.haveOrigin ? 0.0f : takes(w * 0.5f, h * 0.5f), snows = sky.falls * here;
-        v.cover = !v.dungeon && g.haveOrigin ? sky.cover : 0.0f;
+        const bool placed = !v.dungeon && g.haveOrigin;
+        const float here = placed ? takes(w * 0.5f, h * 0.5f) : 0.0f;
+        v.painted = placed ? Snowfall::painted((w * 0.5f + v.originX) / v.art, (h * 0.5f + v.originY) / v.art) : 0.0f;
+        // The game's weather, or what a key asked for.
+        const Weather::Sky sky = Weather::now({Config::debug.rain >= 0 ? 0.01f * static_cast<float>(Config::debug.rain) : now(0x1C, 1200.0f), now(0x17C, 80.0f),
+            now(0x9154, 1200.0f), windOf(v.hour)}, {placed ? here : 1.0f, v.painted, v.dungeon}, passed, anew);
+        v.rain = v.dungeon ? 0.0f : sky.rain;
+        v.fog = v.dungeon ? 0.0f : sky.fog;
+        v.snow = v.dungeon ? 0.0f : sky.snow;
+        v.wind = sky.wind;
+        // Ancaria's own snowfalls. Where one comes down the game's rain is snow too.
+        const Weather::Kind asked = Weather::asked();
+        const Snowfall::Wish wish = asked == Weather::Natural ? Snowfall::Wish::Calendar : asked == Weather::Snow ? Snowfall::Wish::Snow
+            : asked == Weather::Blizzard ? Snowfall::Wish::Blizzard : Snowfall::Wish::None;
+        const float step = std::clamp(passed, 0.0f, 5.0f);      // the world stood still for the rest of it
+        const Snowfall::Sky& snow = Snowfall::now(static_cast<Snowfall::Mode>(Config::render.snow), g.minute, step, anew, wish, v.snow);
+        const float snows = snow.falls * here;
+        v.cover = placed ? snow.cover : 0.0f;
         for (int i = 0; v.cover > 0.0f && i < 4; ++i)
         {
             v.climate[i] = takes(i & 1 ? w : 0.0f, i & 2 ? h : 0.0f);
         }
-        v.painted = !v.dungeon && g.haveOrigin ? Snowfall::painted((w * 0.5f + v.originX) / v.art, (h * 0.5f + v.originY) / v.art) : 0.0f;
         const float turned = std::min(3.0f * snows, 1.0f);
         v.snow = std::max({v.snow, snows, v.rain * turned});
         v.rain *= 1.0f - turned;
         v.overcast = std::max(std::min(v.rain * 2.5f, 1.0f), 0.8f * std::min(v.snow * 2.5f, 1.0f));
-        const bool falls = v.rain > 0.02f;
-        if (!v.dungeon)
-        {
-            g.wet = passed < 0.0f || passed > 5.0f ? (falls ? 1.0f : 0.0f)
-                : std::clamp(g.wet + passed * (falls ? (0.4f + v.rain) / 25.0f : -1.0f / 120.0f), 0.0f, 1.0f);
-        }
+        // Under the ground it goes on raining, or drying, up there.
+        const float drops = v.dungeon ? sky.rain : v.rain;
+        const bool falls = drops > 0.02f;
+        g.wet = anew ? (falls ? 1.0f : 0.0f) : std::clamp(g.wet + step * (falls ? (0.4f + drops) / 25.0f : -1.0f / 120.0f), 0.0f, 1.0f);
         v.wet = v.dungeon ? 0.0f : g.wetHeld >= 0.0 ? static_cast<float>(g.wetHeld) : g.wet;
-        // The wind the game bends its flames with turns once a day: strong to the left at midnight, hardly any at noon; the rain
-        // never falls quite straight.
-        const float minutes = v.hour * 60.0f, blows = (2.0f * std::abs(minutes / 1439.0f - 0.5f) + 0.2f) * std::cos(0.0043641417f * minutes);
-        v.wind = -0.26f * std::tanh(blows * 1.5f);
-        v.wind = std::copysign(std::max(std::abs(v.wind), 0.07f), v.wind);
-        const Storm::Flash flash = Storm::now(v.rain, passed);
+        // The drops lean from the world's origin on, thousands of pixels from here, and the flakes drift as long as their clock goes (luce.hlsl): with a
+        // wind that changes all of them would fly off to the side. What it changes is made up for in the middle of the picture; and harder than the
+        // game ever has it, it carries the flakes along.
+        const float clock = std::fmod(v.seconds, 1021.0f);
+        g.slips = anew || v.rain <= 0.0f ? 0.0 : g.slips + (v.originY + 0.5 * h) / (0.5 * v.art) * (v.wind - g.windBefore);
+        g.drift = anew || v.snow <= 0.0f || clock < g.clockBefore ? static_cast<double>(v.wind) * clock
+            : g.drift + std::clamp(passed, 0.0f, 0.25f) * v.wind * (1.0f + 10.0f * std::max(std::abs(v.wind) - 0.26f, 0.0f));
+        g.windBefore = v.wind;
+        g.clockBefore = clock;
+        v.slips = static_cast<float>(g.slips);
+        v.drift = static_cast<float>(g.drift);
+        RainSound::now(v.rain);
+        const Storm::Flash flash = Storm::now(v.rain, passed, asked == Weather::Thunder && !v.dungeon);
         v.flash = v.dungeon ? 0.0f : flash.bright;
         v.flashAzimuth = flash.azimuth;
         v.flashSlope = flash.slope;
@@ -1867,7 +2024,7 @@ const Luce::View* WorldLight::endFrame()
     v.art = g.scale / g.zoom;
     v.dungeon = light[0x9E0C] != 0;
     const double now = secondsNow();
-    v.seconds = static_cast<float>(std::fmod(now, 7200.0));
+    v.seconds = motionSeconds(now);
     const float target = hourNow(light);
     const float passed = static_cast<float>(now - g.lastFrame);
     g.lastFrame = now;
@@ -1883,7 +2040,12 @@ const Luce::View* WorldLight::endFrame()
     // Around midnight the clock can be a day ahead of the hour shown.
     Panes::at(g.day + (target - g.hour > 12.0f ? 1 : target - g.hour < -12.0f ? -1 : 0), v.hour, v.dungeon);
     v.wildlife = Config::render.wildlife;
-    weatherNow(light, v, passed);
+    const bool anew = calendarNow(target);
+    weatherNow(light, v, passed, anew);
+    if (v.dungeon || g.haveOrigin)
+    {
+        Luce::snowLies(v.cover);
+    }
     g.shown = true;
     v.placed = g.haveOrigin;
     if (!g.haveOrigin)
@@ -1932,7 +2094,9 @@ const Luce::View* WorldLight::endFrame()
     Footprints::gather(v, static_cast<float>(Resolution::width()) * g.scale, static_cast<float>(Resolution::height()) * g.scale);
     // On the snow the game has painted, in the north, too.
     const bool cold = v.cover > 0.12f || v.painted > 0.1f;
-    Footprints::frame(cold, cold && Config::render.smoke, Config::render.dust && !v.dungeon && g.haveOrigin, v.wet, passed, v.snow / 80.0f + 1.0f / 420.0f);
+    Footprints::frame(cold, cold && Config::render.smoke, Config::render.dust && !v.dungeon && g.haveOrigin, v.wet, passed, v.snow / 80.0f + 1.0f / 420.0f, anew);
+    Mounts::frame(g_walks.rider ? g_walks.followed : 0, g_walks.rider, static_cast<float>(v.cornerX + 0.5 * Resolution::width() * g.scale / v.art),
+        static_cast<float>(v.cornerY + 0.5 * Resolution::height() * g.scale / v.art));
     Smoke::gather(v, static_cast<float>(Resolution::width()) * g.scale, static_cast<float>(Resolution::height()) * g.scale, now);
     Shoal::gather(v, static_cast<float>(Resolution::width()) * g.scale, static_cast<float>(Resolution::height()) * g.scale, now);
     Roofs::gather(v, static_cast<float>(Resolution::width()) * g.scale, static_cast<float>(Resolution::height()) * g.scale);

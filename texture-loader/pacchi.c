@@ -102,6 +102,8 @@ const char *modo_file(const char *rel, char *buf);     /* modi.c (v7h): i file d
 void modo_prepara(void);
 const char *mod_file(const char *rel, char *buf);      /* modi.c (v7i): poi quelli delle mod accese */
 int mod_prepara(void);
+const char *sotto_file(const char *rel, char *buf);    /* modi.c (v7j): poi quelli della modalità di sotto */
+const char *nascosto(const char *rel, char *buf);      /* modi.c (v7j): nelle modalità senza mod, quello che qualcuno ha aggiunto in Pak\ */
 const char *fila_file(const char *rel, char *buf);     /* modi.c (v7i): i pacchetti di immagini aggiunti, in fila */
 void fila_prepara(void);
 static int g_reindirizza;
@@ -116,12 +118,12 @@ static const char *reindirizza(const char *nome, char *buf) {
     if (_strnicmp(pieno, gioco, lg)) return nome;
     const char *rel = pieno + lg;
     if (!_strnicmp(rel, "remaster\\", 9)) return nome;
-    if (fila_file(rel, buf) || modo_file(rel, buf) || mod_file(rel, buf)) return buf;
+    if (fila_file(rel, buf) || modo_file(rel, buf) || mod_file(rel, buf) || sotto_file(rel, buf)) return buf;
     if (snprintf(buf, MAX_PATH, "%s%s", cartella_mod(), rel) >= MAX_PATH) return nome;
     DWORD at = GetFileAttributesA(buf);
     if (at != INVALID_FILE_ATTRIBUTES && !(at & FILE_ATTRIBUTE_DIRECTORY)) return buf;
     if (!_stricmp(rel, "Pak\\Texture.TMP")) return buf;
-    return nome;
+    return nascosto(rel, buf) ? buf : nome;
 }
 
 /* per il motore (texture_stream.cpp): quale file apre il gioco con questo nome; buf: MAX_PATH byte */
@@ -198,6 +200,7 @@ static BOOL leggi_virtuale(Virtuale *v, DWORD pos, BYTE *out, DWORD n) {
             if (!leggi_vero(v->h, s->pos + off, out, k)) return FALSE;
         } else {
             if (v->cache_seg != (int)i) {
+                v->cache_seg = -1;              /* se qui sotto qualcosa va storto, quello che c'era non vale piu' */
                 if (v->cache_cap < s->vlung) { free(v->cache); v->cache = (BYTE *)malloc(s->vlung); v->cache_cap = v->cache ? s->vlung : 0; }
                 if (v->tmp_cap < s->lung) { free(v->tmp); v->tmp = (BYTE *)malloc(s->lung); v->tmp_cap = v->tmp ? s->lung : 0; }
                 ULONG fatti = 0;

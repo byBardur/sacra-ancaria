@@ -35,7 +35,6 @@ namespace SacraAncaria
         }
         // «2026-12-23 21.38 Gwen 31 (GAME01 3fa9c2d1b0).PAK»: when, who and which level, the name it had, the first ten figures of its print.
         static readonly Regex Shape = new Regex(@"^(\d{4}-\d\d-\d\d) \d\d\.\d\d(?: (.+?))?(?: \d+)? \(((?:GAME|HERO)\d{2,5}) ([0-9a-f]{10})\)$", RegexOptions.IgnoreCase);
-        static readonly string[] Both = { Modes.Old, Modes.New };
 
         class Kept { public string File, Name, Day, Game, Own, Sha; public long Size; }
         static List<Kept> In(string mode)                                      // the newest first
@@ -57,14 +56,23 @@ namespace SacraAncaria
             s = Util.ShaFile(f.FullName); lock (prints) prints[k] = s; return s;
         }
 
+        // Up to 0.9.4.1 what is now Sacra Ancaria had another name, and so had the folder of its copies.
+        static void Renamed(Action<string> log)
+        {
+            string was = Path.Combine(Dir, "Nuova Ancaria"), now = Path.Combine(Dir, Modes.Name(Modes.New)); if (!Directory.Exists(was) || Util.IsLink(was)) return;
+            if (!Directory.Exists(now)) Util.Patient(() => Directory.Move(was, now));
+            else { foreach (var f in Directory.GetFiles(was)) if (!File.Exists(Path.Combine(now, Path.GetFileName(f)))) Util.Move(f, Path.Combine(now, Path.GetFileName(f))); if (!Directory.EnumerateFileSystemEntries(was).Any()) Util.DeleteDir(was, false); }
+            log("the copies of Nuova Ancaria are in the folder of Sacra Ancaria");
+        }
+
         static readonly object one = new object();
         public static int Make(string game, Action<string> log)
         {
-            int made = 0;
-            lock (one) foreach (var mode in Both)
+            int made = 0; try { lock (one) Renamed(log); } catch (Exception e) { log("copies: " + e.Message); }
+            lock (one) foreach (var mode in Modes.Every)
                 try
                 {
-                    var kept = In(mode); bool any = false;
+                    var kept = In(mode); kept.AddRange(In(Modes.Twin(mode))); bool any = false;          // the modes with the mods of others begin with the games of their twin: one copy is enough
                     foreach (var f in Modes.Files(game, mode, true))
                         try { if (One(f, mode, kept, log)) { made++; any = true; } } catch (Exception e) { log("no copy of " + f.Name + ": " + e.Message); }
                     if (any) Thin(mode, log);
@@ -107,7 +115,7 @@ namespace SacraAncaria
         static bool Room(long size, Action<string> log)
         {
             if (Engine.FreeOf(Dir) < size + Spare) { log("no copy: the disk is almost full"); return false; }
-            var all = Both.SelectMany(In).ToList(); long sum = all.Sum(k => k.Size); if (sum + size <= Most) return true;
+            var all = Modes.Every.SelectMany(In).ToList(); long sum = all.Sum(k => k.Size); if (sum + size <= Most) return true;
             var last = new HashSet<string>(all.GroupBy(k => k.Game).Select(g => g.First().File));
             foreach (var k in all.Where(k => !last.Contains(k.File)).OrderBy(k => k.Name, StringComparer.Ordinal))
             {
@@ -125,7 +133,7 @@ namespace SacraAncaria
 
         // ------------------------------------------------------------------ to look at them, to put one back
 
-        static IEnumerable<string> Ways(string game) { return Both.Where(m => m == Modes.Old || Modes.HasNew(game)); }
+        static IEnumerable<string> Ways(string game) { return Modes.Every.Where(m => Modes.Has(game, m)); }
         public static int Count(string game) { return Ways(game).Sum(m => In(m).Count); }
 
         static Save Read(string file, string own, string mode, string sha, Action<string> log)

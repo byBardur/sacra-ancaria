@@ -66,7 +66,7 @@ namespace nvrhi::d3d12
         return false;
     }
     
-    void BindingSet::createDescriptors()
+    bool BindingSet::createDescriptors()
     {
         // Process the volatile constant buffers: they occupy one root parameter each
         for (const std::pair<RootParameterIndex, D3D12_ROOT_DESCRIPTOR1>& parameter : layout->rootParametersVolatileCB)
@@ -95,19 +95,26 @@ namespace nvrhi::d3d12
 
         if (layout->descriptorTableSizeSamplers > 0)
         {
-            DescriptorIndex descriptorTableBaseIndex = m_Resources.samplerHeap.allocateDescriptors(layout->descriptorTableSizeSamplers);
-            descriptorTableSamplers = descriptorTableBaseIndex;
-            rootParameterIndexSamplers = layout->rootParameterSamplers;
-            descriptorTableValidSamplers = true;
+            // sacred-bild: a table shared with the sets that have the same samplers, see DeviceResources::takeSamplerTable
+            const D3D12_SAMPLER_DESC defaultSampler = {
+                D3D12_FILTER_MIN_MAG_MIP_POINT,
+                D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+                D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+                D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+                0.f,
+                0,
+                D3D12_COMPARISON_FUNC_NONE,
+                {},
+                0.f,
+                D3D12_FLOAT32_MAX
+            };
+            std::vector<D3D12_SAMPLER_DESC> samplers(layout->descriptorTableSizeSamplers, defaultSampler);
 
             for (const auto& range : layout->descriptorRangesSamplers)
             {
                 for (uint32_t itemInRange = 0; itemInRange < range.NumDescriptors; itemInRange++)
                 {
                     uint32_t slot = range.BaseShaderRegister + itemInRange;
-                    bool found = false;
-                    D3D12_CPU_DESCRIPTOR_HANDLE descriptorHandle = m_Resources.samplerHeap.getCpuHandle(
-                        descriptorTableBaseIndex + range.OffsetInDescriptorsFromTableStart + itemInRange);
 
                     for (const auto& binding : desc.bindings)
                     {
@@ -116,41 +123,29 @@ namespace nvrhi::d3d12
                             Sampler* sampler = checked_cast<Sampler*>(binding.resourceHandle);
                             resources.push_back(sampler);
 
-                            sampler->createDescriptor(descriptorHandle.ptr);
-                            found = true;
+                            samplers[range.OffsetInDescriptorsFromTableStart + itemInRange] = sampler->getD3D12Desc();
                             break;
                         }
-                    }
-
-                    if (!found)
-                    {
-                        // Create a default sampler
-                        D3D12_SAMPLER_DESC samplerDesc = {
-                            D3D12_FILTER_MIN_MAG_MIP_POINT,
-                            D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
-                            D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
-                            D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
-                            0.f,
-                            0,
-                            D3D12_COMPARISON_FUNC_NONE,
-                            {},
-                            0.f,
-                            D3D12_FLOAT32_MAX
-                        };
-                        m_Context.device->CreateSampler(&samplerDesc, descriptorHandle);
                     }
                 }
             }
 
-            m_Resources.samplerHeap.copyToShaderVisibleHeap(descriptorTableBaseIndex, layout->descriptorTableSizeSamplers);
+            descriptorTableSamplers = m_Resources.takeSamplerTable(samplers);
+            if (descriptorTableSamplers == c_InvalidDescriptorIndex)
+                return false;
+            rootParameterIndexSamplers = layout->rootParameterSamplers;
+            descriptorTableValidSamplers = true;
         }
 
         if (layout->descriptorTableSizeSRVetc > 0)
         {
             DescriptorIndex descriptorTableBaseIndex = m_Resources.shaderResourceViewHeap.allocateDescriptors(layout->descriptorTableSizeSRVetc);
+            if (descriptorTableBaseIndex == c_InvalidDescriptorIndex)
+                return false;
             descriptorTableSRVetc = descriptorTableBaseIndex;
             rootParameterIndexSRVetc = layout->rootParameterSRVetc;
             descriptorTableValidSRVetc = true;
+            const auto writing = m_Resources.shaderResourceViewHeap.writing();
 
             for (const auto& range : layout->descriptorRangesSRVetc)
             {
@@ -351,6 +346,8 @@ namespace nvrhi::d3d12
 
             m_Resources.shaderResourceViewHeap.copyToShaderVisibleHeap(descriptorTableBaseIndex, layout->descriptorTableSizeSRVetc);
         }
+
+        return true;
     }
 
     BindingLayoutHandle Device::createBindingLayout(const BindingLayoutDesc& desc)
@@ -373,7 +370,11 @@ namespace nvrhi::d3d12
         BindingLayout* pipelineLayout = checked_cast<BindingLayout*>(_layout);
         ret->layout = pipelineLayout;
 
-        ret->createDescriptors();
+        if (!ret->createDescriptors())
+        {
+            delete ret;     // sacred-bild: with no room in a heap its descriptors would lie outside
+            return nullptr;
+        }
 
         return BindingSetHandle::Create(ret);
     }
@@ -390,9 +391,11 @@ namespace nvrhi::d3d12
 
     BindingSet::~BindingSet()
     {
-        m_Resources.shaderResourceViewHeap.releaseDescriptors(descriptorTableSRVetc, layout->descriptorTableSizeSRVetc);
-    
-        m_Resources.samplerHeap.releaseDescriptors(descriptorTableSamplers, layout->descriptorTableSizeSamplers);
+        if (descriptorTableValidSRVetc)
+            m_Resources.shaderResourceViewHeap.releaseDescriptors(descriptorTableSRVetc, layout->descriptorTableSizeSRVetc);
+
+        if (descriptorTableValidSamplers)
+            m_Resources.leaveSamplerTable(descriptorTableSamplers);
     }
 
     bool DescriptorTable::isSamplerTable() const
@@ -853,6 +856,7 @@ namespace nvrhi::d3d12
 
         StaticDescriptorHeap& heap = descriptorTable->getDescriptorHeap();
 
+        const auto writing = heap.writing();
         D3D12_CPU_DESCRIPTOR_HANDLE descriptorHandle = heap.getCpuHandle(descriptorTable->firstDescriptor + binding.slot);
 
         switch (binding.type)
@@ -952,6 +956,8 @@ namespace nvrhi::d3d12
 
         if (keepContents && descriptorTable->capacity > 0)
         {
+            {
+            const auto writing = heap.writing();
             m_Context.device->CopyDescriptorsSimple(descriptorTable->capacity,
                 heap.getCpuHandle(descriptorTable->firstDescriptor),
                 heap.getCpuHandle(originalFirst),
@@ -961,6 +967,7 @@ namespace nvrhi::d3d12
                 heap.getCpuHandleShaderVisible(descriptorTable->firstDescriptor),
                 heap.getCpuHandle(originalFirst),
                 heapType);
+            }
 
             heap.releaseDescriptors(originalFirst, descriptorTable->capacity);
         }
@@ -1047,14 +1054,14 @@ namespace nvrhi::d3d12
                         {
                             m_ActiveCommandList->commandList->SetComputeRootDescriptorTable(
                                 rootParameterOffset + bindingSet->rootParameterIndexSamplers,
-                                m_Resources.samplerHeap.getGpuHandle(bindingSet->descriptorTableSamplers));
+                                m_HeapSamplers.at(bindingSet->descriptorTableSamplers));
                         }
 
                         if (bindingSet->descriptorTableValidSRVetc)
                         {
                             m_ActiveCommandList->commandList->SetComputeRootDescriptorTable(
                                 rootParameterOffset + bindingSet->rootParameterIndexSRVetc,
-                                m_Resources.shaderResourceViewHeap.getGpuHandle(bindingSet->descriptorTableSRVetc));
+                                m_HeapSRVetc.at(bindingSet->descriptorTableSRVetc));
                         }
 
                         if (bindingSet->desc.trackLiveness)
@@ -1070,7 +1077,7 @@ namespace nvrhi::d3d12
                 {
                     DescriptorTable* descriptorTable = checked_cast<DescriptorTable*>(_bindingSet);
 
-                    m_ActiveCommandList->commandList->SetComputeRootDescriptorTable(rootParameterOffset, m_Resources.shaderResourceViewHeap.getGpuHandle(descriptorTable->firstDescriptor));
+                    m_ActiveCommandList->commandList->SetComputeRootDescriptorTable(rootParameterOffset, m_HeapSRVetc.at(descriptorTable->firstDescriptor));
                 }
             }
 
@@ -1174,14 +1181,14 @@ namespace nvrhi::d3d12
                         {
                             m_ActiveCommandList->commandList->SetGraphicsRootDescriptorTable(
                                 rootParameterOffset + bindingSet->rootParameterIndexSamplers,
-                                m_Resources.samplerHeap.getGpuHandle(bindingSet->descriptorTableSamplers));
+                                m_HeapSamplers.at(bindingSet->descriptorTableSamplers));
                         }
 
                         if (bindingSet->descriptorTableValidSRVetc)
                         {
                             m_ActiveCommandList->commandList->SetGraphicsRootDescriptorTable(
                                 rootParameterOffset + bindingSet->rootParameterIndexSRVetc,
-                                m_Resources.shaderResourceViewHeap.getGpuHandle(bindingSet->descriptorTableSRVetc));
+                                m_HeapSRVetc.at(bindingSet->descriptorTableSRVetc));
                         }
 
                         if (bindingSet->desc.trackLiveness)
@@ -1197,7 +1204,7 @@ namespace nvrhi::d3d12
                 {
                     DescriptorTable* descriptorTable = checked_cast<DescriptorTable*>(_bindingSet);
 
-                    m_ActiveCommandList->commandList->SetGraphicsRootDescriptorTable(rootParameterOffset, m_Resources.shaderResourceViewHeap.getGpuHandle(descriptorTable->firstDescriptor));
+                    m_ActiveCommandList->commandList->SetGraphicsRootDescriptorTable(rootParameterOffset, m_HeapSRVetc.at(descriptorTable->firstDescriptor));
                 }
             }
 

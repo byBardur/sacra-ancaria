@@ -145,6 +145,8 @@ namespace WorldLight
     // A light the game has at a static object, in the frame's pixels: an invisible one (`size` 0: the lantern it belongs
     // to is a drawing near it), or a small lamp of that size with its middle there.
     void lamp(uint32_t id, float x, float y, float radius, float row, float size);
+    // A burning torch somebody of the crowd carries (crowd.h), in the frame's pixels: the ground under its head, and how high over that it burns.
+    void torch(uint32_t id, float x, float row, float height);
     // Around the game's own call that puts a light of a static object into its table: that entry is not taken a second time,
     // and it shows where the table counts from (`entryX`, `entryY`: the same place as the draw lists have it).
     void beforeRecord();

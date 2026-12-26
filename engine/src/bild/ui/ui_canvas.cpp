@@ -322,7 +322,7 @@ namespace
     void __fastcall hookHeldItem(void* self, void* edx, IDirect3DDevice7* device, int flag)
     {
         const UiCanvas::Frame current = UiCanvas::frame();
-        UiCanvas::FrameScope unconfined{{current.x, current.y, false}};
+        UiCanvas::FrameScope unconfined{{current.x, current.y, false, current.scale}};
         const bool real = t_realCursor;
         t_realCursor = true;
         g_origHeldItem(self, edx, device, flag);
@@ -421,8 +421,8 @@ namespace
 
     // UI reads of the cursor: canvas coordinates moved into the calling thread's frame.
     // Under mod UI they see it far off the screen: no window hovers or shows a tooltip under a mod's panel.
-    int frameX(int canvas) { return WorldMap::cursorInside(cursorHidden() ? kHiddenCursor : static_cast<int>(std::lround(canvas - t_frame.x)), 1024); }
-    int frameY(int canvas) { return WorldMap::cursorInside(cursorHidden() ? kHiddenCursor : static_cast<int>(std::lround(canvas - t_frame.y)), 768); }
+    int frameX(int canvas) { return WorldMap::cursorInside(cursorHidden() ? kHiddenCursor : static_cast<int>(std::lround((canvas - t_frame.x) / t_frame.scale)), 1024); }
+    int frameY(int canvas) { return WorldMap::cursorInside(cursorHidden() ? kHiddenCursor : static_cast<int>(std::lround((canvas - t_frame.y) / t_frame.scale)), 768); }
 
     int __fastcall frameGetX(cMouse* mouse)
     {
@@ -437,7 +437,7 @@ namespace
     void* __cdecl frameMouseInstance()
     {
         cMouse* mouse = cMouse::instance();
-        if (t_frame.x == 0.0f && t_frame.y == 0.0f && !cursorHidden() && !WorldMap::drawing())
+        if (t_frame.x == 0.0f && t_frame.y == 0.0f && t_frame.scale == 1.0f && !cursorHidden() && !WorldMap::drawing())
         {
             return mouse;
         }
@@ -539,15 +539,15 @@ UiCanvas::Placement UiCanvas::placement()
     const float w = static_cast<float>(Resolution::width()), h = static_cast<float>(Resolution::height());
     const Layout& l = layout();
     Placement p;
-    p.scale = l.scale;
+    p.scale = l.scale * t_frame.scale;
     p.originX = l.left + t_frame.x * l.scale;
     p.originY = l.top + t_frame.y * l.scale;
     if (t_frame.confine)
     {
         p.clipLeft = std::max(p.originX, 0.0f);
         p.clipTop = std::max(p.originY, 0.0f);
-        p.clipRight = std::min(p.originX + 1024.0f * l.scale, w);
-        p.clipBottom = std::min(p.originY + 768.0f * l.scale, h);
+        p.clipRight = std::min(p.originX + 1024.0f * p.scale, w);
+        p.clipBottom = std::min(p.originY + 768.0f * p.scale, h);
         if (t_regionSet)
         {
             p.clipLeft = std::max(p.clipLeft, t_region.left);
@@ -598,11 +598,13 @@ float UiCanvas::gameScale()
 UiCanvas::Bounds UiCanvas::screenBounds()
 {
     const Layout& l = layout();
-    return {-l.left / l.scale - t_frame.x, -l.top / l.scale - t_frame.y,
-            (Resolution::width() - l.left) / l.scale - t_frame.x, (Resolution::height() - l.top) / l.scale - t_frame.y};
+    const float s = t_frame.scale;
+    return {(-l.left / l.scale - t_frame.x) / s, (-l.top / l.scale - t_frame.y) / s,
+            ((Resolution::width() - l.left) / l.scale - t_frame.x) / s, ((Resolution::height() - l.top) / l.scale - t_frame.y) / s};
 }
 
 bool UiCanvas::tracing() { return t_trace; }
+void UiCanvas::traceNext() { g_autoTrace = 1; }
 bool UiCanvas::tracingPopups() { return Config::debug.uiTrace && GetTickCount64() < g_tracePopupsUntil.load(); }
 
 void UiCanvas::trace(const std::string& line)

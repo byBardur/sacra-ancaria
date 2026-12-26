@@ -663,6 +663,10 @@ namespace
                 }
             }
         }
+        if (settings.names > 0)
+        {
+            Names::draw();
+        }
     }
 }
 
@@ -763,6 +767,10 @@ void Gioco::deviceReady(IDirectDraw7* ddraw, IDirect3DDevice7* device)
     g_ddraw = ddraw;
     g_device = device;
     g_flagsKnown = 0;
+    if (settings.names > 0)
+    {
+        Names::connect(ddraw);
+    }
     // 0x643190, the device's setup.
     device->SetRenderState(D3DRENDERSTATE_ALPHAREF, 0x40);
     device->SetRenderState(D3DRENDERSTATE_ALPHAFUNC, D3DCMP_GREATER);

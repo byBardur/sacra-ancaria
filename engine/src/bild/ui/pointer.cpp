@@ -1,16 +1,20 @@
 #include "pointer.h"
 #include "controller/controller.h"
+#include "ddrawrhi/anc.h"
 #include "ddrawrhi/ancaria_pack.h"
+#include "ddrawrhi/context.h"
 #include "display/focus.h"
 #include "display/window_fit.h"
 #include "overlay/overlay.h"
 #include "perf/texture_loader.h"
 #include "sacred/mouse.h"
 #include "settings/config/ddraw.h"
+#include "settings/config/debug.h"
 #include "settings/config/ui.h"
 #include "ui_canvas.h"
 #include "log.h"
 
+#include <imgui.h>
 #include <windows.h>
 
 #include <algorithm>
@@ -57,6 +61,7 @@ namespace
     bool g_used = false;                // Windows has shown one: from then on the window's cursor is ours
     std::atomic<HCURSOR> g_shown{nullptr};
     std::atomic<bool> g_ours{false};
+    CursorImage g_over{};               // the game's last one while a page of the overlay lies over its picture
 
     const std::array<float, 256> g_linear = []
     {
@@ -112,12 +117,21 @@ namespace
     }
 
     // The picture at the size the interface has on the screen, cut to what is painted and to the point.
-    HCURSOR make(const DDrawRhi::AncariaPack::Picture& picture, const CursorImage& image, float scale, SIZE& size)
+    struct Cut
+    {
+        SIZE size;
+        POINT point;
+        std::vector<uint8_t> color;     // blue, green, red, alpha
+    };
+
+    bool cutOut(const DDrawRhi::AncariaPack::Picture& picture, const CursorImage& image, float scale, Cut& result)
     {
         std::vector<uint8_t> color;
-        if (!DDrawRhi::AncariaPack::read(picture, color, nullptr) || color.size() < size_t(picture.width) * picture.height * 4)
+        const bool there = DDrawRhi::AncariaPack::read(picture, color, nullptr);
+        DDrawRhi::AncariaPack::unblock(picture, color);
+        if (!there || color.size() < size_t(picture.width) * picture.height * 4)
         {
-            return nullptr;
+            return false;
         }
         const int w = picture.width, h = picture.height;
         const int tw = std::max(1, int(std::lround((image.width ? image.width : 64) * scale)));
@@ -146,7 +160,34 @@ namespace
                 }
             }
         }
-        size = {cut.right - cut.left, cut.bottom - cut.top};
+        result.size = {cut.right - cut.left, cut.bottom - cut.top};
+        result.point = {px - cut.left, py - cut.top};
+        result.color.resize(size_t(result.size.cx) * result.size.cy * 4);
+        uint8_t* out = result.color.data();
+        for (LONG y = cut.top; y < cut.bottom; ++y)
+        {
+            for (LONG x = cut.left; x < cut.right; ++x, out += 4)
+            {
+                const float* a = &f[(size_t(y) * tw + x) * 4];
+                const float alpha = std::clamp(a[3], 0.0f, 1.0f);
+                for (int c = 0; c < 3; ++c)
+                {
+                    out[c] = alpha > 0.002f ? encoded(a[c] / alpha) : 0;
+                }
+                out[3] = static_cast<uint8_t>(alpha * 255.0f + 0.5f);
+            }
+        }
+        return true;
+    }
+
+    HCURSOR make(const DDrawRhi::AncariaPack::Picture& picture, const CursorImage& image, float scale, SIZE& size)
+    {
+        Cut cut;
+        if (!cutOut(picture, image, scale, cut))
+        {
+            return nullptr;
+        }
+        size = cut.size;
         BITMAPV5HEADER bmi = {};
         bmi.bV5Size = sizeof(bmi);
         bmi.bV5Width = size.cx;
@@ -166,21 +207,8 @@ namespace
         HCURSOR cursor = nullptr;
         if (sheet && mask && bits)
         {
-            uint8_t* out = static_cast<uint8_t*>(bits);
-            for (LONG y = cut.top; y < cut.bottom; ++y)
-            {
-                for (LONG x = cut.left; x < cut.right; ++x, out += 4)
-                {
-                    const float* a = &f[(size_t(y) * tw + x) * 4];
-                    const float alpha = std::clamp(a[3], 0.0f, 1.0f);
-                    for (int c = 0; c < 3; ++c)
-                    {
-                        out[c] = alpha > 0.002f ? encoded(a[c] / alpha) : 0;
-                    }
-                    out[3] = static_cast<uint8_t>(alpha * 255.0f + 0.5f);
-                }
-            }
-            ICONINFO info = {FALSE, DWORD(px - cut.left), DWORD(py - cut.top), mask, sheet};
+            std::ranges::copy(cut.color, static_cast<uint8_t*>(bits));
+            ICONINFO info = {FALSE, DWORD(cut.point.x), DWORD(cut.point.y), mask, sheet};
             cursor = static_cast<HCURSOR>(CreateIconIndirect(&info));
         }
         DeleteObject(sheet);
@@ -235,14 +263,136 @@ namespace
             PostMessageA(window, WM_SETCURSOR, reinterpret_cast<WPARAM>(window), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
         }
     }
+
+    // ---- Is it there? ----
+    //
+    // What was handed to Windows is not always on the screen: after a touch or a pen Windows shows none, and other programs hide it or count
+    // ShowCursor down. It is told again for a while; then the game draws the pointer, until its window comes to the front the next time.
+    constexpr DWORD kLookMs = 50, kTellMs = 100, kGiveUpMs = 600;
+    enum class Drawn : uint8_t { No, Touched, Hidden };     // by the game, and why
+    std::atomic<Drawn> g_drawn{Drawn::No};
+
+    std::string programOf(HWND window)
+    {
+        DWORD id = 0;
+        GetWindowThreadProcessId(window, &id);
+        char path[MAX_PATH] = {}, kind[64] = {};
+        DWORD size = MAX_PATH;
+        if (HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id))
+        {
+            if (!QueryFullProcessImageNameA(process, 0, path, &size))
+            {
+                path[0] = 0;
+            }
+            CloseHandle(process);
+        }
+        GetClassNameA(window, kind, sizeof(kind));
+        const std::string whole = path;
+        return (whole.empty() ? "process " + std::to_string(id) : whole.substr(whole.find_last_of('\\') + 1)) + " (" + kind + ")";
+    }
+
+    // Once a frame, with the lock.
+    void look()
+    {
+        static DWORD s_looked = 0, s_since = 0, s_told = 0, s_other = 0;
+        static bool s_front = false, s_said = false, s_otherSaid = false;
+        const DWORD now = GetTickCount();
+        if (now - s_looked < kLookMs)
+        {
+            return;
+        }
+        s_looked = now;
+        HWND window = Focus::window();
+        const bool front = window && GetForegroundWindow() == window;
+        if (front && !s_front && g_drawn == Drawn::Hidden)
+        {
+            g_drawn = Drawn::No;
+        }
+        s_front = front;
+        POINT at = {};
+        CURSORINFO info = {};
+        info.cbSize = sizeof(info);
+        if (!front || !GetCursorPos(&at) || !GetCursorInfo(&info))
+        {
+            s_since = s_other = 0;
+            return;
+        }
+        if (g_drawn == Drawn::Touched)
+        {
+            if (!(info.flags & CURSOR_SUPPRESSED))
+            {
+                g_drawn = Drawn::No;
+            }
+            return;
+        }
+        if (g_drawn != Drawn::No || !g_shown)
+        {
+            s_since = s_other = 0;
+            return;
+        }
+        if (HWND over = WindowFromPoint(at); over != window)
+        {
+            // Another monitor, or something lies over the game and takes the mouse for itself.
+            RECT rect = {};
+            if (over && GetWindowRect(window, &rect) && PtInRect(&rect, at) && !s_otherSaid)
+            {
+                s_other = s_other ? s_other : now;
+                if (now - s_other > 1000)
+                {
+                    s_otherSaid = true;
+                    LOG("Pointer: a window of {} lies over the game's and has the mouse", programOf(GetAncestor(over, GA_ROOT)));
+                }
+            }
+            s_since = 0;
+            return;
+        }
+        s_other = 0;
+        if ((info.flags & CURSOR_SHOWING) && info.hCursor)
+        {
+            s_since = 0;
+            if (!s_said)
+            {
+                s_said = true;
+                LOG("Pointer: Windows shows it, at {},{} of the desktop", at.x, at.y);
+            }
+            return;
+        }
+        if (!s_since)
+        {
+            s_since = now;
+            s_told = 0;
+        }
+        const bool touched = info.flags & CURSOR_SUPPRESSED;
+        if (now - s_since > kGiveUpMs || touched)
+        {
+            g_drawn = touched ? Drawn::Touched : Drawn::Hidden;
+            s_since = 0;
+            static int s_logged = 0;
+            if (s_logged++ < 10)
+            {
+                LOG("Pointer: Windows shows none ({}): the game draws it", touched ? "a touch or a pen was the last to be used"
+                    : "flags " + std::to_string(info.flags) + (info.hCursor ? ", one is set" : ", none is set"));
+            }
+        }
+        else if (now - s_told > kTellMs)
+        {
+            s_told = now;
+            tellWindow();
+        }
+    }
 }
 
 bool Pointer::show(const cMouse& mouse)
 {
     const auto* image = static_cast<const CursorImage*>(mouse.cursorImage);
+    if (image && !(image->flags & CursorImage::Item) && Overlay::isOpen())
+    {
+        std::scoped_lock lock(g_mutex);
+        g_over = *image;
+    }
     POINT controller;
-    if (!Config::ui.hardwareCursor || !Config::ddraw.nvrhi || !image || image->flags & CursorImage::Item || mouse.heldItem || Controller::cursor(controller) ||
-        (Overlay::isOpen() && !Overlay::gamePointer()))
+    if (!Config::ui.hardwareCursor || !Config::ddraw.nvrhi || g_drawn != Drawn::No || !image || image->flags & CursorImage::Item || mouse.heldItem ||
+        Controller::cursor(controller) || (Overlay::isOpen() && !Overlay::gamePointer()))
     {
         return false;
     }
@@ -298,6 +448,52 @@ bool Pointer::shown()
     return g_ours && g_shown.load() != nullptr;
 }
 
+bool Pointer::drawOver()
+{
+    static nvrhi::TextureHandle s_picture;
+    static uint32_t s_of = 0;
+    static float s_scale = 0.0f;
+    static ImVec2 s_size, s_point;
+    CursorImage image;
+    {
+        std::scoped_lock lock(g_mutex);
+        image = g_over;
+    }
+    if (!Config::ddraw.nvrhi || !image.texture)
+    {
+        return false;
+    }
+    if (const float scale = UiCanvas::gameScale(); image.texture != s_of || scale != s_scale)
+    {
+        s_of = image.texture;
+        s_scale = scale;
+        DDrawRhi::Context::forget(s_picture);
+        s_picture = nullptr;
+        const DDrawRhi::AncariaPack::Picture* picture = TextureLoader::picture(image.texture);
+        if (Cut cut; picture && cutOut(*picture, image, scale, cut))
+        {
+            s_size = {float(cut.size.cx), float(cut.size.cy)};
+            s_point = {float(cut.point.x), float(cut.point.y)};
+            DDrawRhi::Anc::Picture plain;
+            plain.format = nvrhi::Format::BGRA8_UNORM;
+            plain.levels.push_back({uint32_t(cut.size.cx), uint32_t(cut.size.cy), size_t(cut.size.cx) * 4, 0});
+            plain.data = std::move(cut.color);
+            s_picture = DDrawRhi::Anc::upload(DDrawRhi::Context::commands(), plain, "pointer over a page");
+        }
+    }
+    if (!s_picture)
+    {
+        return false;
+    }
+    if (ImGui::IsMousePosValid())
+    {
+        const ImVec2 at(ImGui::GetIO().MousePos.x - s_point.x, ImGui::GetIO().MousePos.y - s_point.y);
+        ImGui::GetForegroundDrawList()->AddImage(ImTextureRef(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(s_picture.Get()))), at,
+            ImVec2(at.x + s_size.x, at.y + s_size.y));
+    }
+    return true;
+}
+
 void Pointer::endFrame()
 {
     std::scoped_lock lock(g_mutex);
@@ -312,6 +508,7 @@ void Pointer::endFrame()
         tellWindow();
     }
     g_next = nullptr;
+    look();
 }
 
 bool Pointer::setCursor()
@@ -326,13 +523,13 @@ bool Pointer::setCursor()
         // The game keeps the Windows cursor from showing; the count is this thread's.
         CURSORINFO info = {};
         info.cbSize = sizeof(info);
-        if (GetCursorInfo(&info) && !(info.flags & CURSOR_SHOWING))
+        if (!GetCursorInfo(&info) || !(info.flags & (CURSOR_SHOWING | CURSOR_SUPPRESSED)))
         {
-            for (int i = 0; i < 64 && ShowCursor(TRUE) < 0; ++i)
+            for (int i = 0; i < 256 && ShowCursor(TRUE) < 0; ++i)
             {
             }
         }
     }
-    SetCursor(cursor);
+    SetCursor(Config::debug.noPointer ? nullptr : cursor);
     return true;
 }

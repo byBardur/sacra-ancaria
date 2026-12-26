@@ -1,7 +1,7 @@
 // Sacra Ancaria launcher. Copyright (C) 2026 Bardur. GPL-3.0-or-later, see LICENSE.
 // The beasts on sale: each with one stable keeper of the game, in a place that suits it, far from where the heroes start.
 // New games: a record more for each beast in the scripts that put the people in the world (StartCode.bin).
-// Games already begun, when a copy of them goes to Nuova Ancaria: a creature more for each beast, made from a horse on sale in that same
+// Games already begun, when a copy of them goes to Sacra Ancaria: a creature more for each beast, made from a horse on sale in that same
 // game. Before writing, that horse is made again from nothing with the sums of the game: if it does not come out the same, nothing is done.
 // Where, which class and which level: in the recipe, from stalle_tabella.py (fai_ricetta.py). What is not as expected stops it (NotThese).
 using System;

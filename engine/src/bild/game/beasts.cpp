@@ -9,7 +9,7 @@ namespace
 {
     using namespace Sacred;
 
-    // The numbers of the texts: "Horse Class", after it its nine classes, and the one after those, which only Nuova Ancaria has.
+    // The numbers of the texts: "Horse Class", after it its nine classes, and the one after those, which only Sacra Ancaria has.
     constexpr uint32_t kHorseClass = 9069;
     constexpr uint32_t kMount = 9079;
 

@@ -49,6 +49,7 @@ namespace UiCanvas
         float x = 0.0f;
         float y = 0.0f;
         bool confine = true;
+        float scale = 1.0f;     // of its layout, against the canvas'
 
         bool operator==(const Frame&) const = default;
     };
@@ -90,6 +91,7 @@ namespace UiCanvas
     // sacred.exe code), and popup texts set during the next seconds.
     bool tracing();             // the calling thread draws a traced UI frame
     bool tracingPopups();
+    void traceNext();           // the next frame of the UI is a traced one
     void trace(const std::string& line);
 
     // Draws and cursor reads of the calling thread go through `frame` while it lives (nests).

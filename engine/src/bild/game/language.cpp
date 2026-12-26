@@ -239,7 +239,7 @@ namespace
         {
             return g_origLoadText(table, edx, path);        // a build that reads the file itself
         }
-        // Nuova Ancaria has texts of its own, with the names of its beasts, and a mod may bring some.
+        // Sacra Ancaria has texts of its own, with the names of its beasts, and a mod may bring some.
         const std::string opened = path ? GameFiles::opened(path) : std::string();
         const DWORD error = path ? readFile(opened.c_str(), file, kMaxTextBytes) : ERROR_INVALID_PARAMETER;
         if (error == ERROR_SUCCESS && isTextTable(file, count))

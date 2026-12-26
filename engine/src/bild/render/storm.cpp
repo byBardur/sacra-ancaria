@@ -16,6 +16,7 @@ namespace
     struct
     {
         bool heavy = false, storm = false;      // it pours; and this rain is a storm
+        bool asked = false, first = false;      // the player's; and nothing of it has struck yet
         float wait = 0.0f;                      // seconds until the next one strikes
         float age = 100.0f;                     // since the last one did
         float close = 0.0f;                     // 0 far away, 1 close by
@@ -97,7 +98,7 @@ void Storm::hold(float age, float azimuth, float slope)
     g.from = {0.0f, azimuth, slope};
 }
 
-Storm::Flash Storm::now(float rain, float passed)
+Storm::Flash Storm::now(float rain, float passed, bool asked)
 {
     if (g.held >= 0.0f)
     {
@@ -111,21 +112,28 @@ Storm::Flash Storm::now(float rain, float passed)
         g.thunder = -1.0f;
         return {};
     }
+    if (asked != g.asked)
+    {
+        g.asked = g.first = asked;
+        g.heavy = false;        // the rain that is left of it is looked at anew
+    }
     // The game's rains have 600 to 1200 drops: the half with the most of them, and of those two in three.
-    const bool heavy = every > 0 || rain > (g.heavy ? 0.60f : 0.74f);
+    const bool heavy = every > 0 || asked || rain > (g.heavy ? 0.60f : 0.74f);
     if (heavy && !g.heavy)
     {
-        g.storm = every > 0 || roll() < 0.67f;
-        g.wait = every > 0 ? static_cast<float>(every) : 3.0f + 9.0f * roll();
+        g.storm = every > 0 || asked || roll() < 0.67f;
+        g.wait = every > 0 ? static_cast<float>(every) : asked ? 2.5f + 1.5f * roll() : 3.0f + 9.0f * roll();
     }
     g.heavy = heavy;
     g.age += passed;
     if (g.heavy && g.storm && (g.wait -= passed) <= 0.0f)
     {
-        g.wait = every > 0 ? static_cast<float>(every) : 12.0f + std::min(-20.0f * std::log(1.0f - 0.98f * roll()), 60.0f);
+        g.wait = every > 0 ? static_cast<float>(every) : asked ? 5.0f + std::min(-8.0f * std::log(1.0f - 0.98f * roll()), 25.0f)
+            : 12.0f + std::min(-20.0f * std::log(1.0f - 0.98f * roll()), 60.0f);
         g.age = 0.0f;
         g.seed = static_cast<uint32_t>(roll() * 1e6f);
-        g.close = std::pow(roll(), 1.4f);
+        g.close = g.first ? 0.70f + 0.30f * roll() : std::pow(roll(), 1.4f);
+        g.first = false;
         g.thunder = 0.5f + 3.6f * (1.0f - g.close);     // sound takes three times as long, but nobody would hear the two as one
         // From where the sun and the moon stand by turns: the passes look for shadows on that side.
         g.from.azimuth = -36.0f + 52.0f * roll();

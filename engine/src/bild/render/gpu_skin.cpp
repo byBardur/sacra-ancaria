@@ -132,6 +132,7 @@ namespace
     // increments it, so a skeleton posed by the last advance has counter - 1.
     const uint32_t* g_poseFrame = nullptr;
     uint32_t g_poseInterval = 1;
+    std::atomic<bool> g_poseAll{false};         // this advance skips none (GpuSkin::poseAll)
     uint32_t g_poseArgs[2] = {};                // the advance's arguments; the pose only passes them to the parent
     thread_local int t_poseDepth = 0;           // > 0: inside a pose (a child's parent is always posed)
 
@@ -173,7 +174,7 @@ namespace
         bool skip = false;
         {
             std::scoped_lock lock(s.mutex);
-            if (t_poseDepth == 0 && g_poseInterval > 1)
+            if (t_poseDepth == 0 && g_poseInterval > 1 && !g_poseAll.load(std::memory_order_relaxed))
             {
                 g_poseArgs[0] = a;
                 g_poseArgs[1] = b;
@@ -286,7 +287,7 @@ namespace
         {
             reason = "too many vertices";
         }
-        else if (info->bindingCount > Skin::kMaxBones)
+        else if (info->bindingCount > (Config::ddraw.nvrhi ? Skin::kMaxBonesNvrhi : Skin::kMaxBones))
         {
             reason = "too many bones";
         }
@@ -644,6 +645,11 @@ namespace
         }
         return Skin::draw(real, draw);
     }
+}
+
+void GpuSkin::poseAll(bool all)
+{
+    g_poseAll.store(all, std::memory_order_relaxed);
 }
 
 bool GpuSkin::active()

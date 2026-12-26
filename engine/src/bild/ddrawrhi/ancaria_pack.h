@@ -20,9 +20,12 @@ namespace DDrawRhi::AncariaPack
         uint16_t none;              // in memory: which of the packs
         uint64_t offset;            // the color's levels zlib-packed, then the relief's
         uint32_t colorPacked, reliefPacked;
-        uint32_t colorBytes;        // BGRA8
+        uint32_t colorBytes;        // BGRA8, or `blocks`
         uint32_t reliefBytes;       // BC5, twice as wide: left the normal (x, y), right height and thickness (ff.hlsl's psLuce); kind 3: as wide
-        uint8_t pad[8];
+        // The color is in the graphics card's own blocks, BC7: a quarter of the memory there and here, a third of the download
+        // (motore/pacchetto/comprimi.py; a sheet that would show it stays as it was). 0: BGRA8.
+        uint8_t blocks;
+        uint8_t pad[7];
     };
     static_assert(sizeof(Picture) == 72);
 
@@ -73,4 +76,6 @@ namespace DDrawRhi::AncariaPack
     const Picture* reliefOfGround(const Picture& sheet);
     // The picture's levels one after the other; any thread. `relief` may be null.
     bool read(const Picture& picture, std::vector<uint8_t>& color, std::vector<uint8_t>* relief);
+    // What read() gave as `color`, in BGRA8 for who looks at the pixels (Direct3D 9, the sprites' trimming): `blocks` are opened.
+    void unblock(const Picture& picture, std::vector<uint8_t>& color);
 }

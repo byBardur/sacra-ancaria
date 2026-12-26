@@ -16,6 +16,8 @@ namespace GpuSkin
     // Queues the hook in the caller's Patch transaction.
     void install();
     bool active();
+    // Any thread: whether the advance that comes poses every skeleton, those not drawn lately too ([Render] OffscreenPoses).
+    void poseAll(bool all);
     // Once per presented frame: with D3DStats, skeletons posed against skeletons drawn.
     void onFrame();
 

@@ -32,6 +32,7 @@ The light, the new pictures and their reliefs, the living world, the menus, the 
 | [gtl](https://github.com/greg7mdp/gtl) by Gregory Popovitch, Apache-2.0 | |
 | [KCP](https://github.com/skywind3000/kcp) by Lin Wei, MIT | network |
 | [libdeflate](https://github.com/ebiggers/libdeflate) by Eric Biggers, MIT | |
+| [bcdec](https://github.com/iOrange/bcdec) by Sergii Kudlai, MIT | pictures compressed for the graphics card, where the processor must open them |
 | [Input Prompts](https://github.com/meritite-union/input-prompts) by the Meritite Union | button symbols |
 
 The full texts of the licenses are in [THIRD-PARTY.txt](THIRD-PARTY.txt).

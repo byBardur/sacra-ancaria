@@ -1051,6 +1051,12 @@ namespace DDrawRhi
                 {
                     return DDERR_GENERIC;
                 }
+                // A picture of ours in the texture's place is larger and of another format: Direct3D 12 allows no copy between the two.
+                const nvrhi::TextureDesc& its = src.m_gpu->getDesc();
+                if (its.format != m_gpu->getDesc().format || its.width != src.m_desc.dwWidth || its.height != src.m_desc.dwHeight)
+                {
+                    return DDERR_GENERIC;
+                }
                 nvrhi::TextureSlice from;
                 from.x = static_cast<uint32_t>(srcRect.left);
                 from.y = static_cast<uint32_t>(srcRect.top);
@@ -1600,9 +1606,9 @@ namespace DDrawRhi
         auto srcRow = [&](int r) { return clampEdges ? std::clamp(r, 0, int(h) - 1) : ((r % int(h)) + int(h)) % int(h); };
         const RECT cell = {x - static_cast<LONG>(g), y - static_cast<LONG>(g), x + static_cast<LONG>(w + gr), y + static_cast<LONG>(h + gb)};
         if (src.m_stream && src.m_stream->source.picture &&
-            (src.m_stream->source.picture->width != src.width() || m_gpu->getDesc().format != nvrhi::Format::BGRA8_UNORM))
+            (src.m_stream->source.picture->width != src.width() || src.m_stream->source.picture->blocks || m_gpu->getDesc().format != nvrhi::Format::BGRA8_UNORM))
         {
-            return false;       // one of Ancaria's pictures, larger or of more colors than the page: drawn with itself
+            return false;       // one of Ancaria's pictures, larger, of more colors than the page or in blocks: drawn with itself
         }
         if (src.m_stream)
         {
@@ -1801,6 +1807,7 @@ namespace DDrawRhi
         m_stream = std::make_shared<TextureStream::Job>();
         m_stream->source = source;
         m_hints = source.hints;
+        m_snows = source.snows;
         m_stream->format = m_format;
         m_stream->pixelFormat = m_desc.ddpfPixelFormat;
         m_ownFormat = m_gpu->getDesc().format;
@@ -1812,7 +1819,7 @@ namespace DDrawRhi
         if (source.picture)
         {
             m_deferredDesc.setWidth(source.picture->width).setHeight(source.picture->height).setMipLevels(source.picture->levels)
-                .setFormat(nvrhi::Format::BGRA8_UNORM);
+                .setFormat(source.picture->blocks ? nvrhi::Format::BC7_UNORM : nvrhi::Format::BGRA8_UNORM);
         }
         m_gpuDeferred = true;
         unused = std::move(m_gpu);
@@ -1927,7 +1934,7 @@ namespace DDrawRhi
             std::scoped_lock lock(m_lock);
             if (TextureStream::Taken taken(m_stream.get()); taken)
             {
-                if (m_stream->source.picture ? m_stream->source.picture->width == w && m_stream->upload.size() >= out.size()
+                if (m_stream->source.picture ? m_stream->source.picture->width == w && !m_stream->source.picture->blocks && m_stream->upload.size() >= out.size()
                                              : m_stream->upload.size() == out.size())
                 {
                     std::memcpy(out.data(), m_stream->upload.data(), out.size());
@@ -1969,6 +1976,7 @@ namespace DDrawRhi
                 relief.swap(m_stream->relief);
                 m_stream->letGo();
                 taken.after = TextureStream::Job::Released;
+                AncariaPack::unblock(*p, out);
                 picture = p;
                 return true;
             }
@@ -1981,6 +1989,7 @@ namespace DDrawRhi
         {
             return false;
         }
+        AncariaPack::unblock(*p, out);
         picture = p;
         return true;
     }
@@ -2036,7 +2045,7 @@ namespace DDrawRhi
                         at += pitch * ((std::max(d.height >> i, 1u) + block - 1) / block);
                     }
                 };
-                levels(m_gpu, m_stream->upload, 1, 4);
+                levels(m_gpu, m_stream->upload, p->blocks ? 4 : 1, p->blocks ? 16 : 4);
                 // A sheet of the ground some piece is drawn with: its shape is for the ground alone (takePicture).
                 if (!m_stream->relief.empty() && p->kind == 2)
                 {
@@ -2050,6 +2059,7 @@ namespace DDrawRhi
                 }
                 if (p->width == width())
                 {
+                    AncariaPack::unblock(*p, m_stream->upload);
                     alphaFrom(m_stream->upload.data(), size_t(width()) * 4, 0, 0, width(), height(), false);
                 }
             }

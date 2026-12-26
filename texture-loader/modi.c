@@ -1,6 +1,6 @@
 /* Sacra Ancaria, version.dll. Copyright (C) 2026 Bardur. GPL-3.0-or-later, see LICENSE. */
 /*
- * modi.c - le modalità del gioco (v7h, 24/12/2026).
+ * modi.c - le modalità del gioco (v7h, 24/12/2026; quattro dalla v7j, 25/12/2026).
  *
  * [motore] modalita=NOME in sacred_motore.ini accende la modalità della cartella remaster\NOME\ (oggi nuova_ancaria):
  *   - ogni file del gioco che esiste in remaster\NOME\<percorso> si apre al posto di quello di remaster\ o del gioco;
@@ -12,6 +12,14 @@
  * Sacred.exe per i file usa solo KERNEL32 (il suo CRT è dentro l'exe) e non importa MoveFile: con CreateFileA, che sta
  * in pacchi.c, le sette funzioni qui sotto sono tutte quelle che prendono un percorso. Se una sola non si aggancia la
  * modalità non parte: meglio Vanilla che una partita salvata nella cartella sbagliata.
+ *
+ * Le quattro modalità del launcher (v7j): vanilla e nuova_ancaria sono senza mod degli altri, vanilla_mod e nuova_ancaria_mod con.
+ *   - Senza: mod= e pacchetti= non valgono, e quello che qualcuno ha aggiunto in Pak\ (immagini e modelli sciolti, pacchetti dal 04 in su)
+ *     per il gioco non c'è: nascosto(). Resta tutto dov'è, non si sposta niente. Lo stesso fa il nostro ddraw.dll con Sacred Gear.
+ *   - Con: ognuna ha una cartella sua per le partite e per gli indici; sotto nuova_ancaria_mod valgono i file di nuova_ancaria, ma dopo
+ *     quelli delle mod. I file che servono a tutte e due le cose (oggetti, creature...) il launcher li rifà a partire da quelli della mod e
+ *     li mette nella cartella della modalità, che viene prima di tutte.
+ * Se la modalità scelta non può partire si resta in Vanilla, senza mod: le partite sono quelle di save\.
  *
  * Le mod degli altri (v7i, 24/12/2026): mod=NOME|NOME sono quelle accese dal launcher, ognuna nella sua cartella
  * remaster\mod\NOME\: un file del gioco che esiste lì si apre al posto dell'originale. Prima viene la modalità, poi le
@@ -33,6 +41,8 @@ const char *cartella_dll(void);
 const char *cartella_mod(void);
 
 static char g_modo[MAX_PATH];          /* <gioco>\remaster\NOME\ ; "" = Vanilla */
+static char g_sotto[MAX_PATH];         /* la modalità su cui questa si appoggia: remaster\nuova_ancaria\ per nuova_ancaria_mod */
+static int g_altri;                    /* valgono le mod degli altri */
 
 static char g_mod[16][MAX_PATH];       /* <gioco>\remaster\mod\NOME\ */
 static int g_nmod;
@@ -47,6 +57,27 @@ const char *modo_file(const char *rel, char *buf) {
     if (delle_partite(rel) || !_stricmp(rel, "Pak\\Texture.TMP") || !_stricmp(rel, "Pak\\Models.tmp")) return buf;
     DWORD at = GetFileAttributesA(buf);
     return at != INVALID_FILE_ATTRIBUTES && !(at & FILE_ATTRIBUTE_DIRECTORY) ? buf : NULL;
+}
+
+/* come modo_file, per la modalità di sotto: si guarda dopo le mod. Mai le partite né gli indici, che ogni modalità ha suoi */
+const char *sotto_file(const char *rel, char *buf) {
+    if (!g_sotto[0] || delle_partite(rel) || snprintf(buf, MAX_PATH, "%s%s", g_sotto, rel) >= MAX_PATH) return NULL;
+    DWORD at = GetFileAttributesA(buf);
+    return at != INVALID_FILE_ATTRIBUTES && !(at & FILE_ATTRIBUTE_DIRECTORY) ? buf : NULL;
+}
+
+/* Un'immagine o un modello sciolto in Pak\, o un pacchetto in più: il gioco è uscito con quelli senza numero e con lo 03 (Underworld),
+ * dal 04 in su sono di qualcun altro. Nelle modalità senza mod restituisce buf con un file che non c'è; se no NULL. */
+const char *nascosto(const char *rel, char *buf) {
+    if (g_altri || _strnicmp(rel, "Pak\\", 4) || strchr(rel + 4, '\\')) return NULL;
+    const char *n = rel + 4, *e = strrchr(n, '.');
+    if (!e) return NULL;
+    if (!_stricmp(e, ".pak")) {
+        size_t testa = !_strnicmp(n, "texture", 7) ? 7 : !_strnicmp(n, "models", 6) ? 6 : !_strnicmp(n, "items", 5) ? 5 : 0;
+        if (!testa || strspn(n + testa, "0123456789") != 2 || n + testa + 2 != e || (n[testa] == '0' && n[testa + 1] < '4')) return NULL;
+    } else if (_stricmp(e, ".tga") && _stricmp(e, ".444") && _stricmp(e, ".grn")) return NULL;
+    snprintf(buf, MAX_PATH, "%sPak\\nessuno.pak", cartella_mod());
+    return buf;
 }
 
 /* restituisce buf se una mod accesa ha questo file, se no NULL. Mai le partite, né i file fuori dalle cartelle (Settings.cfg, i programmi) */
@@ -64,6 +95,7 @@ const char *mod_file(const char *rel, char *buf) {
 int mod_prepara(void) {
     char ini[MAX_PATH], t[1024], *resto = NULL;
     if (!strcmp(cartella_mod(), cartella_dll())) return 0;
+    if (!g_altri) { registro("mod degli altri: fuori, in questa modalità (quelle di remaster\\mod e quelle in Pak\\)"); return 0; }
     snprintf(ini, MAX_PATH, "%ssacred_motore.ini", cartella_mod());
     GetPrivateProfileStringA("motore", "mod", "", t, sizeof t, ini);
     for (char *n = strtok_s(t, "|", &resto); n && g_nmod < 16; n = strtok_s(NULL, "|", &resto)) {
@@ -120,7 +152,9 @@ static void indice_controlla(void) {
 static int pacchetto(int n, int nostri, char *b) {
     char rel[24];
     snprintf(rel, sizeof rel, "Pak\\TEXTURE%02d.PAK", n);
-    return (nostri ? modo_file(rel, b) : mod_file(rel, b)) || (snprintf(b, MAX_PATH, "%s%s", nostri ? cartella_mod() : cartella_dll(), rel) < MAX_PATH && esiste(b));
+    if (!nostri && !g_altri) return 0;
+    if (nostri ? modo_file(rel, b) || sotto_file(rel, b) : mod_file(rel, b) != NULL) return 1;
+    return snprintf(b, MAX_PATH, "%s%s", nostri ? cartella_mod() : cartella_dll(), rel) < MAX_PATH && esiste(b);
 }
 
 void fila_prepara(void) {
@@ -178,7 +212,12 @@ static BOOL WINAPI m_segni_ex(LPCSTR n, GET_FILEEX_INFO_LEVELS l, LPVOID i) { ch
 static BOOL WINAPI m_metti_segni(LPCSTR n, DWORD s) { char b[MAX_PATH]; return o_metti_segni(partita(n, b), s); }
 static BOOL WINAPI m_cartella(LPCSTR n, LPSECURITY_ATTRIBUTES s) { char b[MAX_PATH]; return o_cartella(partita(n, b), s); }
 
-void modo_prepara(void) {
+/* per il motore (game/files.cpp): la modalità in vigore, "" se è Vanilla; NULL finché non è stata scelta */
+static char g_nome[32];
+static int g_scelta;
+__declspec(dllexport) const char *WINAPI Prx_AncariaMode(void) { return g_scelta ? g_nome : NULL; }
+
+static void modo_scegli(void) {
     char ini[MAX_PATH], nome[32], c[MAX_PATH];
     snprintf(ini, MAX_PATH, "%ssacred_motore.ini", cartella_mod());
     GetPrivateProfileStringA("motore", "modalita", "", nome, sizeof nome, ini);
@@ -187,6 +226,8 @@ void modo_prepara(void) {
         registro("modalità «%s»: non valida, resto in Vanilla", nome);
         return;
     }
+    size_t lungo = strlen(nome);
+    int con_mod = lungo > 4 && !strcmp(nome + lungo - 4, "_mod");
     /* il nome più lungo che il gioco usa lì dentro è scripts\us\global.res: con meno spazio di così si resta in Vanilla */
     if (snprintf(c, MAX_PATH, "%s%s\\", cartella_mod(), nome) > MAX_PATH - 40) {
         registro("modalità «%s»: percorso troppo lungo, resto in Vanilla", nome);
@@ -196,6 +237,15 @@ void modo_prepara(void) {
     if (at == INVALID_FILE_ATTRIBUTES || !(at & FILE_ATTRIBUTE_DIRECTORY)) {
         registro("modalità «%s»: manca la cartella %s, resto in Vanilla", nome, c);
         return;
+    }
+    if (con_mod && strcmp(nome, "vanilla_mod")) {
+        snprintf(g_sotto, MAX_PATH, "%s%.*s\\", cartella_mod(), (int)(lungo - 4), nome);
+        at = GetFileAttributesA(g_sotto);
+        if (at == INVALID_FILE_ATTRIBUTES || !(at & FILE_ATTRIBUTE_DIRECTORY)) {
+            registro("modalità «%s»: manca la cartella %s, resto in Vanilla", nome, g_sotto);
+            g_sotto[0] = 0;
+            return;
+        }
     }
     static const char *const K = "KERNEL32.dll";
     int ok = aggancia_iat_pubblico(K, "FindFirstFileA", (void *)m_trova, (void **)&o_trova) &
@@ -207,6 +257,7 @@ void modo_prepara(void) {
              aggancia_iat_pubblico(K, "CreateDirectoryA", (void *)m_cartella, (void **)&o_cartella);
     if (!ok) {
         registro("modalità «%s»: agganci incompleti, resto in Vanilla", nome);
+        g_sotto[0] = 0;
         return;
     }
     snprintf(ini, MAX_PATH, "%ssave", c);
@@ -214,5 +265,12 @@ void modo_prepara(void) {
     snprintf(ini, MAX_PATH, "%sPak", c);
     CreateDirectoryA(ini, NULL);
     strcpy(g_modo, c);
+    strcpy(g_nome, nome);
+    g_altri = con_mod;
     registro("modalità: %s (partite in %ssave\\)", nome, g_modo);
+}
+
+void modo_prepara(void) {
+    modo_scegli();
+    g_scelta = 1;
 }

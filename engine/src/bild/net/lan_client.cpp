@@ -1,4 +1,5 @@
 #include "net/lan_client.h"
+#include "background.h"
 #include "net/adapters.h"
 #include "net/lan_protocol.h"
 #include "net/matchmaker.h"
@@ -156,7 +157,7 @@ namespace
         }
         g_lastResolve = now;
         // Host names can take a while to resolve; the poll runs on the UI thread.
-        std::thread([] {
+        const bool asks = background([] {
             std::string log;
             auto targets = resolveHosts(log);
             if (log != g_resolveLog)
@@ -169,7 +170,11 @@ namespace
                 g_targets = std::move(targets);
             }
             g_resolving = false;
-        }).detach();
+        });
+        if (!asks)
+        {
+            g_resolving = false;
+        }
     }
 
     SOCKET lanSocket()

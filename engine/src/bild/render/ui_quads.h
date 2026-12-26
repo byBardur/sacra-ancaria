@@ -13,6 +13,6 @@ namespace UiQuads
     // Clipped to the confined frame's rect (`place`); false if nothing is left or the quad can't be clipped.
     bool clip(uint8_t* verts, UINT stride, UINT texOffset, UINT texCount, const UiCanvas::Placement& place);
     // Texture coordinates moved so each pixel samples its texel's middle and the edges stay inside the image's texels
-    // (a `w` x `h` texture; `linear`: bilinear sampling).
-    void fitTexels(uint8_t* verts, UINT stride, UINT texOffset, float w, float h, bool linear);
+    // (a `w` x `h` texture; `linear`: bilinear sampling). `letter`: FontShadow::showTail's answer, how far inside its heights they stay.
+    void fitTexels(uint8_t* verts, UINT stride, UINT texOffset, float w, float h, bool linear, float letter = 0.0f);
 }

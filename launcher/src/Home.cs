@@ -1,6 +1,6 @@
 // Sacra Ancaria launcher. Copyright (C) 2026 Bardur. GPL-3.0-or-later, see LICENSE.
 // Where the program lives on the computer: a folder of its own for this user, an icon on the desktop, a line in the list of the apps of
-// Windows. It remembers the folder of the game, the language, the language pack, the last news, which saved games were already brought to Nuova Ancaria and
+// Windows. It remembers the folder of the game, the language, the language pack, the last news, which saved games were already brought to Sacra Ancaria and
 // whether the folder of the game had to be opened to whoever plays (see Engine.Share).
 using System;
 using System.Collections.Generic;

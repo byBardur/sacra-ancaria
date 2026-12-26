@@ -33,15 +33,18 @@ namespace nvrhi::d3d12
     
     HRESULT StaticDescriptorHeap::allocateResources(D3D12_DESCRIPTOR_HEAP_TYPE heapType, uint32_t numDescriptors, bool shaderVisible)
     {
-        m_Heap = nullptr;
-        m_ShaderVisibleHeap = nullptr;
+        // sacred-bild: the new heaps are made and filled aside, and only then take the place of the old ones. A command list being
+        // recorded on another thread reads these members without the mutex: with the heap gone for a moment it set none (an
+        // invalid call, the device is removed), and a handle taken too early led to a view not copied yet.
+        RefCountPtr<ID3D12DescriptorHeap> heap;
+        RefCountPtr<ID3D12DescriptorHeap> shaderVisibleHeap;
 
         D3D12_DESCRIPTOR_HEAP_DESC heapDesc = {};
         heapDesc.Type = heapType;
         heapDesc.NumDescriptors = numDescriptors;
         heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
 
-        HRESULT hr = m_Context.device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_Heap));
+        HRESULT hr = m_Context.device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&heap));
 
         if (FAILED(hr))
             return hr;
@@ -50,22 +53,58 @@ namespace nvrhi::d3d12
         {
             heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 
-            hr = m_Context.device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_ShaderVisibleHeap));
+            hr = m_Context.device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&shaderVisibleHeap));
 
             if (FAILED(hr))
                 return hr;
-
-            m_StartCpuHandleShaderVisible = m_ShaderVisibleHeap->GetCPUDescriptorHandleForHeapStart();
-            m_StartGpuHandleShaderVisible = m_ShaderVisibleHeap->GetGPUDescriptorHandleForHeapStart();
         }
 
-        m_NumDescriptors = heapDesc.NumDescriptors;
+        if (m_Heap)
+        {
+            m_Context.device->CopyDescriptorsSimple(m_NumDescriptors, heap->GetCPUDescriptorHandleForHeapStart(), m_StartCpuHandle, heapType);
+            if (shaderVisibleHeap)
+            {
+                m_Context.device->CopyDescriptorsSimple(m_NumDescriptors, shaderVisibleHeap->GetCPUDescriptorHandleForHeapStart(), m_StartCpuHandle, heapType);
+            }
+
+            // Kept for good (growing is rare): command lists recorded or still running use the shader-visible one, destroying it
+            // under them removes the device; a thread may hold a handle into the other.
+            m_RetiredHeaps.push_back(m_Heap);
+            if (m_ShaderVisibleHeap)
+            {
+                m_RetiredHeaps.push_back(m_ShaderVisibleHeap);
+            }
+        }
+
         m_HeapType = heapDesc.Type;
-        m_StartCpuHandle = m_Heap->GetCPUDescriptorHandleForHeapStart();
         m_Stride = m_Context.device->GetDescriptorHandleIncrementSize(heapDesc.Type);
+        m_StartCpuHandle = heap->GetCPUDescriptorHandleForHeapStart();
+        m_Heap = heap;
+        if (shaderVisibleHeap)
+        {
+            m_StartCpuHandleShaderVisible = shaderVisibleHeap->GetCPUDescriptorHandleForHeapStart();
+            m_StartGpuHandleShaderVisible = shaderVisibleHeap->GetGPUDescriptorHandleForHeapStart();
+            m_ShaderVisibleHeap = shaderVisibleHeap;
+        }
+        m_NumDescriptors = heapDesc.NumDescriptors;
         m_AllocatedDescriptors.resize(m_NumDescriptors);
+        m_Generation.fetch_add(1, std::memory_order_release);
 
         return S_OK;
+    }
+
+    bool StaticDescriptorHeap::show(ShownHeap& known)
+    {
+        if (known.generation == m_Generation.load(std::memory_order_acquire))
+            return false;
+
+        std::lock_guard lockGuard(m_Mutex);     // Grow holds it: the heap and its start are of one generation
+
+        known.heap = m_ShaderVisibleHeap;
+        known.start = m_StartGpuHandleShaderVisible;
+        known.stride = m_Stride;
+        known.generation = m_Generation.load(std::memory_order_relaxed);
+        return true;
     }
 
     static uint32_t nextPowerOf2(uint32_t v)
@@ -102,13 +141,6 @@ namespace nvrhi::d3d12
                 return E_OUTOFMEMORY;
         }
 
-        RefCountPtr<ID3D12DescriptorHeap> oldHeap = m_Heap; 
-        // SacredBild: command lists recorded or still running use the old shader-visible heap; destroying it under them
-        // removes the device (DXGI_ERROR_INVALID_CALL). It is kept for good; growing is rare.
-        if (m_ShaderVisibleHeap)
-        {
-            m_RetiredHeaps.push_back(m_ShaderVisibleHeap);
-        }
         if (m_Context.messageCallback)
         {
             char diag[160];
@@ -116,19 +148,8 @@ namespace nvrhi::d3d12
             m_Context.messageCallback->message(MessageSeverity::Warning, diag);
         }
 
-        HRESULT hr = allocateResources(m_HeapType, newSize, isShaderVisible);
-        
-        if (FAILED(hr))
-            return hr;
-
-        m_Context.device->CopyDescriptorsSimple(oldSize, m_StartCpuHandle, oldHeap->GetCPUDescriptorHandleForHeapStart(), m_HeapType);
-
-        if (m_ShaderVisibleHeap != nullptr)
-        {
-            m_Context.device->CopyDescriptorsSimple(oldSize, m_StartCpuHandleShaderVisible, oldHeap->GetCPUDescriptorHandleForHeapStart(), m_HeapType);
-        }
-
-        return S_OK;
+        std::unique_lock moving(m_Moving);
+        return allocateResources(m_HeapType, newSize, isShaderVisible);
     }
 
     DescriptorIndex StaticDescriptorHeap::allocateDescriptors(uint32_t count)
@@ -177,6 +198,18 @@ namespace nvrhi::d3d12
         }
 
         m_NumAllocatedDescriptors += count;
+
+        // sacred-bild: a log says how near a long game came to filling it
+        if (uint64_t(m_NumAllocatedDescriptors) * 100 >= uint64_t(m_NumDescriptors) * m_LoggedUse && m_LoggedUse < 100)
+        {
+            m_LoggedUse += 20;
+            if (m_Context.messageCallback)
+            {
+                char diag[160];
+                snprintf(diag, sizeof(diag), "Descriptor heap (type %d): %u of %u slots in use", int(m_HeapType), m_NumAllocatedDescriptors, m_NumDescriptors);
+                m_Context.messageCallback->message(MessageSeverity::Info, diag);
+            }
+        }
 
         m_SearchStart = foundIndex + count;
         return foundIndex;

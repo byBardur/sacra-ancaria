@@ -99,7 +99,7 @@ namespace SacraAncaria
         }
 
         // PATCHNOTES.md, the newest version first: «## 0.9.3 | 2026-12-25», or only the day; then one thing after the other, an empty line between them, each said in every language:
-        // «it: title | text | more». «### Nuova Ancaria» opens those that are only there. A missing language reads the English one.
+        // «it: title | text | more». «### Sacra Ancaria» (any title of that kind) opens those that are only there. A missing language reads the English one.
         public static List<Edition> Read(string text, string lang)
         {
             var l = new List<Edition>(); if (text == null) return l; Edition e = null; bool only = false; var said = new Dictionary<string, string>();

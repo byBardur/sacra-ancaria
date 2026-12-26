@@ -52,10 +52,12 @@ namespace Sacred
         // Pixels up (signed) and light (gray, alpha 255) of the corners, in the order left, top, right, bottom.
         int8_t heights[4];
         uint8_t light[4];
-        uint8_t _18[0x20 - 0x18];
+        int8_t floors[4];           // how high the creatures stand at these corners, each worth 2.5 of the models' units: on a bridge, above the ground's
+        uint8_t _1c[0x1F - 0x1C];
+        uint8_t nature;             // high half: what lies there (9 and 10 water, 5 swamp ...); low half: 1 and 2 nobody gets through
     };
     static_assert(sizeof(Tile) == 0x20 && offsetof(Tile, layers) == 0x0C && offsetof(Tile, heights) == 0x10);
-    static_assert(offsetof(Tile, light) == 0x14);
+    static_assert(offsetof(Tile, light) == 0x14 && offsetof(Tile, floors) == 0x18 && offsetof(Tile, nature) == 0x1F);
 
     struct TileDef
     {
@@ -211,6 +213,20 @@ namespace Sacred
         RowPos rowOdd;              // even + (48, 24): one tile column further
 
         void screenToWorld(int x, int y, WorldPoint& out) { vtable->screenToWorld(this, nullptr, x, y, &out); }
+
+        // A tile of the map around the camera; null: it isn't loaded. The world's pixel (x, y) lies on tile (x / 96 + y / 48, y / 48 - x / 96).
+        const Tile* tileAt(int column, int row) const
+        {
+            for (const Sector* s : sectors)
+            {
+                const int c = s ? column - s->originX : -1, r = s ? row - s->originY : -1;
+                if (c >= 0 && r >= 0 && c < Sector::size && r < Sector::size)
+                {
+                    return s->tiles ? &s->tiles[r * Sector::size + c] : nullptr;
+                }
+            }
+            return nullptr;
+        }
 
         // The object id under (x, y) (physical pixels) ranked as the cursor does, 0 for none; the hit's rect goes to
         // rect (x, y, width | height << 16) if given.

@@ -1,5 +1,5 @@
 // Sacra Ancaria launcher. Copyright (C) 2026 Bardur. GPL-3.0-or-later, see LICENSE.
-// The two ways to play, the saved games of each, starting the game, and the file to send when something does not work.
+// The four ways to play, the saved games of each, starting the game and waiting for its end, and the file to send when something does not work.
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -9,35 +9,83 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Microsoft.Win32.SafeHandles;
 
 namespace SacraAncaria
 {
+    // The game of 2004 or with what Sacra Ancaria adds, without the mods of others or with them. The names are those version.dll knows, and those of the folders in remaster\
+    // where each keeps its saved games and the lists the game makes of its packs; Vanilla has them where the game always had them.
     public static class Modes
     {
-        const string File_ = "remaster\\sacred_motore.ini"; public const string New = "nuova_ancaria", Old = "vanilla";
+        const string File_ = "remaster\\sacred_motore.ini"; public const string Old = "vanilla", Own = "vanilla_mod", New = "nuova_ancaria", NewOwn = "nuova_ancaria_mod";
+        public static readonly string[] Every = { Old, Own, New, NewOwn };
+        public static string Name(string mode) { return mode == NewOwn ? "Sacra Ancaria MOD" : mode == New ? "Sacra Ancaria" : mode == Own ? "Vanilla Modded" : "Vanilla"; }
+        public static bool Added(string mode) { return mode == New || mode == NewOwn; }             // what Sacra Ancaria adds is in it
+        public static string Twin(string mode) { return mode == Old ? Own : mode == Own ? Old : mode == New ? NewOwn : New; }      // the same, with the mods of others or without
+        public static string Folder(string mode) { return "remaster\\" + mode; }
 
-        // Nuova Ancaria can be played: its files are there and the loader in the game knows about it.
-        public static bool HasNew(string game)
+        // What the version.dll in the game knows: up to 0.9.4.1 there were two ways, and the mods of others were in both.
+        static Tuple<string, string> loader = Tuple.Create("", "");
+        static string Loader(string game)
         {
-            try { return File.Exists(Path.Combine(game, Nuova.Folder, "Pak\\models.pak")) && Ini.Latin.GetString(Util.Read(Path.Combine(game, "version.dll"))).Contains("modalita"); }
-            catch (Exception) { return false; }
+            try
+            {
+                var f = new FileInfo(Path.Combine(game, "version.dll")); if (!f.Exists) return ""; string k = f.FullName + "|" + f.Length + "|" + f.LastWriteTimeUtc.Ticks; var l = loader;
+                if (l.Item1 != k) loader = l = Tuple.Create(k, Ini.Latin.GetString(Util.Read(f.FullName))); return l.Item2;
+            }
+            catch (Exception) { return ""; }
         }
-        public static string Get(string game)
+        public static bool Four(string game) { return Loader(game).Contains("vanilla_mod"); }
+        public static bool HasNew(string game) { return File.Exists(Path.Combine(game, Nuova.Folder, "Pak\\models.pak")) && Loader(game).Contains("modalita"); }       // its files are there
+        public static bool Has(string game, string mode) { return mode == Old || mode == Own && Four(game) || Added(mode) && HasNew(game) && (mode == New || Four(game)); }
+        public static bool WithMods(string game, string mode) { return mode == Own || mode == NewOwn || !Four(game); }       // the mods of others are in the game
+
+        static string Said(string game, string key) { try { return Ini.Get(Ini.Latin.GetString(Util.Read(Path.Combine(game, File_))), "motore", key); } catch (Exception) { return null; } }
+        public static string Get(string game) { string m = Said(game, "modalita"); return m != null && Every.Contains(m) && Has(game, m) ? m : Old; }
+        public static void Set(string game, string mode, Action<string> log)
         {
-            try { return Ini.Get(Ini.Latin.GetString(Util.Read(Path.Combine(game, File_))), "motore", "modalita") == New && HasNew(game) ? New : Old; } catch (Exception) { return Old; }
-        }
-        public static void Set(string game, string mode)
-        {
-            string f = Path.Combine(game, File_); if (!File.Exists(f)) return;
-            string t = Ini.Latin.GetString(Util.Read(f)); if (Ini.Get(t, "motore", "modalita") == mode || mode == Old && Ini.Get(t, "motore", "modalita") == null) return;
+            string f = Path.Combine(game, File_); if (!File.Exists(f) || !Has(game, mode)) return; Ready(game, mode, log);
+            string t = Ini.Latin.GetString(Util.Read(f)), was = Ini.Get(t, "motore", "modalita"); if (was == mode || mode == Old && was == null) return;
             Util.WriteAll(f, Ini.Latin.GetBytes(Ini.Set(t, "motore", "modalita", mode)));
         }
-        public static string Name(string mode) { return mode == New ? "Nuova Ancaria" : "Vanilla"; }
-        static string Games(string game, string mode) { return Path.Combine(game, mode == New ? Nuova.Folder + "\\save" : "save"); }
+
+        // The folder of a mode with the mods of others, made when that mode is chosen for the first time: the saved games of its twin are in it already, as copies, and so are the lists of
+        // the packs, that the game would take a while to make again. It gets its name when it is whole: with half of it version.dll would start, and some of the games would seem lost.
+        public static bool IsReady(string game, string mode) { return mode != Own && mode != NewOwn || Directory.Exists(Path.Combine(game, Folder(mode))); }
+        static void Ready(string game, string mode, Action<string> log)
+        {
+            if (IsReady(game, mode) || !Has(game, mode)) return; string dir = Path.Combine(game, Folder(mode)), tmp = dir + ".sa-tmp", twin = Twin(mode); if (Util.IsLink(tmp)) throw new SetupError("link", tmp);
+            var games = Files(game, twin, true); long need = games.Sum(f => f.Length) + (100L << 20), free = Engine.FreeOf(game); if (free < need) throw new SetupError("no_space", Engine.Size(need), Engine.Size(free));
+            Util.DeleteDir(tmp, true); Directory.CreateDirectory(Path.Combine(tmp, "save")); Directory.CreateDirectory(Path.Combine(tmp, "Pak"));
+            foreach (var f in games) { string to = Path.Combine(tmp, "save", f.Name); Util.Copy(f.FullName, to); if (Util.ShaFile(to) != Util.ShaFile(f.FullName)) throw new IOException("the copy of " + f.Name + " is not the same"); }
+            foreach (var n in new[] { "Texture.TMP", "Texture.lst", "Models.tmp" }) { string from = Path.Combine(game, twin == New ? Nuova.Folder : "remaster", "Pak", n); if (File.Exists(from)) Util.Copy(from, Path.Combine(tmp, "Pak", n)); }
+            Util.Patient(() => Directory.Move(tmp, dir)); log("the folder of " + mode + " is made, with " + games.Count + " saved games of " + twin);
+        }
+
+        // Once, when four ways to play arrive where there were two or none: who has mods of others goes where they are in; without them, who comes for the first time starts with Sacra Ancaria.
+        public static void Settle(string game, Func<bool> others, bool first, Action<string> log)
+        {
+            string f = Path.Combine(game, File_); if (!File.Exists(f) || !Four(game)) return; string mode = Get(game);
+            if (Said(game, "modi") != "4")
+            {
+                bool some = others(); if (first && Said(game, "modalita") == null) mode = some ? Own : HasNew(game) ? New : Old; else if (some && !WithMods(game, mode)) mode = Twin(mode);
+                try { Set(game, mode, log); } catch (SetupError e) { log("the folder of " + mode + " is not made, " + e.Key + ": next time"); return; }
+                Util.WriteAll(f, Ini.Latin.GetBytes(Ini.Set(Ini.Latin.GetString(Util.Read(f)), "motore", "modi", "4"))); log("four ways to play: " + mode + (some ? ", because there are other mods" : ""));
+            }
+            else try { Ready(game, mode, log); } catch (SetupError e) { log("the folder of " + mode + " is not made, " + e.Key); }
+        }
+
+        // From which other modes a saved game can be brought here: never where there is less than it had, so not into Vanilla, and not from those with the beasts to those without.
+        public static bool Brings(string from, string to) { return to == Own ? from == Old : to == New ? from == Old || from == Own : to == NewOwn && from != NewOwn; }
+
+        static string Games(string game, string mode) { return Path.Combine(game, mode == Old ? "save" : Folder(mode) + "\\save"); }
 
         // Where the saved games of a mode are. An old game in «Program Files», where it may not write, writes without knowing it in a folder that Windows
         // keeps for each user: what is there comes first, for the game too. The last one is the folder of the game itself.
@@ -102,10 +150,10 @@ namespace SacraAncaria
             var s = BitmapSource.Create(128, 96, 96, 96, PixelFormats.Bgr32, null, p, 512); s.Freeze(); return s;
         }
 
-        // A copy in Nuova Ancaria, with the beasts on sale. `plain`: that game is not one the beasts can be put in, and the copy is the same as the original.
+        // A copy in another mode; with a recipe, with the beasts on sale. `plain`: that game is not one the beasts can be put in, and the copy is the same as the original.
         public static string Copy(string from, List<string> places, Recipe r, Action<string> log, out bool plain)
         {
-            var data = Util.Read(from); plain = r == null;
+            var data = Util.Read(from); plain = false;
             if (r != null) try { data = Stables.Game(data, r, log); } catch (NotThese e) { plain = true; log("copied as it is: " + e.Message); }
             return Put(data, new[] { System.IO.Path.GetFileName(from).ToUpperInvariant() }.Concat(Enumerable.Range(1, 99).Select(i => "GAME" + i.ToString("00") + ".PAK")), places);
         }
@@ -139,6 +187,25 @@ namespace SacraAncaria
             if (Steam(game)) try { Open(new ProcessStartInfo("steam://rungameid/12320") { UseShellExecute = true }); return; } catch (Win32Exception) { }
             Open(new ProcessStartInfo(Path.Combine(game, "Sacred.exe")) { UseShellExecute = true, WorkingDirectory = game });
         }
+
+        // Until the program with this number is over Windows lets us sleep: nobody looks again and again while somebody plays. Then: when it had begun (UTC), null if
+        // Windows does not say. One that belongs to the administrator may not let us wait for it: then this comes back after five seconds, and who asked looks again.
+        public static async Task<DateTime?> Over(int id)
+        {
+            if (id == 0) return null; var h = new SafeWaitHandle(OpenProcess(0x101000, false, id), true); if (h.IsInvalid) { await Task.Delay(5000); return null; }      // only to wait for it and to ask when it began
+            long began, a, b, c; bool known = GetProcessTimes(h, out began, out a, out b, out c); var over = new TaskCompletionSource<bool>();
+            using (var w = new ManualResetEvent(false) { SafeWaitHandle = h }) { var asked = ThreadPool.RegisterWaitForSingleObject(w, (o, late) => over.TrySetResult(true), null, Timeout.Infinite, true); await over.Task; asked.Unregister(null); }
+            return known ? DateTime.FromFileTimeUtc(began) : (DateTime?)null;
+        }
+        public static bool Alive(int id) { try { using (Process.GetProcessById(id)) return true; } catch (Exception) { return false; } }
+        // The window of this program comes to the front, if it has one already. Windows lets only the program that is in front do that.
+        public static bool Forward(int id)
+        {
+            try { using (var p = Process.GetProcessById(id)) { IntPtr w = p.MainWindowHandle; return w != IntPtr.Zero && SetForegroundWindow(w); } } catch (Exception) { return false; }
+        }
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(int access, bool inherit, int id);
+        [DllImport("kernel32.dll")] static extern bool GetProcessTimes(SafeWaitHandle h, out long began, out long ended, out long inside, out long own);
         public static Action<string> Page = u => Open(new ProcessStartInfo(u) { UseShellExecute = true });
         public static void Web(string url) { Uri u; if (Uri.TryCreate(url, UriKind.Absolute, out u) && u.Scheme == "https") Page(u.AbsoluteUri); }
     }
@@ -148,9 +215,11 @@ namespace SacraAncaria
     public static class Report
     {
         static readonly string[] Files = { "SacredBild.log", "SacredBild.prev.log", "SacredBild.prev2.log", "SacredBild.ini", "remaster\\sacred_motore.log", "remaster\\sacred_motore.ini", "remaster\\lingue.json", Engine.KEEP + "\\state.json" };
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetShortPathName(string path, StringBuilder to, int size);
         public static string Clean(string t)
         {
-            foreach (var x in new[] { Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.UserName, Environment.MachineName })
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile); var s = new StringBuilder(300); string brief = home != "" && GetShortPathName(home, s, 300) > 0 ? s.ToString() : "";      // «C:\Users\MARIOR~1»: that is how the folder of temporary files is called at times
+            foreach (var x in new[] { home, brief, Path.GetFileName(brief), Environment.UserName, Environment.MachineName })
                 if (!string.IsNullOrEmpty(x) && x.Length > 2) { t = Regex.Replace(t, Regex.Escape(x), "(...)", RegexOptions.IgnoreCase); t = Regex.Replace(t, Regex.Escape(x.Replace("\\", "\\\\")), "(...)", RegexOptions.IgnoreCase); }
             return t;
         }
@@ -187,14 +256,15 @@ namespace SacraAncaria
                 for (EventRecord e; n < most && (e = r.ReadEvent()) != null; n++) using (e)
                 {
                     string what = string.Join(" ", e.Properties.Where(p => !(p.Value is byte[])).Select(p => Convert.ToString(p.Value, CultureInfo.InvariantCulture))).Trim();
-                    o.Append(e.TimeCreated.HasValue ? e.TimeCreated.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) : "?").Append(' ').Append(e.ProviderName).Append(' ').Append(e.Id).Append(": ").AppendLine(what.Length > 300 ? what.Substring(0, 300) : what);
+                    o.Append(e.TimeCreated.HasValue ? e.TimeCreated.Value.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture) : "?").Append(' ').Append(e.ProviderName).Append(' ').Append(e.Id).Append(": ").AppendLine(what.Length > 300 ? what.Substring(0, 300) : what);
                 }
             return n == 0 ? nothing : o.ToString();
         }
         static string Tail(string path)                                                                // the last 4 MB are plenty
         {
             using (var f = Util.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            { f.Position = Math.Max(0, f.Length - (4 << 20)); var b = new byte[(int)(f.Length - f.Position)]; int n = Util.Fill(f, b, b.Length); return new UTF8Encoding(false).GetString(b, 0, n); }
+            { f.Position = Math.Max(0, f.Length - (4 << 20)); var b = new byte[(int)(f.Length - f.Position)]; int n = Util.Fill(f, b, b.Length); int k = 0; while (k < 3 && k < n && (b[k] & 0xC0) == 0x80) k++;      // it may begin in the middle of a letter
+              try { return new UTF8Encoding(false, true).GetString(b, k, n - k); } catch (ArgumentException) { return Encoding.Default.GetString(b, 0, n); } }                                             // a name with an accent is only found when it is read as it was written
         }
     }
 }
