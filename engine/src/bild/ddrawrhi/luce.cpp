@@ -42,7 +42,7 @@ namespace DDrawRhi::Luce
             float pioggia, bagnato, vento, foschia;
             float neviga, manto, innevato, farfalle, clima[4];
             int32_t finestra[4], vivo[4];       // the picture in the world's target; what of that is drawn: left, top, right, bottom
-            float prima[4];     // where a pixel lay in the last picture: times x, plus y and z; w 1: there is one
+            float prima[4];     // where a pixel lay in the last picture: times x, plus y and z; w: there is one (over 0), and what of it that is gone fades in a frame
             float unione[4];    // the frame's jitter; how narrow the filter over its pixels is; the least the newest frame counts
             float varia[4];     // what the noise moves by from frame to frame; how much the picture is sharpened; how much brighter than white it can be; how much light the ground throws back
             float griglia[4];   // where the squares of that light begin in the picture: now, and in the last one
@@ -52,18 +52,19 @@ namespace DDrawRhi::Luce
             float hearths[6][4];        // fires on the ground, where the snow has melted: x, row, how far
             float lamp[kLamps][4];
             float tint[kLamps][4];
+            float walls[kLamps / 4][4]; // Lamp::wall, four lamps in one
             float roots[kRoots][12];
             uint32_t orme[4];           // the prints in the snow, in the upload ring (16-byte elements): where they are, their squares, the squares' lists; squares in a row (0: none)
             float volo[4], ali[4];      // the shadow of a bird: where, pixels for one of the game's, how dark (0: none); where it flies to, half its span now
             float pesci[kFish * 2][4], anelli[kRings][4];       // fish and the rings they leave (luce.h)
             uint32_t quanti[4];         // how many of both, of the open doors, and of the places where the drawings open
             float vani[kDoorways][2][4];
-            uint32_t chiome[4];         // the trees' shadows, in the upload ring: where, how many
+            uint32_t chiome[4];         // the trees' shadows, in the upload ring: where, how many; how long they get at half size, a float
             uint32_t tetti[4];          // the ground under roofs, in the upload ring: where, words in a row, rows (0: none)
             float tettoia[4];           // where its first square begins, one over a square's side
             float onde[4];              // `verso` for the crests of the water: from the sun to the moon it turns instead of jumping (ore.h)
             float varchi[kOpenings][4]; // openings()
-            float volta[4];             // how much of the wide shade of the sky shows (skyShade())
+            float volta[4];             // how much of the wide shade of the sky shows (skyShade()); the flakes in a hard wind: View's fell, driftPace, fallPace
         };
         static_assert(sizeof(Ora) % 16 == 0);
         struct Passo
@@ -86,7 +87,7 @@ namespace DDrawRhi::Luce
             LUCE_CODE(Chiaro), LUCE_CODE(Quota), LUCE_CODE(Prepara), LUCE_CODE(Tinta), LUCE_CODE(OmbraSole),
             LUCE_CODE(SfumaOmbra), LUCE_CODE(OmbraLampada), LUCE_CODE(Maschere), LUCE_CODE(Riduci), LUCE_CODE(Sfoca),
             LUCE_CODE(Illumina), LUCE_CODE(Acqua), LUCE_CODE(Accumula), LUCE_CODE(Aria), LUCE_CODE(Fumo), LUCE_CODE(Lucciole), LUCE_CODE(Farfalle), LUCE_CODE(Finale), LUCE_CODE(Case), LUCE_CODE(Dintorni), LUCE_CODE(Radice),
-            LUCE_CODE(AccumulaR), LUCE_CODE(Vista), LUCE_CODE(Posa), LUCE_CODE(FinaleH), LUCE_CODE(Fasce), LUCE_CODE(Riquadri), LUCE_CODE(Larga), LUCE_CODE(Specchi), LUCE_CODE(Varchi), LUCE_CODE(Dietro), LUCE_CODE(Bagliore), LUCE_CODE(Quarto), LUCE_CODE(Volta), LUCE_CODE(SfumaVolta), LUCE_CODE(Rimbalza), LUCE_CODE(SfumaRimbalzo),
+            LUCE_CODE(AccumulaR), LUCE_CODE(Vista), LUCE_CODE(Posa), LUCE_CODE(FinaleH), LUCE_CODE(Fasce), LUCE_CODE(Riquadri), LUCE_CODE(Larga), LUCE_CODE(Specchi), LUCE_CODE(Varchi), LUCE_CODE(Dietro), LUCE_CODE(Bagliore), LUCE_CODE(SfocaOltre), LUCE_CODE(SfocaGiu), LUCE_CODE(Quarto), LUCE_CODE(Volta), LUCE_CODE(SfumaVolta), LUCE_CODE(Rimbalza), LUCE_CODE(SfumaRimbalzo),
             // For weak cards (lighter()).
             LUCE_CODE(LargaL), LUCE_CODE(SpecchiL), LUCE_CODE(QuotaL), LUCE_CODE(DintorniL), LUCE_CODE(PreparaL), LUCE_CODE(DietroL), LUCE_CODE(OmbraSoleL), LUCE_CODE(OmbraLampadaL), LUCE_CODE(MaschereL),
             LUCE_CODE(IlluminaL), LUCE_CODE(AcquaL), LUCE_CODE(AccumulaL), LUCE_CODE(AriaL), LUCE_CODE(FinaleL),
@@ -107,7 +108,7 @@ namespace DDrawRhi::Luce
             nvrhi::ComputePipelineHandle pipeline[int(Sky::Count)];
         };
 
-        enum class When : uint8_t { Always, Sun, Fire, Fireflies, Firefly, Butterfly, AnyLamp, CopyLamps, Lamps, Roots, CopySmoke, Smoke, CopyScene, Look, Even, Odd, Opens, Behind };
+        enum class When : uint8_t { Always, Sun, Fire, Fireflies, Firefly, Butterfly, AnyLamp, CopyLamps, CopyHeros, Lamps, Roots, CopySmoke, Smoke, CopyScene, Look, Even, Odd, Opens, Behind };
 
         // Where a pass works. All that is drawn of the world (from and to a multiple of `pad`, if there is one), or the picture and some pixels around it: its textures are the world's target
         // halved `level` times, and rett tells it the rectangle. The picture alone: its textures are of that size (w x h). Or it knows by itself.
@@ -158,6 +159,7 @@ namespace DDrawRhi::Luce
             nvrhi::TextureHandle outlines;                  // the trees' (outlines())
             std::vector<uint8_t> outline;                   // ... not written yet
             bool outlined = false;
+            float outlineHeight[kOutlines] = {};
 
             // Per size of the world target.
             uint32_t w = 0, h = 0;
@@ -193,8 +195,24 @@ namespace DDrawRhi::Luce
             };
             nvrhi::TextureHandle past[2], moving;
             Before before;
+            nvrhi::TextureHandle heros, herosBefore;        // the shadows of the hero's light, of what stands still: they come after it little by little
+            struct Heros
+            {
+                bool known = false, dungeon = false;
+                float corner[2] = {}, art = 0.0f, seconds = 0.0f;
+                float shift[2] = {}, comes = 1.0f;          // where the last frame had a place of this one, at half size; how much of the new one counts
+            };
+            Heros hero;
+            struct Rests                                    // settle(): where the picture's corner is in the world, and which pixel that counts as
+            {
+                double at[2] = {};
+                int64_t pixel[2] = {};
+                float art = 0.0f;
+                bool now = false;           // of this frame
+            };
+            Rests rests;
             uint32_t frame = 0, turn = 0;
-            float jitter[2] = {}, figures[2] = {}, reach = 0.0f, lies = 0.0f, sharpness = 0.0f, groundSharpness = 0.0f, bounce = 0.0f, skyShade = 0.0f, colours = 0.0f, wind[4] = {}, shore[3] = {}, varchi[kOpenings][4] = {};
+            float jitter[2] = {}, loose = 0.0f, lies = 0.0f, sharpness = 0.0f, groundSharpness = 0.0f, bounce = 0.0f, skyShade = 0.0f, colours = 0.0f, wind[4] = {}, shore[3] = {}, varchi[kOpenings][4] = {};
             uint32_t openings = 0;
             Box behind = {};                                // what of N and G holds what lies behind them, for the frame that is being drawn
             bool wet = false;                               // the last picture had snow, or wet ground
@@ -265,7 +283,7 @@ namespace DDrawRhi::Luce
             return r;
         }
         constexpr int kNoise = 512;
-        constexpr uint32_t kOutline = 64;       // an outline's side in the texture
+        constexpr uint32_t kOutline = 128, kOutlineLevels = 3;      // an outline's side in the texture; the smaller ones are for a world drawn small
 
         nvrhi::ShaderHandle makeShader(nvrhi::ShaderType type, const char* entry, const void* dxil, size_t dxilSize, const void* spirv, size_t spirvSize)
         {
@@ -303,7 +321,7 @@ namespace DDrawRhi::Luce
                 .setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));
             g.black = dev->createTexture(nvrhi::TextureDesc().setWidth(1).setHeight(1).setFormat(F::RGBA8_UNORM).setDebugName("luce black")
                 .setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));
-            g.outlines = dev->createTexture(nvrhi::TextureDesc().setWidth(16 * kOutline).setHeight(kOutlines / 16 * kOutline).setFormat(F::R8_UNORM).setDebugName("luce outlines")
+            g.outlines = dev->createTexture(nvrhi::TextureDesc().setWidth(16 * kOutline).setHeight(kOutlines / 16 * kOutline).setMipLevels(kOutlineLevels).setFormat(F::R8_UNORM).setDebugName("luce outlines")
                 .setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));
             bool ok = g.constants && g.clamp && g.wrap && g.noise && g.black && g.outlines;
             for (const nvrhi::ShaderHandle& s : g.draws)
@@ -455,9 +473,11 @@ namespace DDrawRhi::Luce
         bool prepare(nvrhi::ITexture* color, const Box& picture, const Shown& result)
         {
             const nvrhi::TextureDesc& t = color->getDesc();
-            if (g.color == color && g.w == t.width && g.h == t.height && std::memcmp(&g.picture, &picture, sizeof(picture)) == 0 &&
-                g.shown.width == result.width && g.shown.height == result.height && g.shown.pixel == result.pixel)
+            if (g.color == color && g.w == t.width && g.h == t.height && g.picture.right - g.picture.left == picture.right - picture.left &&
+                g.picture.bottom - g.picture.top == picture.bottom - picture.top && g.shown.width == result.width && g.shown.height == result.height &&
+                g.shown.pixel == result.pixel)
             {
+                g.picture = picture;
                 return true;
             }
             nvrhi::IDevice* dev = Context::device();
@@ -502,6 +522,9 @@ namespace DDrawRhi::Luce
             g.scene = shown(F::RGBA16_FLOAT, "luce scene", 0);
             g.sceneCopy = shown(F::RGBA16_FLOAT, "luce scene copy", 0);     // first the scene with its water (scene2)
             g.lampShadows = work(F::R8_UNORM, "luce lamp shadows", 1, 16);
+            g.heros = work(F::R32_FLOAT, "luce hero shadows", 1);
+            g.herosBefore = work(F::R32_FLOAT, "luce hero shadows before", 1);
+            g.hero = {};
             g.out = shown(F::RGBA8_UNORM, "luce out", 0);
             // What the picture says of every lamp (luce.hlsl's Posa), and the same of the frame before: where it stands, how strong it is,
             // which one it is.
@@ -530,7 +553,7 @@ namespace DDrawRhi::Luce
                 c8 = work(F::RGBA16_FLOAT, "luce ground 8", 3), c8t = work(F::RG16_FLOAT, "luce ground 8t", 3),
                 c8a = work(F::RG16_FLOAT, "luce ground 8a", 3), c8b = work(F::RG16_FLOAT, "luce ground 8b", 3),
                 c16 = work(F::RGBA16_FLOAT, "luce ground 16", 4), c16t = work(F::RGBA16_FLOAT, "luce ground 16t", 4);
-            nvrhi::TextureHandle m[4], mT[4], l[5], lT, b[6], bT[6], f[5], fT[5];
+            nvrhi::TextureHandle m[4], mT[4], l[5], lT, b[6], bT, f[5], fT[5];
             for (int i = 0; i < 4; i++)
             {
                 m[i] = work(F::RGBA16_FLOAT, "luce masks", i + 2);
@@ -546,8 +569,8 @@ namespace DDrawRhi::Luce
             for (int i = 0; i < 6; i++)
             {
                 b[i] = i ? shown(F::RGBA16_FLOAT, "luce glow", i + 1) : nullptr;
-                bT[i] = i == 2 || i == 3 || i == 5 ? shown(F::RGBA16_FLOAT, "luce glow t", i + 1) : nullptr;
             }
+            bT = shown(F::RGBA16_FLOAT, "luce glow t", 3);
             if (!ok)
             {
                 LOG("Luce: its {}x{} textures could not be created", w, h);
@@ -617,8 +640,9 @@ namespace DDrawRhi::Luce
             const auto everywhere = [](int level) { return Area{Zone::World, level}; };
             const auto around = [](int level, int pad) { return Area{Zone::Around, level, pad}; };
             const auto whole = [](const nvrhi::TextureHandle& x) { return Area{Zone::Picture, 0, 0, x->getDesc().width, x->getDesc().height}; };
-            const auto reduce = [&](When when, nvrhi::ITexture* from, const nvrhi::TextureHandle& to, const Area& area, float cap = 0, float threshold = 0) {
+            const auto reduce = [&](When when, nvrhi::ITexture* from, const nvrhi::TextureHandle& to, const Area& area, float cap = 0, float threshold = 0, float enters = 0) {
                 Passo p;
+                p.par[1] = enters;
                 p.par[2] = cap;
                 p.par[3] = threshold;
                 add(when, "Riduci", {from}, {{0, to}}, area, p);
@@ -688,8 +712,10 @@ namespace DDrawRhi::Luce
             copied(When::CopyLamps, g.lamps, g.lampsBefore);
             add(When::AnyLamp, "Posa", {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, g.lampsBefore},
                 {{0, lamps}}, {});
-            add(When::Lamps, "OmbraLampada", {g2, bands, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, lamps},
-                {{3, g.lampShadows}}, {});
+            copied(When::CopyHeros, g.heros, g.herosBefore);
+            g.steps.back().writes.push_back(g.heros);       // emptied, once it is copied
+            add(When::Lamps, "OmbraLampada", {g2, bands, g.herosBefore, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, lamps},
+                {{3, g.lampShadows}, {5, g.heros}}, {});
             add(When::Always, "Maschere", {}, {{0, m[0]}}, everywhere(2));
             // Close to the foot of what stands on the ground.
             nvrhi::TextureHandle foot = work(F::R8_UNORM, "luce foot", 2), footT = work(F::R8_UNORM, "luce foot t", 2);
@@ -709,7 +735,8 @@ namespace DDrawRhi::Luce
             }
             for (int i = 0; i < 5; i++)
             {
-                reduce(When::Fire, i ? f[i - 1].Get() : g.fire.Get(), f[i], everywhere(i + 1));
+                // Lava comes into what is drawn by whole blocks, close enough to be seen on the rocks in the picture: from its edges in it shines little by little.
+                reduce(When::Fire, i ? f[i - 1].Get() : g.fire.Get(), f[i], everywhere(i + 1), 0, 0, i ? 0.0f : 1.0f);
             }
             blur(When::Fire, f[2], fT[2], f[2], everywhere(3), 1.8f);
             blur(When::Fire, f[4], fT[4], f[4], everywhere(5), 2.2f);
@@ -741,17 +768,17 @@ namespace DDrawRhi::Luce
                 blur(When::Opens, opened, openedT, to, {}, sigma);
                 g.steps[g.steps.size() - 1].byArt = g.steps[g.steps.size() - 2].byArt = true;
             }
-            add(When::Always, "Acqua", {scene1, tops, opened, openedWide, g.relief, nullptr, mirrored, g.fire, g.shape}, {{0, scene2}}, inside);
             quarter(light, l[1], 0.0f, 0.0f);
             for (int i = 2; i < 5; i++)
             {
                 reduce(When::Always, l[i - 1], l[i], whole(l[i]));
             }
             blur(When::Always, l[4], lT, l[4], whole(l[4]), 1.9f);
+            add(When::Always, "Acqua", {scene1, tops, opened, openedWide, g.relief, nullptr, mirrored, g.fire, g.shape, m[2], nullptr, nullptr, l[4]}, {{0, scene2}}, inside);
             if (g.steady)
             {
-                g.past[0] = shown(F::RGBA16_FLOAT, "luce past", 0);
-                g.past[1] = shown(F::RGBA16_FLOAT, "luce past 2", 0);
+                g.past[0] = shown(F::RGBA16_UNORM, "luce past", 0);
+                g.past[1] = shown(F::RGBA16_UNORM, "luce past 2", 0);
                 g.moving = shown(F::R8_UNORM, "luce moving", 0);
                 Passo packed;
                 packed.par[0] = 1;
@@ -759,12 +786,12 @@ namespace DDrawRhi::Luce
                 {
                     const When when = i ? When::Odd : When::Even;
                     add(when, smaller ? "AccumulaR" : "Accumula", {scene2, g.past[i], g.shape}, {{0, g.past[1 - i]}, {2, g.moving}}, all);
-                    add(when, "Aria", {g.past[1 - i], m[1], l[4], om, nullptr, nullptr, squareLamps, g.fire, g.shape, lampLight, lamps}, {{0, g.scene}}, all, packed);
+                    add(when, "Aria", {g.past[1 - i], m[1], nullptr, om, g.relief, nullptr, squareLamps, g.fire, g.shape, lampLight, lamps}, {{0, g.scene}}, all, packed);
                 }
             }
             else
             {
-                add(When::Always, "Aria", {scene2, m[1], l[4], om, nullptr, nullptr, squareLamps, g.fire, g.shape, lampLight, lamps}, {{0, g.scene}}, all);
+                add(When::Always, "Aria", {scene2, m[1], nullptr, om, g.relief, nullptr, squareLamps, g.fire, g.shape, lampLight, lamps}, {{0, g.scene}}, all);
             }
             copied(When::CopySmoke, g.scene, g.sceneCopy);
             add(When::Smoke, "Fumo", {g.sceneCopy, tint, l[4]}, {{0, g.scene}}, {});
@@ -776,20 +803,32 @@ namespace DDrawRhi::Luce
             {
                 reduce(When::Always, b[i - 1], b[i], whole(b[i]));
             }
-            blur(When::Always, b[2], bT[2], b[2], whole(b[2]), 1.25f);
-            blur(When::Always, b[3], bT[3], b[3], whole(b[3]), 2.25f);
-            blur(When::Always, b[5], bT[5], b[5], whole(b[5]), 1.9f);
-            add(When::Always, "Bagliore", {b[2], b[3], b[5]}, {{0, bT[2]}}, whole(bT[2]));       // the three as one
+            // Beside the picture there is no scene, but there are the fires and the lava of what is drawn there (luce.hlsl's SfocaOltre): `times` readings of `fires` a side.
+            const auto glow = [&](int i, nvrhi::ITexture* fires, int times, float sigma) {
+                const auto& d = b[i]->getDesc();
+                Passo p;
+                p.par[0] = static_cast<float>(2 << i);
+                p.par[1] = std::ceil(sigma * 2.6f);
+                p.par[2] = sigma;
+                p.par[3] = static_cast<float>(times);
+                nvrhi::TextureHandle taller = sized(d.width, d.height + 2 * static_cast<uint32_t>(p.par[1]), F::RGBA16_FLOAT, "luce glow taller", 1);
+                add(When::Always, "SfocaOltre", {b[i], nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, fires}, {{0, taller}}, whole(taller), p);
+                add(When::Always, "SfocaGiu", {taller}, {{0, b[i]}}, whole(b[i]), p);
+            };
+            glow(2, f[1], 2, 1.25f);
+            glow(3, f[1], 4, 2.25f);
+            glow(5, f[3], 4, 1.9f);
+            add(When::Always, "Bagliore", {b[2], b[3], b[5]}, {{0, bT}}, whole(bT));       // the three as one
             if (g.most > 0.0f)
             {
                 g.beyond = shown(F::R11G11B10_FLOAT, "luce beyond white", 0);
-                add(When::Always, "FinaleH", {g.scene, bT[2], nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, f[4]}, {{4, g.out}, {1, g.beyond}}, all);
+                add(When::Always, "FinaleH", {g.scene, bT, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, f[4]}, {{4, g.out}, {1, g.beyond}}, all);
             }
             else
             {
-                add(When::Always, "Finale", {g.scene, bT[2]}, {{4, g.out}}, all);
+                add(When::Always, "Finale", {g.scene, bT}, {{4, g.out}}, all);
             }
-            add(When::Look, "Vista", {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, lamps}, {{4, g.out}}, all);
+            add(When::Look, "Vista", {om, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, lamps}, {{4, g.out}}, all);
             if (!ok)
             {
                 LOG("Luce: its passes could not be prepared");
@@ -893,14 +932,20 @@ namespace DDrawRhi::Luce
                 m.riflesso = {to(m.riflesso.r, 1.02f * sky), to(m.riflesso.g, 1.06f * sky), to(m.riflesso.b, 1.14f * sky)};
                 const float sun = 1.0f - (m.lampade > 0.9f ? 0.60f : 0.75f) * c;
                 m.sole = {m.sole.r * sun, m.sole.g * sun, m.sole.b * sun};
+                // Those of a downpour are black: less light yet, and colder. The night is dark enough.
+                const float black = v.gloom * (1.0f - 0.65f * std::min(m.lampade, 1.0f));
+                const auto dims = [black](Colore& x, float r, float g1, float b) { x = {x.r * (1.0f - r * black), x.g * (1.0f - g1 * black), x.b * (1.0f - b * black)}; };
+                dims(m.cielo, 0.27f, 0.25f, 0.20f);
+                dims(m.sole, 0.40f, 0.40f, 0.36f);
+                dims(m.riflesso, 0.30f, 0.28f, 0.23f);
                 m.acqua = {m.acqua.r * to(1.0f, 0.62f), m.acqua.g * to(1.0f, 0.64f), m.acqua.b * to(1.0f, 0.62f)};
                 m.apertura = to(m.apertura, 0.12f);
                 m.nubi *= 1.0f - c;
                 m.scintille *= 1.0f - 0.8f * c;
                 m.lucciole *= 1.0f - c;
                 m.saturo = to(m.saturo, 0.94f * m.saturo);
-                m.lampade = std::max(m.lampade, 0.35f * c);
-                m.vetro = std::max(m.vetro, 0.19f * c);
+                m.lampade = std::max(m.lampade, 0.35f * c + 0.12f * v.gloom);
+                m.vetro = std::max(m.vetro, 0.19f * c + 0.09f * v.gloom);
                 m.nebbia = std::min(m.nebbia + 0.05f * v.rain + 0.04f * v.snow + 0.26f * v.fog, 0.34f);
             }
             if (!v.dungeon && v.flash > 0.0f)
@@ -968,6 +1013,9 @@ namespace DDrawRhi::Luce
             o.bagnato = v.wet;
             o.vento = v.wind;
             o.deriva = v.drift;
+            o.volta[1] = v.fell;
+            o.volta[2] = v.driftPace;
+            o.volta[3] = v.fallPace;
             o.dettaglio[3] = v.slips;
             o.foschia = v.fog;
             o.neviga = v.snow;
@@ -1011,18 +1059,28 @@ namespace DDrawRhi::Luce
             }
             o.mondo[0] = v.originX - left;
             o.mondo[1] = v.originY - top;
+            if (g.rests.now)
+            {
+                // The same, but what is left of a pixel never comes to a whole one: the shader rounds it down.
+                const int corner[2] = {in.left, in.top};
+                for (int i = 0; i < 2; ++i)
+                {
+                    o.mondo[i] = static_cast<float>(g.rests.pixel[i] - corner[i]) + static_cast<float>(std::clamp(g.rests.at[i] - static_cast<double>(g.rests.pixel[i]), 0.05, 0.95));
+                }
+            }
             std::memcpy(o.finestra, &in, sizeof(o.finestra));
             std::memcpy(o.vivo, &all, sizeof(o.vivo));
             const int out[4] = {in.left - e.left, in.top - e.top, in.right + e.right, in.bottom + e.bottom}, wide[4] = {e.left, e.top, e.right, e.bottom};
             for (int i = 0; i < 4; ++i)
             {
                 o.orlo[i] = 0.5f * static_cast<float>(out[i]);
-                o.comparsa[i] = 1.0f / std::max(0.6f * 0.5f * static_cast<float>(wide[i]), 1.0f);
+                o.comparsa[i] = 1.0f / std::max((i < 2 && !g.lighter ? 0.3f : 0.6f) * 0.5f * static_cast<float>(wide[i]), 1.0f);
             }
             for (uint32_t i = 0; i < o.nLamp; ++i)
             {
                 std::memcpy(o.lamp[i], &v.lamp[i].x, sizeof(o.lamp[i]));
                 std::memcpy(o.tint[i], &v.lamp[i].red, sizeof(o.tint[i]));
+                o.walls[i / 4][i % 4] = v.lamp[i].wall;
                 o.lamp[i][0] += left;
                 o.lamp[i][1] += top;
                 if (const Lamp& one = v.lamp[i]; one.phase >= Lamp::Glow && one.phase < Lamp::Still)
@@ -1154,11 +1212,11 @@ namespace DDrawRhi::Luce
             s_near.clear();
             const float wide = float(g.picture.right - g.picture.left), high = float(g.picture.bottom - g.picture.top);
             // Where the shadow of the highest twig lies, for one pixel of its height: away from the sun; on the screen the ground is half as deep.
-            const float slope = std::max(o.verso[2] / flat, 0.05f), dx = -o.verso[0] / flat / slope, dy = -0.5f * o.verso[1] / flat / slope;
+            const float slope = std::max(o.verso[2] / flat, 0.05f), dx = -o.verso[0] / flat / slope, dy = -0.5f * o.verso[1] / flat / slope, longest = kShadow * v.art;
             for (uint32_t i = 0; i < std::min(v.casts, kCasts); ++i)
             {
                 const Cast& c = v.cast[i];
-                const float tall = 2.6f * c.size, tipX = c.x + dx * tall, tipY = c.row + dy * tall, side = 1.3f * c.size;
+                const float tall = 2.6f * c.size, thrown = std::min(tall, longest * slope), tipX = c.x + dx * thrown, tipY = c.row + dy * thrown, side = 1.3f * c.size;
                 // What stands in the shadow is that much higher on the screen.
                 if (std::max(c.x, tipX) + side < 0.0f || std::min(c.x, tipX) - side > wide || std::max(c.row, tipY) + side < 0.0f || std::min(c.row, tipY) - side - tall > high)
                 {
@@ -1174,6 +1232,8 @@ namespace DDrawRhi::Luce
             std::memcpy(block.data, s_near.data(), s_near.size() * sizeof(Cast));
             o.chiome[0] = block.offset / 16;
             o.chiome[1] = static_cast<uint32_t>(s_near.size());
+            const float half = 0.5f * longest;
+            std::memcpy(&o.chiome[2], &half, sizeof(half));
         }
     }
 
@@ -1251,37 +1311,71 @@ namespace DDrawRhi::Luce
 
     Edges room(float pixel)
     {
-        const Edges most = g.lighter ? Edges{256, 256, 64, 64} : Edges{448, 448, 96, 96};
+        const Edges most = g.lighter ? Edges{256, 256, 64, 64} : Edges{832, 640, 192, 160};
         const auto part = [pixel](int x) { return pixel < 1.0f ? blocks(static_cast<int>(std::ceil(static_cast<float>(x) * pixel))) : x; };
         return {part(most.left), part(most.top), part(most.right), part(most.bottom)};
     }
 
     Edges edges(float art, float pixel)
     {
-        // From farther away the shadows are shorter in the picture. A house that stands above it reaches its light over 400 of the
-        // game's pixels, and throws that shadow down into it (the rows it stands on: WorldLight::rowsAbove).
+        // Sun and moon stand at the left, and a shadow is up to 840 pixels long (luce.hlsl, faiOmbraSole): whoever throws it has to be drawn that far out,
+        // or it grows in the middle of the picture as one walks up to him (27/12/2026). From farther away the shadows are shorter in the picture. A house
+        // that stands above it reaches its light over 400 of the game's pixels, and throws that shadow down into it (the rows it stands on:
+        // WorldLight::rowsAbove).
         const Edges most = room(pixel);
-        const float part = g.lighter ? 0.57f : 1.0f;
-        const auto side = [part](float x, int highest) { return std::clamp(static_cast<int>(x * part), 0, highest); };
-        return {side(256.0f * pixel + 192.0f * art, most.left), side(96.0f * pixel + 320.0f * art, most.top), side(48.0f * pixel + 24.0f * art, most.right),
-            side(48.0f * pixel + 24.0f * art, most.bottom)};
+        const auto side = [](float x, int highest) { return std::clamp(static_cast<int>(x), 0, highest); };
+        if (g.lighter)
+        {
+            constexpr float kPart = 0.57f;
+            return {side(kPart * (256.0f * pixel + 192.0f * art), most.left), side(kPart * (96.0f * pixel + 320.0f * art), most.top),
+                side(kPart * (48.0f * pixel + 24.0f * art), most.right), side(kPart * (48.0f * pixel + 24.0f * art), most.bottom)};
+        }
+        const float l = static_cast<float>(most.left) / pixel, t = static_cast<float>(most.top) / pixel, r = static_cast<float>(most.right) / pixel, b = static_cast<float>(most.bottom) / pixel;
+        return {side(0.15f * l * pixel + 0.85f * l * art, most.left), side(0.15f * t * pixel + 0.85f * t * art, most.top), side(0.5f * r * pixel + 0.5f * r * art, most.right),
+            side(0.5f * b * pixel + 0.5f * b * art, most.bottom)};
     }
 
     Box drawn(const Box& picture, float art, float pixel)
     {
         const Edges e = edges(art, pixel);
-        return {picture.left - blocks(e.left), picture.top - blocks(e.top), blocks(picture.right + e.right), blocks(picture.bottom + e.bottom)};
+        const auto down = [](int x) { return x < 0 ? -blocks(-x) : x / kBlock * kBlock; };
+        return {down(picture.left - e.left), down(picture.top - e.top), blocks(picture.right + e.right), blocks(picture.bottom + e.bottom)};
     }
 
     uint32_t casters() { return g.lighter ? 8 : 16; }
 
     int inner(int shown, float pixel) { return static_cast<int>(std::ceil(static_cast<float>(shown) * pixel - 0.001f)); }
 
+    const Box& settle(double x, double y, float art)
+    {
+        State::Rests& r = g.rests;
+        const double now[2] = {x, y};
+        int further[2] = {};
+        for (int i = 0; i < 2; ++i)
+        {
+            // The view goes by whole pixels, but seldom lies on one: they are counted on from the last frame, or one would now and then round to the next.
+            const double went = now[i] - r.at[i];
+            const int64_t next = r.pixel[i] + std::llround(went);
+            const double part = now[i] - static_cast<double>(next);
+            r.pixel[i] = art == r.art && std::abs(went - std::round(went)) < 0.01 && part > -0.1 && part < 1.1 ? next : static_cast<int64_t>(std::floor(now[i]));
+            r.at[i] = now[i];
+            further[i] = static_cast<int>(r.pixel[i] & (kSettle - 1));
+        }
+        r.art = art;
+        if (g.shown.pixel >= 1.0f)
+        {
+            r.now = true;
+            g.picture = {g.picture.left + further[0], g.picture.top + further[1], g.picture.right + further[0], g.picture.bottom + further[1]};
+        }
+        return g.picture;
+    }
+
     bool begin(Context::Cmd* cmd, nvrhi::ITexture* color, const Box& picture, float art, const Shown& shown)
     {
-        g.jitter[0] = g.jitter[1] = g.figures[0] = g.figures[1] = g.reach = 0.0f;
+        g.jitter[0] = g.jitter[1] = g.loose = 0.0f;
         g.starved = false;
         g.behind = {};
+        g.rests.now = false;
         if (!init() || !prepare(color, picture, shown))
         {
             return false;
@@ -1296,24 +1390,27 @@ namespace DDrawRhi::Luce
         }
         if (!g.outline.empty())
         {
-            cmd->writeTexture(g.outlines, 0, 0, g.outline.data(), 16 * kOutline);
+            const uint8_t* level = g.outline.data();
+            for (uint32_t i = 0; i < kOutlineLevels; ++i)
+            {
+                const uint32_t side = kOutline >> i;
+                cmd->writeTexture(g.outlines, 0, i, level, 16 * side);
+                level += size_t(16 * side) * (kOutlines / 16 * side);
+            }
             g.outline = {};
             g.outlined = true;
         }
         if (g.steady)
         {
-            // At the game's closest zoom a pixel is one texel of the art, and stays that. From there out it takes in more: eight places in
-            // it, any four that follow each other in its four quarters.
-            static constexpr int kPlaces[8][2] = {{1, -3}, {-1, 3}, {5, 1}, {-3, -5}, {7, -7}, {-5, 5}, {3, 7}, {-7, -1}};
-            g.reach = std::clamp((2.0f / std::max(art, 0.01f) - 1.0f) * 5.0f, 0.0f, 1.0f);
-            const int* place = kPlaces[++g.frame % 8];
-            g.jitter[0] = g.reach * static_cast<float>(place[0]) / 16.0f;
-            g.jitter[1] = g.reach * static_cast<float>(place[1]) / 16.0f;
-            g.figures[0] = static_cast<float>(place[0]) / 16.0f;
-            g.figures[1] = static_cast<float>(place[1]) / 16.0f;
+            ++g.frame;
+            // At the game's closest zoom a pixel is one texel of the art, and stays that. From there out it takes in more.
+            g.loose = std::clamp((2.0f / std::max(art, 0.01f) - 1.0f) * 5.0f, 0.0f, 1.0f);
+            // At full size everything is drawn where it is, in every frame. A part of a pixel beside the last one (up to 0.9.5) the edges came out
+            // softer still, but wherever one frame can't be put to the others (wind in the leaves, a light that changes, a flag) they trembled.
             if (shown.pixel < 1.0f)
             {
-                // The more of the shown pixels one drawn here stands for, the more places it takes until each of them has been seen (Halton's 2 and 3).
+                // Drawn smaller, each frame looks between the pixels of the others. The more of the shown ones a pixel drawn here stands for, the
+                // more places it takes until each of them has been seen (Halton's 2 and 3).
                 const auto part = [](uint32_t i, uint32_t base) {
                     float at = 0.0f, digit = 1.0f;
                     for (; i; i /= base)
@@ -1324,9 +1421,9 @@ namespace DDrawRhi::Luce
                     return at - 0.5f;
                 };
                 const uint32_t i = g.frame % places(shown.pixel) + 1;
-                g.reach = 1.0f;
-                g.jitter[0] = g.figures[0] = part(i, 2);
-                g.jitter[1] = g.figures[1] = part(i, 3);
+                g.loose = 1.0f;
+                g.jitter[0] = part(i, 2);
+                g.jitter[1] = part(i, 3);
             }
         }
         cmd->clearTextureFloat(g.relief, nvrhi::AllSubresources, kPlain);
@@ -1336,6 +1433,8 @@ namespace DDrawRhi::Luce
     }
 
     bool outlined() { return g.outlined || !g.outline.empty(); }
+
+    float outlineHeight(uint32_t cell) { return cell < kOutlines ? g.outlineHeight[cell] : 0.0f; }
 
     void outlines(const std::vector<uint8_t>& dark, uint32_t width, uint32_t height)
     {
@@ -1349,47 +1448,94 @@ namespace DDrawRhi::Luce
         {
             return;
         }
-        // Twice as fine and smooth (a cubic B-spline): they are drawn many times as large. Nothing comes in from the outline beside.
+        // The game's are 32 pixels a side and lie on the ground ten times as large: a crown was a grey patch without a shape. Here they are four
+        // times as fine, with a sharp edge again, and what is a crown gets the edge of leaves and a little light between them; the trunk stays
+        // straight. The noise for that goes round, and every outline takes it from elsewhere.
         constexpr int n = static_cast<int>(kOutline);
-        std::vector<uint8_t> out(size_t(16 * n) * rows * n);
-        const float step = static_cast<float>(cell) / n;
-        int from[kOutline][4];
-        float weight[kOutline][4];
-        for (int i = 0; i < n; ++i)
+        const auto noise = [](int x, int y, int knots, uint32_t seed)
         {
-            const float at = (i + 0.5f) * step - 0.5f, f = at - std::floor(at);
-            const float w[4] = {(1 - f) * (1 - f) * (1 - f) / 6, (4 - 6 * f * f + 3 * f * f * f) / 6, (1 + 3 * f + 3 * f * f - 3 * f * f * f) / 6, f * f * f / 6};
-            for (int k = 0; k < 4; ++k)
+            const auto knot = [knots, seed](int i, int j)
             {
-                from[i][k] = std::clamp(static_cast<int>(std::floor(at)) - 1 + k, 0, cell - 1);
-                weight[i][k] = w[k];
-            }
+                uint32_t h = static_cast<uint32_t>(i % knots) * 374761393u + static_cast<uint32_t>(j % knots) * 668265263u + seed * 974634777u;
+                h = (h ^ (h >> 13)) * 1274126177u;
+                return ((h ^ (h >> 16)) & 0xffff) / 65535.0f;
+            };
+            const float x1 = float(x) * knots / n, y1 = float(y) * knots / n;
+            const int i = static_cast<int>(x1), j = static_cast<int>(y1);
+            const float u = x1 - i, v = y1 - j, u1 = u * u * (3.0f - 2.0f * u), v1 = v * v * (3.0f - 2.0f * v);
+            return (knot(i, j) * (1.0f - u1) + knot(i + 1, j) * u1) * (1.0f - v1) + (knot(i, j + 1) * (1.0f - u1) + knot(i + 1, j + 1) * u1) * v1;
+        };
+        struct Leaves { float x, y, gap; };
+        std::vector<Leaves> leaves(size_t(n) * n);
+        for (int i = 0; i < n * n; ++i)
+        {
+            const int x = i % n, y = i / n;
+            const float gap = 0.6f * noise(x, y, 28, 5) + 0.4f * noise(x, y, 14, 6);
+            leaves[i] = {noise(x, y, 18, 1) + 0.5f * noise(x, y, 42, 2) - 0.75f, noise(x, y, 18, 3) + 0.5f * noise(x, y, 42, 4) - 0.75f,
+                std::clamp((gap - 0.56f) / 0.12f, 0.0f, 1.0f)};
         }
+        const auto weights = [](float f, float sharp, float* w)         // a cubic B-spline, or as sharp as a Catmull-Rom
+        {
+            const float f2 = f * f, f3 = f2 * f, soft = (1.0f - sharp) / 6.0f, hard = 0.5f * sharp;
+            w[0] = soft * (1.0f - 3.0f * f + 3.0f * f2 - f3) + hard * (2.0f * f2 - f - f3);
+            w[1] = soft * (4.0f - 6.0f * f2 + 3.0f * f3) + hard * (2.0f - 5.0f * f2 + 3.0f * f3);
+            w[2] = soft * (1.0f + 3.0f * f + 3.0f * f2 - 3.0f * f3) + hard * (f + 4.0f * f2 - 3.0f * f3);
+            w[3] = soft * f3 + hard * (f3 - f2);
+        };
+        const size_t wide = size_t(16) * n, high = size_t(rows) * n;
+        std::vector<uint8_t> out(wide * high);
         for (int c = 0; c < 16 * rows; ++c)
         {
             const uint8_t* in = dark.data() + size_t(c / 16 * cell) * width + size_t(c % 16 * cell);
-            uint8_t* to = out.data() + size_t(c / 16 * n) * 16 * n + size_t(c % 16 * n);
-            for (int y = 0; y < n; ++y)
+            uint8_t* to = out.data() + size_t(c / 16 * n) * wide + size_t(c % 16 * n);
+            // A bare tree is all pale twigs: nothing is taken from it.
+            float all = 0.001f, pale = 0.0f;
+            int top = cell;
+            for (int i = 0; i < cell * cell; ++i)
             {
-                for (int x = 0; x < n; ++x)
-                {
-                    float sum = 0.0f;
-                    for (int j = 0; j < 4; ++j)
-                    {
-                        const uint8_t* line = in + size_t(from[y][j]) * width;
-                        sum += weight[y][j] * (weight[x][0] * line[from[x][0]] + weight[x][1] * line[from[x][1]] + weight[x][2] * line[from[x][2]] + weight[x][3] * line[from[x][3]]);
-                    }
-                    // The twigs are pale in outlines this small: darker, up to what is black already.
-                    to[size_t(y) * 16 * n + x] = static_cast<uint8_t>(255.5f - 255.0f * std::pow(std::max(1.0f - sum / darkest, 0.0f), 1.8f));
-                }
+                const float v = in[size_t(i / cell) * width + i % cell] / float(darkest);
+                all += v;
+                pale += v * (1.0f - v);
+                top = v > 0.25f ? std::min(top, i / cell) : top;
             }
+            g.outlineHeight[c] = 1.0f - float(top) / cell;
+            const float bare = std::clamp((pale / all - 0.22f) / 0.12f, 0.0f, 1.0f);
+            const float low = 0.16f + 0.06f * bare, span = 0.34f + 0.20f * bare, wave = (5.2f - 3.8f * bare) * cell / n;
+            for (int i = 0; i < n * n; ++i)
+            {
+                const int x = i % n, y = i / n;
+                const Leaves& l = leaves[size_t((y + c * 53) % n) * n + size_t((x + c * 37) % n)];
+                const float up = std::clamp((0.80f - float(y) / n) / 0.25f, 0.0f, 1.0f);
+                const float atX = (x + 0.5f) * cell / n - 0.5f + wave * up * l.x, atY = (y + 0.5f) * cell / n - 0.5f + wave * up * l.y;
+                const int fromX = static_cast<int>(std::floor(atX)) - 1, fromY = static_cast<int>(std::floor(atY)) - 1;
+                float wx[4], wy[4], sum = 0.0f;
+                weights(atX - std::floor(atX), bare, wx);
+                weights(atY - std::floor(atY), bare, wy);
+                for (int k = 0; k < 16; ++k)
+                {
+                    // Nothing comes in from the outline beside.
+                    sum += wx[k & 3] * wy[k >> 2] * in[size_t(std::clamp(fromY + (k >> 2), 0, cell - 1)) * width + std::clamp(fromX + (k & 3), 0, cell - 1)];
+                }
+                const float t = std::clamp((sum / darkest - low) / span, 0.0f, 1.0f);
+                to[size_t(y) * wide + x] = static_cast<uint8_t>(0.5f + 255.0f * t * t * (3.0f - 2.0f * t) * (1.0f - up * (1.0f - bare) * (0.08f + 0.50f * l.gap)));
+            }
+        }
+        size_t from = 0;
+        for (uint32_t i = 1; i < kOutlineLevels; ++i)
+        {
+            const size_t w = wide >> (i - 1), h = high >> (i - 1), next = out.size();
+            out.resize(next + w / 2 * (h / 2));
+            for (size_t k = 0; k < w / 2 * (h / 2); ++k)
+            {
+                const uint8_t* p = out.data() + from + k / (w / 2) * 2 * w + k % (w / 2) * 2;
+                out[next + k] = static_cast<uint8_t>((p[0] + p[1] + p[w] + p[w + 1] + 2) / 4);
+            }
+            from = next;
         }
         g.outline = std::move(out);
     }
 
     const float* jitter() { return g.jitter; }
-
-    const float* figureJitter() { return g.figures; }
 
     void snowLies(float cover)
     {
@@ -1410,7 +1556,7 @@ namespace DDrawRhi::Luce
         return all;
     }
 
-    float free() { return g.reach; }
+    float free() { return g.loose; }
 
     void steady(bool on)
     {
@@ -1597,30 +1743,33 @@ namespace DDrawRhi::Luce
                 o.prima[0] = static_cast<float>(b.art / view.art);
                 o.prima[1] = static_cast<float>(x);
                 o.prima[2] = static_cast<float>(y);
-                o.prima[3] = 1.0f;
+                // What is no longer there fades in some seven hundredths of a second, so that a leaf the wind moves from one pixel to the next never makes
+                // it jump. While the zoom changes, at once: read between the pixels, the old picture is a little softer every time.
+                o.prima[3] = whole ? 1.0f - std::exp(-std::clamp(passed, 0.001f, 0.1f) / 0.07f) : 1.0f;
             }
-            const float narrow = 0.47f * std::max(g.reach, 0.05f);
+            constexpr float kNarrow = 0.47f;        // of a pixel shown
             // A pixel shown that is one texel, at the closest zoom, as begin() has it for a world of full size.
             o.dettaglio[1] = pixel < 1.0f ? 1.0f - std::clamp((2.0f * pixel / std::max(view.art, 0.01f) - 1.0f) * 5.0f, 0.0f, 1.0f) : 0.0f;
             o.unione[0] = g.jitter[0];
             o.unione[1] = g.jitter[1];
-            o.unione[2] = 0.5f / (narrow * narrow);
-            // Some 80 ms of frames; no more than one of each place when they have to be brought over by parts of a pixel (a zoom), which
+            o.unione[2] = 0.5f / (kNarrow * kNarrow);
+            // Four tenths of a second of frames: the newest one shows by its share, and as the places come round every eighth frame an edge that had an
+            // eighth of it, or a tenth, trembled. No more than one of each place when they have to be brought over by parts of a pixel (a zoom), which
             // softens them a little every time.
-            o.unione[3] = 1.0f / std::clamp(0.08f / std::clamp(passed, 0.001f, 0.1f), 8.0f, whole ? 24.0f : 8.0f);
+            o.unione[3] = 1.0f / (whole ? std::clamp(0.4f / std::clamp(passed, 0.001f, 0.1f), 16.0f, 48.0f) : 8.0f);
             if (pixel < 1.0f)
             {
                 // All the places the frames look in, or half of them when they are brought over by parts of a pixel.
                 const float all = static_cast<float>(places(pixel));
-                o.unione[3] = 1.0f / (whole ? std::max(1.0f / o.unione[3], all) : std::max(0.5f * all, 8.0f));
+                o.unione[3] = 1.0f / (whole ? std::clamp(2.0f / std::clamp(passed, 0.001f, 0.1f), all, 137.0f) : std::max(0.5f * all, 8.0f));
             }
             o.uscita[0] = static_cast<float>(g.shown.width);
             o.uscita[1] = static_cast<float>(g.shown.height);
             o.uscita[2] = pixel;
             o.uscita[3] = (o.dettaglio[1] + (1.0f - o.dettaglio[1]) * 3.14159265f / o.unione[2]) * pixel * pixel;
             o.varia[0] = 5.588238f * static_cast<float>(g.frame % 64);
-            o.figura[0] = g.figures[0];
-            o.figura[1] = g.figures[1];
+            o.figura[0] = g.jitter[0];
+            o.figura[1] = g.jitter[1];
             o.figura[2] = g.steady && Figures::on() ? 0.5f / (0.34f * 0.34f) : 0.0f;
             o.figura[3] = 1.0f / 8.0f;
             // The squares of the light that bounces keep their places in the world.
@@ -1718,6 +1867,37 @@ namespace DDrawRhi::Luce
                     cmd->copyTexture(g.lampsBefore, nvrhi::TextureSlice(), g.lamps, nvrhi::TextureSlice());
                 }
                 return;
+            case When::CopyHeros:
+            {
+                State::Heros& h = g.hero;
+                if (o.lampade <= 0 || !o.nLamp || view.lamp[0].phase != Lamp::Still)
+                {
+                    h.known = false;
+                    return;
+                }
+                const float passed = view.seconds - h.seconds;
+                const bool follows = h.known && h.dungeon == view.dungeon && h.art == view.art && passed > 0.0f && passed < 0.3f;
+                for (int i = 0; i < 2; ++i)
+                {
+                    h.shift[i] = follows ? std::round((o.mondo[i] - h.corner[i]) * 0.5f) : 0.0f;
+                    h.corner[i] = o.mondo[i];
+                }
+                h.comes = follows ? 1.0f - std::exp(-passed / 0.25f) : 1.0f;
+                h.known = true;
+                h.dungeon = view.dungeon;
+                h.art = view.art;
+                h.seconds = view.seconds;
+                if (follows)
+                {
+                    cmd->copyTexture(g.herosBefore, nvrhi::TextureSlice(), g.heros, nvrhi::TextureSlice());
+                }
+                else
+                {
+                    cmd->clearTextureFloat(g.herosBefore, nvrhi::AllSubresources, nvrhi::Color(-1.0f));
+                }
+                cmd->clearTextureFloat(g.heros, nvrhi::AllSubresources, nvrhi::Color(-1.0f));
+                return;
+            }
             case When::Fireflies:
                 if (o.lucciole <= 0.01f && o.farfalle <= 0.01f && !smoke.dust)
                 {
@@ -1786,6 +1966,12 @@ namespace DDrawRhi::Luce
                         p.rett[1] = y0;
                         p.rett[2] = i;
                         p.par[0] = view.lamp[i].casts;
+                        if (i == 0 && view.lamp[0].phase == Lamp::Still)
+                        {
+                            p.par[1] = g.hero.shift[0];
+                            p.par[2] = g.hero.shift[1];
+                            p.par[3] = g.hero.comes;
+                        }
                         go(s, s.pipeline, p, (x1 - x0 + 7) / 8, (y1 - y0 + 7) / 8);
                     }
                 }

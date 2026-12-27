@@ -166,11 +166,12 @@ namespace DDrawRhi::Ground
         s->finishLoading();
         // GroundMips: the levels are made here from the pixels (BGRA8 arrays with mip chains); a texture whose pixels
         // can't be read goes into an array without.
-        // One of Ancaria's pictures keeps its own size, twice the game's sheet, and the levels it brings.
+        // One of Ancaria's pictures keeps its own size, twice the game's sheet, and the levels it brings; whatever the setting says: without
+        // them the light read wrong tiles, black ones and ones from elsewhere (26/12/2026).
         thread_local std::vector<uint8_t> pixels, next, shape;
         const AncariaPack::Picture* picture = nullptr;
         shape.clear();
-        const bool mips = Config::render.groundMips && (s->takePicture(pixels, picture, shape) || s->readBgra8(pixels));
+        const bool mips = (Config::render.groundMips || AncariaPack::present()) && (s->takePicture(pixels, picture, shape) || s->readBgra8(pixels));
         std::scoped_lock lock(Context::lock());
         // With mips the sheet's own GPU texture isn't needed (nor made, for a streamed one): its loaded pixels go.
         nvrhi::ITexture* texture = mips ? nullptr : s->texture();

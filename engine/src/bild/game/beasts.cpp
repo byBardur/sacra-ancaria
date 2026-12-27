@@ -20,6 +20,7 @@ namespace
 
     // The beast the box is being written for: its type, whose number is that of its name too. 0: a horse, or no box.
     uint32_t g_beast = 0;
+    uint32_t g_shown = 0;
 
     uint32_t beast(const cCreature* creature)
     {
@@ -44,6 +45,7 @@ namespace
     uint32_t __fastcall hookShow(void* window, void* edx, uint32_t id)
     {
         cObjectManager* const objects = cObjectManager::instance();
+        g_shown = id;
         g_beast = objects ? beast(objects->creature(id)) : 0;
         const uint32_t result = g_origShow(window, edx, id);
         g_beast = 0;
@@ -59,6 +61,11 @@ namespace
     {
         return g_origText(self, edx, g_beast && id == kHorseClass ? kMount : id);
     }
+}
+
+uint32_t Beasts::shown()
+{
+    return g_shown;
 }
 
 void Beasts::install()

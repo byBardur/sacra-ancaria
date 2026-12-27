@@ -52,9 +52,67 @@ namespace
     };
     static_assert(offsetof(WindowEvent, from) == 0x28 && offsetof(WindowEvent, to) == 0x48 && offsetof(WindowEvent, text) == 0x68);
 
-    // [Debug] Eat, EatAt, MemoryTrace: the game with less of its two gigabytes of addresses left, as on another computer.
+    // [Debug] Eat, EatAt, MemoryTrace: the game with less of its two gigabytes of addresses left, as on another computer. Eat under zero: all
+    // that is free of the first two gigabytes taken away but as many MB, for a game that has four.
     void eat()
     {
+        static bool s_eaten = false;
+        if (Config::debug.eat < 0 && !std::exchange(s_eaten, true))
+        {
+            // Every address free under two gigabytes but as many MB as asked: what the game takes from here on lies above (started from an exe
+            // with the large address aware flag). What an old program does wrong with such addresses shows at once, not after hours.
+            constexpr uint64_t kHalf = 0x80000000;
+            size_t keep = size_t(-Config::debug.eat) << 20, taken = 0;
+            MEMORY_BASIC_INFORMATION mbi = {};
+            for (uint64_t p = 0x10000; p < kHalf && VirtualQuery(reinterpret_cast<void*>(uintptr_t(p)), &mbi, sizeof(mbi)) && mbi.RegionSize;)
+            {
+                const uint64_t base = reinterpret_cast<uintptr_t>(mbi.BaseAddress), next = base + mbi.RegionSize;
+                uint64_t at = (base + 0xFFFF) & ~uint64_t(0xFFFF);
+                const uint64_t end = std::min(next, kHalf) & ~uint64_t(0xFFFF);
+                if (mbi.State == MEM_FREE && end > at)
+                {
+                    const uint64_t left = std::min<uint64_t>(keep, end - at);
+                    keep -= size_t(left);
+                    at += left;
+                    if (end > at && VirtualAlloc(reinterpret_cast<void*>(uintptr_t(at)), size_t(end - at), MEM_RESERVE, PAGE_NOACCESS))
+                    {
+                        taken += size_t(end - at);
+                    }
+                }
+                p = next;
+            }
+            // What is free inside the heaps as well, or the small things would still find room below: blocks of every size until they come from above.
+            HANDLE heaps[128];
+            size_t small = 0, above = 0;
+            const DWORD count = std::min<DWORD>(GetProcessHeaps(128, heaps), 128);
+            for (DWORD h = 0; h < count; ++h)
+            {
+                if (*reinterpret_cast<const DWORD*>(static_cast<const uint8_t*>(heaps[h]) + 0x40) & HEAP_NO_SERIALIZE)
+                {
+                    continue;
+                }
+                for (size_t size = 256 << 10; size >= 16; size = size > 64 ? size * 3 / 4 & ~size_t(7) : size - 8)
+                {
+                    for (size_t got = 0, high = 0; got < (24u << 20) && high < 64;)
+                    {
+                        const void* block = HeapAlloc(heaps[h], 0, size);
+                        if (!block)
+                        {
+                            break;
+                        }
+                        got += size;
+                        small += size;
+                        if (reinterpret_cast<uintptr_t>(block) >= kHalf)
+                        {
+                            ++high;
+                            ++above;
+                        }
+                    }
+                }
+            }
+            LOG("Menu tour: {} MB of addresses under 2 GB taken away, {} MB of small blocks in {} heaps ({} came from above); now {}", taken >> 20, small >> 20,
+                count, above, D3DStats::memorySummary());
+        }
         if (Config::debug.eat > 0)
         {
             // Out of the largest free block, and what it has not out of the next.
@@ -147,20 +205,6 @@ namespace
         }
         ++w.next;
         return true;
-    }
-
-    // [Debug] Lose: the graphics card gives the device up, as after a hang of its own.
-    void lose()
-    {
-        const nvrhi::ObjectType kind = nvrhi::ObjectTypes::D3D12_Device;
-        auto* device = Rhi::api() == Rhi::Api::D3D12 && Rhi::device() ? static_cast<ID3D12Device*>(Rhi::device()->getNativeObject(kind).pointer) : nullptr;
-        ID3D12Device5* five = nullptr;
-        if (device && SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&five))))
-        {
-            LOG("Menu tour: the graphics card is taken away");
-            five->RemoveDevice();
-            five->Release();
-        }
     }
 
     // [Debug] TourLoad, after the tour: the first savegame is loaded as its window's own button does it, and the world is shown, with
@@ -266,6 +310,12 @@ namespace
         if (TourGuide::on())
         {
             const uint32_t flags = manager ? manager->flags : 0u;
+            static bool s_eaten = false;
+            if (!s_eaten)
+            {
+                s_eaten = true;
+                eat();
+            }
             const bool world = (flags & (kGame | cUI_Manager::inMenus | kLoading)) == kGame, menus = (flags & kMenus) == kMenus;
             if ((world || menus) && !TourGuide::onFrame(world, seconds < 0.25 ? seconds : 0.25))
             {
@@ -335,7 +385,7 @@ namespace
         if (Config::debug.lose > 0 && g_load != Load::Loading && g_time > Config::debug.lose)
         {
             Config::debug.lose = 0;
-            lose();
+            MenuTour::lose();
         }
         const double stay = Config::debug.menuTour;
         cUI_Window2* list = manager->window(W::savegame);
@@ -659,6 +709,21 @@ namespace
         return seconds;
     }
 }
+
+void MenuTour::lose()
+{
+    const nvrhi::ObjectType kind = nvrhi::ObjectTypes::D3D12_Device;
+    auto* device = Rhi::api() == Rhi::Api::D3D12 && Rhi::device() ? static_cast<ID3D12Device*>(Rhi::device()->getNativeObject(kind).pointer) : nullptr;
+    ID3D12Device5* five = nullptr;
+    if (device && SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&five))))
+    {
+        LOG("Menu tour: the graphics card is taken away");
+        five->RemoveDevice();
+        five->Release();
+    }
+}
+
+void MenuTour::eat() { ::eat(); }
 
 void MenuTour::onFrame()
 {

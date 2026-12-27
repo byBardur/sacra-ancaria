@@ -6,10 +6,12 @@
 //   esplora.exe --elenco=LUOGHI.txt ...: one picture for each line of the list, see main()
 //   esplora.exe --cammina=PIXELS A SECOND --tappe=GX,GY;GX,GY... [--installato] [--memoria=MB]: a walk in real time, and how smooth it was
 // The sheets come from Ancaria's packs (environment ANCARIA_PACK, a list with ';'), else from the game's texture.pak.
+#include "finestre.h"
 #include "display/monitor.h"
 #include "dati.h"
 #include "gioco.h"
 #include "mappa.h"
+#include "regia.h"
 
 #include "ddraw9/backend.h"
 #include "ddrawrhi/ancaria_pack.h"
@@ -22,6 +24,7 @@
 #include "ddrawrhi/titolo.h"
 #include "ddrawrhi/device.h"
 #include "game/film.h"
+#include "render/menu_tour.h"
 #include "game/language.h"
 #include "overlay/overlay.h"
 #include "ui/note.h"
@@ -33,6 +36,7 @@
 #include "render/smoke.h"
 #include "render/snowfall.h"
 #include "render/storm.h"
+#include "render/filter.h"
 #include "render/weather.h"
 #include "render/world_light.h"
 #include "settings/config.h"
@@ -41,6 +45,7 @@
 #include "settings/config/display.h"
 #include "settings/config/render.h"
 #include "settings/config/ui.h"
+#include "rhi/rhi.h"
 #include "log.h"
 
 #include <fstream>
@@ -209,6 +214,8 @@ namespace
     }
 
     // A part of the picture, as it is, after what the file holds already.
+    bool g_grey = false;        // --grigio: of every pixel only how bright it is, a byte
+
     bool appendRaw(FILE* out, const RECT& part)
     {
         DDSURFACEDESC2 lock{};
@@ -217,12 +224,30 @@ namespace
         {
             return false;
         }
+        static std::vector<uint8_t> grey;
+        const size_t wide = size_t(part.right - part.left);
+        grey.resize(g_grey ? wide * size_t(part.bottom - part.top) : 0);
+        bool written = true;
         for (LONG y = part.top; y < part.bottom; ++y)
         {
-            std::fwrite(static_cast<uint8_t*>(lock.lpSurface) + size_t(y) * lock.lPitch + size_t(part.left) * 4, 4, size_t(part.right - part.left), out);
+            const uint8_t* from = static_cast<uint8_t*>(lock.lpSurface) + size_t(y) * lock.lPitch + size_t(part.left) * 4;
+            if (!g_grey)
+            {
+                written = std::fwrite(from, 4, wide, out) == wide && written;
+                continue;
+            }
+            uint8_t* to = grey.data() + size_t(y - part.top) * wide;
+            for (size_t x = 0; x < wide; ++x)
+            {
+                to[x] = static_cast<uint8_t>((from[x * 4] * 29u + from[x * 4 + 1] * 150u + from[x * 4 + 2] * 77u + 128u) >> 8);
+            }
         }
         g_target->Unlock(nullptr);
-        return true;
+        if (g_grey)
+        {
+            written = std::fwrite(grey.data(), 1, grey.size(), out) == grey.size();
+        }
+        return written;     // nobody reads them any more: it ends by itself
     }
 
     void present(HWND window)
@@ -363,7 +388,10 @@ namespace
     {
         Space s;
         MEMORY_BASIC_INFORMATION m;
-        for (uint8_t* p = nullptr; p < reinterpret_cast<uint8_t*>(0x7FFF0000) && VirtualQuery(p, &m, sizeof(m)); p = static_cast<uint8_t*>(m.BaseAddress) + m.RegionSize)
+        SYSTEM_INFO system;
+        GetSystemInfo(&system);     // up to four gigabytes, in a copy with the large address aware bit
+        const uint64_t end = reinterpret_cast<uintptr_t>(system.lpMaximumApplicationAddress);
+        for (uint64_t p = 0; p < end && VirtualQuery(reinterpret_cast<void*>(uintptr_t(p)), &m, sizeof(m)); p = reinterpret_cast<uintptr_t>(m.BaseAddress) + uint64_t(m.RegionSize))
         {
             if (m.State == MEM_FREE)
             {
@@ -1329,6 +1357,16 @@ void tapePage(HWND window, int w, int h, double rate, double page, const std::st
     std::fflush(stdout);
 }
 
+// --mangia=MB: every address free under two gigabytes taken but as many MB, and the holes of the heaps, as [Debug] Eat under zero does in the game: what
+// comes after lies above (with a copy of this program that has the large address aware bit). Before the light and the films; --mangia=MB,film: just before a film.
+void eat(int keep)
+{
+    Config::debug.eat = -keep;
+    MenuTour::eat();
+    Config::debug.eat = 0;
+    std::printf("mangiati gli indirizzi sotto i 2 GB, tranne %d MB: vedi esplora.log\n", keep);
+}
+
 // --pellicola=FILM.mp4: one of Ancaria's films as the game shows it (game/film.h), in the window, or --foto=OUT.bmp when it is at each of the
 // --secondi=T[,T...] (OUT_1.bmp ...).
 void film(HWND window, int w, int h, const std::string& file, const std::vector<double>& times, const std::string& photo)
@@ -1337,6 +1375,7 @@ void film(HWND window, int w, int h, const std::string& file, const std::vector<
     wchar_t wide[MAX_PATH] = {}, full[MAX_PATH] = {};
     MultiByteToWideChar(CP_ACP, 0, file.c_str(), -1, wide, MAX_PATH);
     GetFullPathNameW(wide, MAX_PATH, full, nullptr);
+    const auto spaceBefore = space();
     const double start = now();
     if (!Film::open(full))
     {
@@ -1350,6 +1389,7 @@ void film(HWND window, int w, int h, const std::string& file, const std::vector<
     size_t made = 0;
     double first = 0, busy = 0;
     int turns = 0;
+    size_t most = 0, room = SIZE_MAX;
     while (!Film::finished() && !g_hand.quit && (photo.empty() || made < times.size()))
     {
         MSG m;
@@ -1362,6 +1402,12 @@ void film(HWND window, int w, int h, const std::string& file, const std::vector<
         g_real->BeginScene();
         const bool there = Film::draw(g_real);
         g_real->EndScene();
+        if (turns % 16 == 0)
+        {
+            const auto here = space();
+            most = std::max(most, here.used);
+            room = std::min(room, here.largest);
+        }
         busy += now() - before;
         ++turns;
         if (there && first == 0)
@@ -1380,6 +1426,31 @@ void film(HWND window, int w, int h, const std::string& file, const std::vector<
     GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory));
     std::printf("primo quadro dopo %.0f ms; %d quadri nuovi in %.1f s su %d disegnati; %.2f ms di processore l'uno; memoria %zu MB\n", (first - start) * 1000,
         Film::pictures(), now() - first, turns, busy / std::max(turns, 1) * 1000, memory.PrivateUsage >> 20);
+    std::printf("indirizzi: %zu MB prima del film, fino a %zu mentre va (il buco piu' grande %zu)\n", spaceBefore.used >> 20, most >> 20, room >> 20);
+    if (g_tell)
+    {
+        std::map<std::pair<DWORD, size_t>, int> sizes;      // --pezzi: how many pieces of each size, from a megabyte up
+        MEMORY_BASIC_INFORMATION m;
+        for (uint64_t p = 0; p < 0xFFFF0000 && VirtualQuery(reinterpret_cast<void*>(uintptr_t(p)), &m, sizeof(m)); )
+        {
+            size_t whole = 0;
+            const void* const from = m.AllocationBase;
+            const DWORD type = m.Type;
+            do
+            {
+                whole += m.RegionSize;
+                p = reinterpret_cast<uintptr_t>(m.BaseAddress) + uint64_t(m.RegionSize);
+            } while (m.State != MEM_FREE && p < 0xFFFF0000 && VirtualQuery(reinterpret_cast<void*>(uintptr_t(p)), &m, sizeof(m)) && m.State != MEM_FREE && m.AllocationBase == from);
+            if (type && whole >= 1 << 20)
+            {
+                ++sizes[{type, whole >> 10}];
+            }
+        }
+        for (const auto& [k, n] : sizes)
+        {
+            std::printf("  %s %8zu KB x %d = %zu MB\n", k.first == MEM_PRIVATE ? "propria  " : k.first == MEM_MAPPED ? "condivisa" : "programmi", k.second, n, k.second * n >> 10);
+        }
+    }
     std::fflush(stdout);
     Film::close();
 }
@@ -1578,9 +1649,13 @@ int main(int argc, char** argv)
         }
     }
     bool titlePageOnly = false;
+    std::string windows;                // --finestre=SCENE[;SCENE...]: finestre.h
+    std::string stage;                  // --regia[=it|en|...]: regia.h
     double mapX = -1, mapY = 0;
     bool mapSymbols = false;
     std::string filmFile;
+    int eaten = 0;
+    bool eatLate = false;
     DDrawRhi::Apertura::Logo logo = DDrawRhi::Apertura::Logo::None;
     Pagina page;
     SetUnhandledExceptionFilter(&crashed);
@@ -1593,7 +1668,7 @@ int main(int argc, char** argv)
     double gx = 3440, gy = 2560;
     double moveX = 0.0, moveY = 0.0;
     bool moved = false;
-    int turns = 3;
+    int turns = 3, losing = 0;
     bool samples = false;
     double danceEnd = 0.0, danceSpeed = 0.0, drift[2] = {};
     bool light = true, mips = false, trails = false, white = false, rains = false;
@@ -1671,6 +1746,9 @@ int main(int argc, char** argv)
             white = std::atof(v) > 0.25;
         }
         else if (a == "--titolo") titlePageOnly = true;
+        else if (value("--finestre=")) windows = v;
+        else if (a == "--regia") stage = "it";
+        else if (value("--regia=")) stage = v;
         else if (value("--mappa=")) known = sscanf_s(v, "%lf,%lf", &mapX, &mapY) == 2;      // the world map around that point of it (mappa.h)
         else if (a == "--segnalini") mapSymbols = true;
         else if (value("--pellicola="))
@@ -1719,6 +1797,9 @@ int main(int argc, char** argv)
         // The frames of a movement, a line each: X Y (the middle, the world's pixels) ZOOM SECONDS [HOUR SNOW-THAT-LIES SNOW-THAT-FALLS [THE GAME'S RAIN
         // AND FLAKES]]; hours from 24 on are of the next days, a snow that lies of less than 0 is the calendar's; --foto=-: to the standard output
         else if (value("--serie=")) series = v;
+        else if (a == "--grigio") g_grey = true;
+        else if (a == "--lume-fermo") s.heroWaits = true;
+        else if (a == "--vicini") s.alone = true;
         else if (value("--ritaglio="))                      // ... and the part of them that goes to --foto, raw BGRA one after the other
         {
             known = sscanf_s(v, "%ld,%ld,%ld,%ld", &part.left, &part.top, &part.right, &part.bottom) == 4;
@@ -1734,6 +1815,8 @@ int main(int argc, char** argv)
             hdr = true;
         }
         else if (value("--giri=")) turns = std::max(1, std::atoi(v));
+        else if (value("--perdi=")) losing = std::atoi(v);      // after so many frames the graphics card is taken away; it has to go on without
+        else if (value("--mangia=")) { eaten = std::atoi(v); eatLate = std::strstr(v, "film") != nullptr; }
         else if (a == "--campiona") samples = true;
         else if (value("--secondi="))
         {
@@ -1742,6 +1825,13 @@ int main(int argc, char** argv)
         }
         else if (value("--vista=")) DDrawRhi::Luce::look(std::atoi(v));
         else if (value("--smaa=")) Config::render.smaa = std::clamp(std::atoi(v), 0, 3);
+        else if (value("--filtro="))                        // [Render] Filter: --filtro=Nostalgia, or how much of it: --filtro=Nostalgia,60
+        {
+            const char* const much = std::strchr(v, ',');
+            Config::render.filter = Filter::of(std::wstring(v, much ? much : v + std::strlen(v)).c_str());
+            Config::render.filterStrength = much ? std::clamp(std::atoi(much + 1), 0, 100) : 100;
+            known = Config::render.filter != Filter::None;
+        }
         else if (a == "--sotterraneo") s.dungeon = true;
         else if (a == "--spenta") light = false;
         else if (a == "--originale") s.original = true;
@@ -1751,7 +1841,7 @@ int main(int argc, char** argv)
             if (!Gioco::Hero::load(e)) fail(std::string("leggere ") + e);
         }
         else if (a == "--mip") mips = true;
-        else if (a == "--leggera") DDrawRhi::Luce::lighter(true);           // the light for weak cards
+        else if (a == "--leggera") DDrawRhi::Luce::lighter(Config::render.luceLighter = true);           // the light for weak cards
         else if (value("--gradini=")) g_steps = std::atof(v);
         else if (value("--grande=")) Config::render.luceSize = std::clamp(std::atoi(v), 50, 100);      // the world drawn so large, in percent, and brought back to size
         else if (a == "--senza-accumulo") DDrawRhi::Luce::steady(false);    // every frame by itself
@@ -1783,6 +1873,9 @@ int main(int argc, char** argv)
             if (!Gioco::Hero::moves(m)) fail(std::string("leggere ") + m);
         }
         else if (a == "--eroe-scheda") s.heroOnCard = true;
+        else if (value("--segno=")) s.sign = v;
+        else if (a == "--segno-spento") s.signDark = true;
+        else if (value("--orlo-segni=")) Config::ui.labelShadow = std::atoi(v);
         // The hero's bones sway: SPEED times the clock, to the moment END at the last frame, so the same picture comes at every speed.
         else if (value("--eroe-balla="))
         {
@@ -1808,7 +1901,10 @@ int main(int argc, char** argv)
         else if (value("--memoria=")) s.budgetMB = std::atoi(v);
         else if (a == "--senza-atlante") Config::render.atlas = false;
         else if (a == "--dred") Config::debug.rhiDred = true;
-        else if (a == "--validazione") Config::debug.rhiValidation = true;
+        else if (a == "--prudente") Config::ddraw.careful = 1;
+        else if (value("--prudente=")) Config::ddraw.careful = std::atoi(v);
+        else if (a == "--validazione") Config::debug.rhiValidation = 1;
+        else if (value("--validazione=")) Config::debug.rhiValidation = std::atoi(v);
         else known = false;
         if (!known)
         {
@@ -1883,6 +1979,7 @@ int main(int argc, char** argv)
     const HWND window = CreateWindowW(c.lpszClassName, L"Sacra Ancaria", style, CW_USEDEFAULT, CW_USEDEFAULT, area.right - area.left,
         area.bottom - area.top, nullptr, nullptr, c.hInstance, nullptr);
 
+    if (eaten && !eatLate) eat(eaten);
     g_mapOpen = space().used;
     large("prima del motore");
     Gioco::connect();
@@ -1899,8 +1996,15 @@ int main(int argc, char** argv)
     }
     if (!filmFile.empty())
     {
+        if (eaten && eatLate) eat(eaten);
         film(window, s.width, s.height, filmFile, page.times, photo);
         return 0;
+    }
+    if (!windows.empty())
+    {
+        const bool made = Finestre::photos(g_real, s.width, s.height, windows, photo, {[&] { present(window); }, [&](const std::string& file) { return saveBmp(file, s.width, s.height); }});
+        std::fflush(stdout);
+        ExitProcess(made ? 0 : 1);
     }
     if (titlePageOnly)
     {
@@ -1915,16 +2019,20 @@ int main(int argc, char** argv)
         Crowd::from(people.c_str(), (std::filesystem::path(game).string() + "\\PAK\\models.pak").c_str());
     }
     large("motore acceso");
+    const auto keep = [&](const char* what) {
+        if (photo.empty()) return;
+        std::filesystem::path name = photo;
+        name.replace_filename(name.stem().wstring() + L"_" + std::filesystem::path(what).wstring() + L".bmp");
+        saveBmp(name.string(), s.width, s.height);
+    };
+    if (!stage.empty())
+    {
+        ExitProcess(Regia::test(g_ddraw, g_target, proxy, s.width, s.height, stage, keep));
+    }
     if (mapX >= 0)
     {
         ExitProcess(Mappa::test(g_ddraw, g_target, proxy, s.width, s.height, mapX, mapY, mapSymbols,
-            [&] { present(window); if (!photo.empty()) saveBmp(photo, s.width, s.height); },
-            [&](const char* what) {
-                if (photo.empty()) return;
-                std::filesystem::path name = photo;
-                name.replace_filename(name.stem().wstring() + L"_" + std::filesystem::path(what).wstring() + L".bmp");
-                saveBmp(name.string(), s.width, s.height);
-            }));
+            [&] { present(window); if (!photo.empty()) saveBmp(photo, s.width, s.height); }, keep));
     }
     if (stroll > 0 && way.size() > 1)
     {
@@ -1976,11 +2084,13 @@ int main(int argc, char** argv)
         while (std::fgets(line, sizeof(line), list))
         {
             float lies = 0.0f, falls = 0.0f;
-            const int read = sscanf_s(line, "%lf %lf %f %lf %f %f %f %f %f", &s.x, &s.y, &s.zoom, &s.seconds, &s.hour, &lies, &falls, &s.rain, &s.snow);
+            const bool shown = line[0] != '~';      // ~: drawn, and not kept
+            const int read = sscanf_s(line + !shown, "%lf %lf %f %lf %f %f %f %f %f", &s.x, &s.y, &s.zoom, &s.seconds, &s.hour, &lies, &falls, &s.rain, &s.snow);
             if (read < 4)
             {
                 continue;
             }
+            s.heroMoment = danceEnd + danceSpeed * s.seconds;
             if (read >= 7 && lies >= 0.0f)
             {
                 Snowfall::hold(falls, lies);
@@ -2015,7 +2125,7 @@ int main(int argc, char** argv)
                 present(window);
                 Gioco::finishTextures();
             }
-            if (!appendRaw(out, part))
+            if (shown && !appendRaw(out, part))
             {
                 fail("leggere l'immagine");
             }
@@ -2102,11 +2212,25 @@ int main(int argc, char** argv)
     for (int turn = 0; turn < turns + 2; ++turn)
     {
         const double t = now();
+        if (losing && turn == losing)
+        {
+            MenuTour::lose();
+        }
+        if (losing && turn > losing + 40)
+        {
+            std::printf("scheda tolta dopo %d fotogrammi: altri 40 senza, e il programma e' vivo; persa: %s\n", losing, Rhi::lost() ? "si'" : "no");
+            std::fflush(stdout);
+            TerminateProcess(GetCurrentProcess(), 0);
+        }
         Config::render.luce = light;
         s.seconds = seconds + turn / 60.0;
         s.heroMoment = danceEnd + danceSpeed * (turn - turns - 1) / 60.0;
         s.x = place[0] + drift[0] * (turn - turns - 1);
         s.y = place[1] + drift[1] * (turn - turns - 1);
+        if (losing && turn > losing)
+        {
+            s.x += 400.0 * (turn - losing);     // on to places whose pictures it does not have yet
+        }
         WorldLight::holdClock(100.0 + s.seconds);       // the same picture every time
         // --galoppo: its four hooves one after the other, some 2.6 times a second, to the middle of the picture at the end.
         const auto beats = [](int n) { return (n / 4 + 0.17 * (n % 4)) / 2.6; };
@@ -2167,7 +2291,14 @@ int main(int argc, char** argv)
         Weather::ask(Weather::Natural);
         for (int i = 0; i < presses; ++i)
         {
-            Weather::next(light, speaks);
+            if (ownIni && Filter::chosen())     // with --filtro=, and --ini= for what is kept: the same key with Ctrl
+            {
+                Filter::next(speaks);
+            }
+            else
+            {
+                Weather::next(light, speaks);
+            }
         }
         note();
     }
@@ -2180,9 +2311,9 @@ int main(int argc, char** argv)
         fail("scrivere " + photo);
     }
     const Gioco::Counts& n = Gioco::counts;
-    std::printf("%s: %dx%d zoom %.2f ore %.2f; %u righe, %u tessere, %u disegni, %u miniature, %u ombre, %u celle liquide (%u svuotamenti), "
+    std::printf("%s: %dx%d zoom %.2f ore %.2f; %u righe, %u tessere (%u lontane), %u disegni, %u miniature, %u ombre, %u celle liquide (%u svuotamenti), "
         "%u miniature sott'acqua, %u texture mancanti; primo fotogramma con le texture %.0f ms; luce %.3f ms", photo.c_str(), s.width, s.height, s.zoom,
-        s.hour, n.rows, n.tiles, n.sprites, n.miniatures, n.shadows, n.water, n.waterFlushes, n.liquid, n.missing, first,
+        s.hour, n.rows, n.tiles, n.beside, n.sprites, n.miniatures, n.shadows, n.water, n.waterFlushes, n.liquid, n.missing, first,
         double(DDrawRhi::Luce::milliseconds()));
     if (turns > 11)
     {

@@ -268,6 +268,21 @@ namespace
         settle(0.006);
     }
 
+    // Whether so many megabytes of addresses are free as a film takes, and some more for all the rest: without them it stutters, fails, or takes the last
+    // that the game needs. Measured with 3840x2160 (tools/esplora --pellicola --mangia): 250 where the card has memory of its own, 640 where its pictures
+    // lie in the computer's, 880 there if all goes well.
+    bool roomFor()
+    {
+        MEMORYSTATUSEX m = {sizeof(m)};
+        const size_t needs = Rhi::unifiedMemory() ? 760 : 380;
+        const size_t free = GlobalMemoryStatusEx(&m) ? static_cast<size_t>(m.ullAvailVirtual >> 20) : needs;
+        if (free < needs)
+        {
+            LOG("Film: {} MB of addresses are free and it needs {}: the game's own instead", free, needs);
+        }
+        return free >= needs;
+    }
+
     // Beside the game; elsewhere for the benches.
     std::wstring folder()
     {
@@ -307,6 +322,10 @@ bool Film::any()
 bool Film::open(const std::wstring& file)
 {
     close();
+    if (!roomFor())
+    {
+        return false;
+    }
     const HRESULT hr = MFStartup(MF_VERSION, MFSTARTUP_LITE);
     if (FAILED(hr))
     {

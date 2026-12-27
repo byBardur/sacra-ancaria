@@ -44,6 +44,8 @@ namespace Config
         bool menuPages = true;
         // The world map over the whole screen (render/world_map.h), where its painting is (ancaria\\mappa.anc).
         bool worldMap = true;
+        // Ancaria's windows in the place of the game's backpack, sheet, arts, book, merchant and chest (ui/panels), where their pictures are (ancaria\\finestre.anc).
+        bool panels = true;
         // Ancaria's options in the place of the game's (ui/options_page.h): needs menuPages.
         bool optionsPage = true;
         // Ancaria's films (ancaria\\film, game/film.h) in the place of the game's.

@@ -26,6 +26,8 @@ namespace WorldLight
 
     // Where the last lit frame looks: the middle of the view in the world's pixels, and its zoom. False: no such frame.
     bool middle(double& x, double& y, double& zoom);
+    // ... and its upper left corner, exactly: over `zoom` it lies on whole pixels of the screen unless the zoom has just changed.
+    bool corner(double& x, double& y, double& zoom);
 
     // For tests, the last lit frame's walk ([Render] SmoothWalk): where the game's camera and whom it follows stand, where both are drawn
     // (the world's pixels), the frame's time and that of the walks (seconds).
@@ -74,6 +76,11 @@ namespace WorldLight
     int rowsAbove();
     // ... and how many tiles more to the left of every row.
     int tilesLeft();
+    // The game has water and lava one tile beside the view. The lava farther out shines into the picture: how many more of a row's tiles have them there,
+    // to the left all of tilesLeft's, to the right these.
+    int liquidRight();
+    // Whether a row has its ground, and them, at all: the game's answer for the row at `y` (up to 160 of its pixels below the view), or ours.
+    int detailed(float y, int detail);
     // The world is drawn: what it is lit with (null: nothing). The frame is over.
     const DDrawRhi::Luce::View* endFrame();
     // The last world was lit here, and its rain and fog drawn: the game's own (weather::render, later in the frame) stay away.
@@ -137,10 +144,16 @@ namespace WorldLight
     constexpr float kBend = 6.0f;
     // `lit`: how much of its light the room behind its open door has (Panes).
     void drawn(const DDrawRhi::AncariaPack::Drawing& what, float left, float top, float right, float bottom, float row, bool flat, float lit);
+    // Whether that place (the world's pixels at zoom 1) lies in one of the game's buildings, whose roof opens over the hero there: no snow lies on its
+    // floor, no puddle. Between beginFrame and endFrame.
+    bool underRoof(double x, double y);
+    // The shadow the game paints under a tree: its foot, half the outline's width (screen pixels), and which cell of the game's `sheet` of them.
+    // `number`: its drawing's, whose height over the foot of its shadow stood() has told: the game's outlines are up to a third too small for
+    // the trees, and the sun throws a shadow as long as what stands there.
+    void casts(IDirectDrawSurface7* sheet, float x, float y, float size, uint32_t cell, uint32_t number);
+    void stood(uint32_t number, float height);
     // An open door of a house (Panes::door), in the frame's pixels: the foot of its wall on both sides, how high it is, its sill and its wall; and
     // how much light its room has. At night that falls out of it. One that is cut across two drawings comes twice.
-    // The shadow the game paints under a tree: its foot, half the outline's width (screen pixels), and which cell of the game's `sheet` of them.
-    void casts(IDirectDrawSurface7* sheet, float x, float y, float size, uint32_t cell);
     void doorway(float x0, float y0, float x1, float y1, float height, float sill, float wall, float lit);
     // A light the game has at a static object, in the frame's pixels: an invisible one (`size` 0: the lantern it belongs
     // to is a drawing near it), or a small lamp of that size with its middle there.

@@ -22,6 +22,7 @@ namespace Footprints
         float across = 0.0f, down = 0.0f, up = 0.0f;
         float ground = 0.0f;            // the models' height of the ground there
         double x = 0.0, y = 0.0;        // where the game says the object is, the world's pixels
+        bool roofed = false;            // in a house (WorldLight::underRoof): nothing there to tread into, nothing to throw up
     };
     // Around the draw of an object's model; `type`: what it is (Creature.pak), for the mounts of ours whose bones mean something else.
     void begin(uint32_t id, uint32_t type);

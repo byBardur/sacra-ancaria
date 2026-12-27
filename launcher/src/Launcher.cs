@@ -251,9 +251,15 @@ namespace SacraAncaria
         async void Start()
         {
             page = ""; if (engine.Running()) { Refresh(); return; }                // it is open already, and the window says so
-            scene = Scene.Starting; busy = true; stop = null; Show(); bool there = false;
-            try { await Task.Run(() => { Copies.Make(game, log); Modes.Set(game, mode, log); engine.Fit(); }); Play.Start(game); for (int i = 0; i < Patience && !there && !leaving; i++) { await Task.Delay(500); there = engine.Running(); } } catch (Exception e) { log(e.ToString()); }
-            busy = false; if (leaving) { W.Close(); return; } log(there ? "the game is open, " + mode : "the game did not start"); ours = true;
+            scene = Scene.Starting; busy = true; stop = null; Show(); bool there = false; int gone = 0;
+            try
+            {
+                await Task.Run(() => { Copies.Make(game, log); Modes.Set(game, mode, log); engine.Fit(); }); var asked = DateTime.UtcNow; Play.Start(game);
+                for (int i = 0; i < 2 * Patience && !there && gone < 24 && !leaving; i++) { await Task.Delay(250); there = engine.Running(); if (Play.Came(game, asked)) gone++; }      // six seconds: Steam may start it twice
+            }
+            catch (Exception e) { log(e.ToString()); }
+            busy = false; if (leaving) { W.Close(); return; } log(there ? "the game is open, " + mode : gone > 0 ? "the game came and went at once" : "the game did not start");
+            if (!there && gone > 0) { Ended(game, true, true); return; } ours = true;
             if (there) Refresh(); else { scene = Scene.NotStarted; Show(); if (W.WindowState == WindowState.Minimized) Front(); }
         }
 
@@ -261,18 +267,23 @@ namespace SacraAncaria
         // program had just been opened; the window comes back if the game was started from here.
         async void Attend()
         {
-            if (waiting == game) return; string g = waiting = game; var e = engine; DateTime began = DateTime.UtcNow, ended; int id = e.Playing(); if (ours) Ahead(g, id); Rest(g);
-            do { began = await Play.Over(id) ?? began; ended = DateTime.UtcNow; await Task.Delay((ended - began).TotalSeconds < Soon ? 5000 : 1500); } while ((id = e.Playing()) != 0);      // Steam may start it twice, and the first one is over at once
+            if (waiting == game) return; string g = waiting = game; var e = engine; DateTime began = DateTime.UtcNow, ended; uint code = 0; int id = e.Playing(); if (ours) Ahead(g, id); Rest(g);
+            do { code = 0; began = await Play.Over(id, x => code = x) ?? began; ended = DateTime.UtcNow; await Task.Delay((ended - began).TotalSeconds < Soon ? 5000 : 1500); } while ((id = e.Playing()) != 0);      // Steam may start it twice, and the first one is over at once
             if (waiting != g) return; waiting = null; bool mine = ours; ours = false; if (game != g || busy) return;      // another folder was chosen meanwhile, or something is being done already: that looks again when it is over
-            double s = (ended - began).TotalSeconds; bool fell = s < Soon; try { fell |= new DirectoryInfo(g).GetFiles("SacredBild-crash-*.dmp").Any(f => f.LastWriteTimeUtc > began); } catch (Exception x) { log(x.ToString()); }
-            log("the game is over, it was open for " + (int)s + " s" + (fell ? ", maybe it closed by itself" : "")); later = fresh = false; flash = null;
-            if (page == "") Open(g); else { Refresh(); Keep(); } if (fell && scene == Scene.Play) { flash = T("n_fell"); Words(); } Latest(); if (mine) Front();      // if a file is missing that is said, and the button brings it back
+            double s = (ended - began).TotalSeconds; bool fell = s < Soon || Play.Fell(code); try { fell |= new DirectoryInfo(g).GetFiles("SacredBild-crash-*.dmp").Any(f => f.LastWriteTimeUtc > began); } catch (Exception x) { log(x.ToString()); }
+            log("the game is over, it was open for " + (int)s + " s" + (code != 0 ? ", with 0x" + code.ToString("X8") : "") + (fell ? ", maybe it closed by itself" : "")); Ended(g, fell, mine);
+        }
+        // Everything is looked at again: if a file is missing that is said, and the button brings it back.
+        void Ended(string g, bool fell, bool mine)
+        {
+            later = fresh = false; flash = null; if (page == "") Open(g); else { Refresh(); Keep(); }
+            if (fell && scene == Scene.Play) { flash = T("n_fell"); Words(); } Latest(); if (mine) Front();
         }
         // This window stays open where it is, and the game goes in front of it. Windows does not let a new window pass the one that was just clicked on unless that one agrees: so when
         // the game has its window it is brought forward from here, once, and only as long as nobody went elsewhere.
         async void Ahead(string g, int id)
         {
-            for (int i = 0; i < 240 && ours && waiting == g && W.IsActive; i++) { if (Play.Forward(id)) { log("the front to the game"); return; } await Task.Delay(250); if (!Play.Alive(id)) id = engine.Playing(); }
+            for (int i = 0; i < 240 && ours && waiting == g && W.IsActive; i++) { if (Play.Forward(id)) { log("the front to the game"); return; } await Task.Delay(250); if (i % 4 == 3 || !Play.Alive(id)) id = engine.Playing(); }      // with four gigabytes the game is in a second program, a moment later
         }
         // It never comes forward before the end unless it is called, and the memory it was drawn with goes back to Windows.
         async void Rest(string g)
@@ -653,6 +664,7 @@ namespace SacraAncaria
             Row(null, T("l_t"), T("l_n"), T("l_b"), Ask);
             Row(null, T("f_t"), game ?? "", T("f_b"), Browse);
             if (ours && engine.Phase == "installed" && m.models != null && m.models.Count > 0) Row(null, T("e_t"), T("e_n"), T(engine.Current.elf ? "e_off" : "e_on"), free ? () => Work(false, !engine.Current.elf) : (Action)null);
+            int room = ours ? engine.Room : 0; if (room > 0) Row(null, T("g_t", room), T(engine.WentBack ? "g_w" : "g_n"), T(room == 4 ? "g_off" : "g_on"), free ? () => { Try(() => engine.Widen(room != 4)); Show(); } : (Action)null);
             if (ours) Row(null, T("x_t"), T("x_n"), T("x_b"), free ? Remove : (Action)null);
         }
         string Theirs() { try { return string.Join("; ", Mods.In(game, engine, log).Select(m => m.name + (m.by == "" ? "" : " (" + m.by + ")") + ", " + m.kind + (m.on ? "" : ", off") + (m.added ? ", added" : "") + (m.kind == "changed" ? ": " + m.Note : ""))); } catch (Exception e) { return e.Message; } }

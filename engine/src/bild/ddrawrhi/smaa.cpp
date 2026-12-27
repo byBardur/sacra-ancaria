@@ -37,12 +37,13 @@ namespace DDrawRhi::Smaa
             // Per render target size and format.
             uint32_t width = 0, height = 0;
             nvrhi::Format format = nvrhi::Format::UNKNOWN;
-            nvrhi::TextureHandle color, edges, weights;
-            nvrhi::FramebufferHandle edgesFb, weightsFb;
+            nvrhi::TextureHandle color, edges[2], weights[2];       // this frame's and the last one's
+            nvrhi::FramebufferHandle edgesFb[2], weightsFb[2];
+            int now = 0;
             nvrhi::GraphicsPipelineHandle edgePipeline[kPresets], weightPipeline[kPresets], blendPipeline;
-            nvrhi::BindingSetHandle edgeSet, weightSet, blendSet;
+            nvrhi::BindingSetHandle edgeSet[2], weightSet[2], blendSet[2];
             nvrhi::ITexture* blendTarget = nullptr;
-            nvrhi::ITexture* only = nullptr;            // edgeSet's: where edges are looked for
+            nvrhi::ITexture* only = nullptr;            // edgeSet's and weightSet's: where edges are looked for
         };
         State g;
 
@@ -74,11 +75,13 @@ namespace DDrawRhi::Smaa
                 nvrhi::BindingLayoutItem::Texture_SRV(0),
                 nvrhi::BindingLayoutItem::Texture_SRV(1),
                 nvrhi::BindingLayoutItem::Texture_SRV(2),
+                nvrhi::BindingLayoutItem::Texture_SRV(3),
+                nvrhi::BindingLayoutItem::Texture_SRV(4),
                 nvrhi::BindingLayoutItem::Sampler(0),
                 nvrhi::BindingLayoutItem::Sampler(1),
             };
             g.layout = dev->createBindingLayout(layout);
-            g.constants = dev->createBuffer(nvrhi::utils::CreateVolatileConstantBufferDesc(16, "smaa", 64));
+            g.constants = dev->createBuffer(nvrhi::utils::CreateVolatileConstantBufferDesc(32, "smaa", 64));
             g.linear = dev->createSampler(nvrhi::SamplerDesc().setAllFilters(true).setAllAddressModes(nvrhi::SamplerAddressMode::Clamp));
             g.point = dev->createSampler(nvrhi::SamplerDesc().setAllFilters(false).setAllAddressModes(nvrhi::SamplerAddressMode::Clamp));
             g.area = dev->createTexture(nvrhi::TextureDesc().setWidth(AREATEX_WIDTH).setHeight(AREATEX_HEIGHT)
@@ -116,7 +119,8 @@ namespace DDrawRhi::Smaa
             return desc;
         }
 
-        nvrhi::BindingSetHandle bindings(nvrhi::ITexture* t0, nvrhi::ITexture* t1, nvrhi::ITexture* t2)
+        nvrhi::BindingSetHandle bindings(nvrhi::ITexture* t0, nvrhi::ITexture* t1, nvrhi::ITexture* t2 = Context::whiteTexture(),
+            nvrhi::ITexture* t3 = Context::whiteTexture(), nvrhi::ITexture* t4 = Context::whiteTexture())
         {
             nvrhi::BindingSetDesc desc;
             desc.bindings = {
@@ -124,10 +128,22 @@ namespace DDrawRhi::Smaa
                 nvrhi::BindingSetItem::Texture_SRV(0, t0),
                 nvrhi::BindingSetItem::Texture_SRV(1, t1),
                 nvrhi::BindingSetItem::Texture_SRV(2, t2),
+                nvrhi::BindingSetItem::Texture_SRV(3, t3),
+                nvrhi::BindingSetItem::Texture_SRV(4, t4),
                 nvrhi::BindingSetItem::Sampler(0, g.linear),
                 nvrhi::BindingSetItem::Sampler(1, g.point),
             };
             return Context::device()->createBindingSet(desc, g.layout);
+        }
+
+        void look(nvrhi::ITexture* only)
+        {
+            for (int i = 0; i < 2; ++i)
+            {
+                g.edgeSet[i] = bindings(g.color, only, g.edges[1 - i]);
+                g.weightSet[i] = bindings(g.edges[i], g.area, g.search, g.weights[1 - i], only);
+            }
+            g.only = only;
         }
 
         // The per-size textures, pipelines and bindings for `target`.
@@ -136,8 +152,7 @@ namespace DDrawRhi::Smaa
             const nvrhi::TextureDesc& t = target->getDesc();
             if (g.width == t.width && g.height == t.height && g.format == t.format && g.blendTarget == target && g.only != only)
             {
-                g.edgeSet = bindings(g.color, only, Context::whiteTexture());
-                g.only = only;
+                look(only);
             }
             if (g.width == t.width && g.height == t.height && g.format == t.format && g.blendTarget == target)
             {
@@ -150,7 +165,7 @@ namespace DDrawRhi::Smaa
                     .setInitialState(renderTarget ? nvrhi::ResourceStates::RenderTarget : nvrhi::ResourceStates::ShaderResource)
                     .setKeepInitialState(true));
             };
-            for (nvrhi::ITexture* old : {g.color.Get(), g.edges.Get(), g.weights.Get()})
+            for (nvrhi::ITexture* old : {g.color.Get(), g.edges[0].Get(), g.edges[1].Get(), g.weights[0].Get(), g.weights[1].Get()})
             {
                 if (old)
                 {
@@ -158,9 +173,12 @@ namespace DDrawRhi::Smaa
                 }
             }
             g.color = rt(t.format, "smaa color", false);
-            g.edges = rt(kEdges, "smaa edges", true);
-            g.weights = rt(kWeights, "smaa weights", true);
-            if (!g.color || !g.edges || !g.weights)
+            for (int i = 0; i < 2; ++i)
+            {
+                g.edges[i] = rt(kEdges, "smaa edges", true);
+                g.weights[i] = rt(kWeights, "smaa weights", true);
+            }
+            if (!g.color || !g.edges[0] || !g.edges[1] || !g.weights[0] || !g.weights[1])
             {
                 if (static uint32_t s_told = 0; s_told != (t.width << 16 | t.height))      // tried again at every frame
                 {
@@ -170,18 +188,22 @@ namespace DDrawRhi::Smaa
                 g.width = g.height = 0;
                 return false;
             }
-            g.edgesFb = dev->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(g.edges));
-            g.weightsFb = dev->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(g.weights));
+            Context::Cmd* cmd = Context::commands();
+            for (int i = 0; i < 2; ++i)
+            {
+                g.edgesFb[i] = dev->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(g.edges[i]));
+                g.weightsFb[i] = dev->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(g.weights[i]));
+                cmd->clearTextureFloat(g.edges[i], nvrhi::AllSubresources, nvrhi::Color(0.0f));
+                cmd->clearTextureFloat(g.weights[i], nvrhi::AllSubresources, nvrhi::Color(0.0f));
+                g.blendSet[i] = bindings(g.color, g.weights[i]);
+            }
             for (int i = 0; i < kPresets; ++i)
             {
-                g.edgePipeline[i] = Pipelines::get(description(g.edgeVS, g.edgePS[i]), g.edgesFb->getFramebufferInfo());
-                g.weightPipeline[i] = Pipelines::get(description(g.weightVS[i], g.weightPS[i]), g.weightsFb->getFramebufferInfo());
+                g.edgePipeline[i] = Pipelines::get(description(g.edgeVS, g.edgePS[i]), g.edgesFb[0]->getFramebufferInfo());
+                g.weightPipeline[i] = Pipelines::get(description(g.weightVS[i], g.weightPS[i]), g.weightsFb[0]->getFramebufferInfo());
             }
             g.blendPipeline = Pipelines::get(description(g.blendVS, g.blendPS), Context::framebuffer(target, nullptr)->getFramebufferInfo());
-            g.edgeSet = bindings(g.color, only, Context::whiteTexture());
-            g.only = only;
-            g.weightSet = bindings(g.edges, g.area, g.search);
-            g.blendSet = bindings(g.color, g.weights, Context::whiteTexture());
+            look(only);
             g.width = t.width;
             g.height = t.height;
             g.format = t.format;
@@ -242,14 +264,15 @@ namespace DDrawRhi::Smaa
             cmd->writeTexture(g.search, 0, 0, searchTexBytes, SEARCHTEX_PITCH);
             g.lookupsUploaded = true;
         }
-        const float metrics[4] = {1.0f / g.width, 1.0f / g.height, static_cast<float>(g.width), static_cast<float>(g.height)};
-        cmd->writeBuffer(g.constants, metrics, sizeof(metrics));
+        const float constants[8] = {1.0f / g.width, 1.0f / g.height, static_cast<float>(g.width), static_cast<float>(g.height), fits ? 1.0f : 0.0f};
+        cmd->writeBuffer(g.constants, constants, sizeof(constants));
         cmd->copyTexture(g.color, nvrhi::TextureSlice(), target, nvrhi::TextureSlice());
-        cmd->clearTextureFloat(g.edges, nvrhi::AllSubresources, nvrhi::Color(0.0f));
-        cmd->clearTextureFloat(g.weights, nvrhi::AllSubresources, nvrhi::Color(0.0f));
-        pass(cmd, g.edgePipeline[preset], g.edgesFb, g.edgeSet);
-        pass(cmd, g.weightPipeline[preset], g.weightsFb, g.weightSet);
-        pass(cmd, g.blendPipeline, Context::framebuffer(target, nullptr), g.blendSet);
+        const int i = g.now = 1 - g.now;
+        cmd->clearTextureFloat(g.edges[i], nvrhi::AllSubresources, nvrhi::Color(0.0f));
+        cmd->clearTextureFloat(g.weights[i], nvrhi::AllSubresources, nvrhi::Color(0.0f));
+        pass(cmd, g.edgePipeline[preset], g.edgesFb[i], g.edgeSet[i]);
+        pass(cmd, g.weightPipeline[preset], g.weightsFb[i], g.weightSet[i]);
+        pass(cmd, g.blendPipeline, Context::framebuffer(target, nullptr), g.blendSet[i]);
         return true;
     }
 }

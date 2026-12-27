@@ -1,7 +1,9 @@
 // DDrawRhi's command-list calls, recorded for the render thread (command_stream.h) or made directly.
+#include "settings/config/ddraw.h"
 #include "settings/config/debug.h"
 #include "ddrawrhi/command_stream.h"
 #include "ddrawrhi/context.h"
+#include "rhi/rhi.h"
 
 #include <cstdio>
 #include <algorithm>
@@ -332,6 +334,10 @@ namespace DDrawRhi::Context
 
     void Cmd::clearTextureFloat(nvrhi::ITexture* texture, nvrhi::TextureSubresourceSet subresources, const nvrhi::Color& color)
     {
+        if (Config::ddraw.careful && paint(*this, texture, color))
+        {
+            return;
+        }
         moved(texture);
         if (m_direct)
         {
@@ -346,6 +352,10 @@ namespace DDrawRhi::Context
     void Cmd::clearDepthStencilTexture(nvrhi::ITexture* texture, nvrhi::TextureSubresourceSet subresources, bool clearDepth,
         float depth, bool clearStencil, uint8_t stencil)
     {
+        if (Config::ddraw.careful && paint(*this, texture, clearDepth, depth, clearStencil, stencil))
+        {
+            return;
+        }
         if (m_direct)
         {
             m_direct->clearDepthStencilTexture(texture, subresources, clearDepth, depth, clearStencil, stencil);
@@ -605,6 +615,35 @@ namespace DDrawRhi::Context
                 list->endMarker();
             }
         };
+        // With DRED the card also notes what of the list's first things it has begun and what it has ended.
+        constexpr uint32_t kNoted = 48;
+        uint32_t noted = 0;
+        bool noting = false;
+        const auto begins = [&](const char* what, nvrhi::ITexture* t, uint32_t a, uint32_t b) {
+            noting = Config::debug.rhiDred && noted < kNoted;
+            if (noting)
+            {
+                char text[92];
+                if (t)
+                {
+                    const nvrhi::TextureDesc& d = t->getDesc();
+                    std::snprintf(text, sizeof(text), "%s %s %ux%u, format %d, %u.%u", what, d.debugName.substr(0, 28).c_str(), d.width, d.height, static_cast<int>(d.format), a, b);
+                }
+                else
+                {
+                    const nvrhi::FramebufferInfoEx none, &fb = state.framebuffer ? state.framebuffer->getFramebufferInfo() : none;
+                    std::snprintf(text, sizeof(text), "%s %u from %u, into %ux%u, %zu targets, depth %d", what, a, b, fb.width, fb.height, fb.colorFormats.size(), static_cast<int>(fb.depthFormat));
+                }
+                ++noted;
+                Rhi::note(list, text);
+            }
+        };
+        const auto ends = [&] {
+            if (noting)
+            {
+                Rhi::note(list, nullptr);
+            }
+        };
         const auto drawing = [&] {
             if (stateLost)
             {
@@ -639,7 +678,9 @@ namespace DDrawRhi::Context
                 upload(a.bytes, 0);
                 const uint8_t* data = a.blob ? stream.blobs[a.blob - 1].get() : in.take(static_cast<size_t>(a.bytes));
                 named("write", a.texture, a.arraySlice, a.mipLevel);
+                begins("write", a.texture, a.arraySlice, a.mipLevel);
                 list->writeTexture(a.texture, a.arraySlice, a.mipLevel, data, static_cast<size_t>(a.rowPitch));
+                ends();
                 done();
                 break;
             }
@@ -648,7 +689,9 @@ namespace DDrawRhi::Context
                 const auto a = in.get<CopyArgs>();
                 upload(0, 1);
                 named("copy to", static_cast<nvrhi::ITexture*>(a.dest), a.destSlice.arraySlice, a.destSlice.mipLevel);
+                begins("copy to", static_cast<nvrhi::ITexture*>(a.dest), a.destSlice.arraySlice, a.destSlice.mipLevel);
                 list->copyTexture(static_cast<nvrhi::ITexture*>(a.dest), a.destSlice, static_cast<nvrhi::ITexture*>(a.src), a.srcSlice);
+                ends();
                 done();
                 break;
             }
@@ -661,13 +704,17 @@ namespace DDrawRhi::Context
             case Op::ClearColor:
             {
                 const auto a = in.get<ClearColorArgs>();
+                begins("clear", a.texture, 0, 0);
                 list->clearTextureFloat(a.texture, a.subresources, a.color);
+                ends();
                 break;
             }
             case Op::ClearDepth:
             {
                 const auto a = in.get<ClearDepthArgs>();
+                begins("clear", a.texture, a.clearDepth, a.clearStencil);
                 list->clearDepthStencilTexture(a.texture, a.subresources, a.clearDepth != 0, a.depth, a.clearStencil != 0, a.stencil);
+                ends();
                 break;
             }
             case Op::SetState:
@@ -709,22 +756,34 @@ namespace DDrawRhi::Context
                 break;
             }
             case Op::Draw:
+            {
+                const auto args = in.get<nvrhi::DrawArguments>();
                 ++draws;
                 drawing();
-                list->draw(in.get<nvrhi::DrawArguments>());
+                begins("draw", nullptr, args.vertexCount, args.startVertexLocation);
+                list->draw(args);
+                ends();
                 break;
+            }
             case Op::DrawIndexed:
+            {
+                const auto args = in.get<nvrhi::DrawArguments>();
                 ++draws;
                 drawing();
-                list->drawIndexed(in.get<nvrhi::DrawArguments>());
+                begins("draw indexed", nullptr, args.vertexCount, args.startIndexLocation);
+                list->drawIndexed(args);
+                ends();
                 break;
+            }
             case Op::DrawIndexedIndirect:
             {
                 const auto offset = in.get<uint32_t>();
                 const auto count = in.get<uint32_t>();
                 draws += count;
                 drawing();
+                begins("draw indirect", nullptr, count, offset);
                 list->drawIndexedIndirect(offset, count);
+                ends();
                 break;
             }
             case Op::PushConstants:
@@ -739,7 +798,9 @@ namespace DDrawRhi::Context
             case Op::Dispatch:
             {
                 const auto a = in.get<DispatchArgs>();
+                begins("dispatch", nullptr, a.x, a.y);
                 dispatchNow(list, a, in.take(a.pushBytes));
+                ends();
                 stateLost = haveState;      // a compute state replaces the graphics state
                 break;
             }

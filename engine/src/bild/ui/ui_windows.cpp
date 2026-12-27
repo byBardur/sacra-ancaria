@@ -5,6 +5,7 @@
 #include "log.h"
 #include "patch.h"
 #include "render/world_map.h"
+#include "ui/panels/panels.h"
 
 #include <windows.h>
 #include <algorithm>
@@ -94,6 +95,10 @@ namespace
         {
             return WorldMap::receiveEvent(self, edx, event, orig);
         }
+        if (uint32_t result = 0; Panels::event(owner, event, result))
+        {
+            return result;
+        }
         UiCanvas::Frame frame;
         if (!g_handlers.receiveEvent || !frameOf(owner, frame) || frame == UiCanvas::frame())
         {
@@ -137,7 +142,9 @@ namespace
     uint32_t withBackdrop(Self* self, Fn orig, void* edx, IDirect3DDevice7* device, Args... args)
     {
         const bool behind = g_backdrop.begin && g_backdrop.begin(t_current, device);
+        Panels::before(t_current);
         const uint32_t result = orig(self, edx, device, args...);
+        Panels::after(t_current);
         if (behind)
         {
             g_backdrop.end();

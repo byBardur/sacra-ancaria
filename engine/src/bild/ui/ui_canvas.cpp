@@ -10,6 +10,7 @@
 #include "engine/sacred_addr.h"
 #include "pointer.h"
 #include "ui_state.h"
+#include "ui/panels/panels.h"
 #include "settings/config/debug.h"
 #include "settings/config/ui.h"
 #include "log.h"
@@ -321,12 +322,14 @@ namespace
     // The item held by the cursor follows it over the whole screen, out of the frame of the window that draws it.
     void __fastcall hookHeldItem(void* self, void* edx, IDirect3DDevice7* device, int flag)
     {
+        Panels::held(true);
         const UiCanvas::Frame current = UiCanvas::frame();
         UiCanvas::FrameScope unconfined{{current.x, current.y, false, current.scale}};
         const bool real = t_realCursor;
         t_realCursor = true;
         g_origHeldItem(self, edx, device, flag);
         t_realCursor = real;
+        Panels::held(false);
     }
 
     uint32_t __fastcall hookSavePortrait(void* self, void* edx, const char* path, int w, int h, float scale)
@@ -345,6 +348,10 @@ namespace
             return g_origWorldMouse(engine, edx, event, flag);
         }
         const int x = mouse->x, y = mouse->y;
+        if (Panels::blocks(mouse, mouse->vtable == Addr::cEventMouseDown_vtable, UiCanvas::toPhysicalX(x), UiCanvas::toPhysicalY(y)))
+        {
+            return 1;
+        }
         mouse->x = UiCanvas::toPhysicalX(x);
         mouse->y = UiCanvas::toPhysicalY(y);
         const uint32_t result = g_origWorldMouse(engine, edx, event, flag);
@@ -396,7 +403,7 @@ namespace
     bool __fastcall isCursorOverUiPhysical(cUI_Manager* manager, void* /*edx*/, int x, int y)
     {
         const int vx = UiCanvas::toVirtualX(x), vy = UiCanvas::toVirtualY(y);
-        return modUiAt(vx, vy) || manager->isCursorOverUi(vx, vy);
+        return Panels::covers(x, y) || modUiAt(vx, vy) || manager->isCursorOverUi(vx, vy);
     }
 
     int __fastcall physicalGetX(cMouse* mouse)
@@ -421,8 +428,16 @@ namespace
 
     // UI reads of the cursor: canvas coordinates moved into the calling thread's frame.
     // Under mod UI they see it far off the screen: no window hovers or shows a tooltip under a mod's panel.
-    int frameX(int canvas) { return WorldMap::cursorInside(cursorHidden() ? kHiddenCursor : static_cast<int>(std::lround((canvas - t_frame.x) / t_frame.scale)), 1024); }
-    int frameY(int canvas) { return WorldMap::cursorInside(cursorHidden() ? kHiddenCursor : static_cast<int>(std::lround((canvas - t_frame.y) / t_frame.scale)), 768); }
+    int frameX(int canvas)
+    {
+        return Panels::pointing() ? Panels::point(canvas, false)
+            : WorldMap::cursorInside(cursorHidden() ? kHiddenCursor : static_cast<int>(std::lround((canvas - t_frame.x) / t_frame.scale)), 1024);
+    }
+    int frameY(int canvas)
+    {
+        return Panels::pointing() ? Panels::point(canvas, true)
+            : WorldMap::cursorInside(cursorHidden() ? kHiddenCursor : static_cast<int>(std::lround((canvas - t_frame.y) / t_frame.scale)), 768);
+    }
 
     int __fastcall frameGetX(cMouse* mouse)
     {
@@ -437,7 +452,7 @@ namespace
     void* __cdecl frameMouseInstance()
     {
         cMouse* mouse = cMouse::instance();
-        if (t_frame.x == 0.0f && t_frame.y == 0.0f && t_frame.scale == 1.0f && !cursorHidden() && !WorldMap::drawing())
+        if (t_frame.x == 0.0f && t_frame.y == 0.0f && t_frame.scale == 1.0f && !cursorHidden() && !WorldMap::drawing() && !Panels::pointing())
         {
             return mouse;
         }

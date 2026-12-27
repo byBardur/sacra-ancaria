@@ -3,12 +3,14 @@
 // backend's (ddraw9/smaa.hlsl) in shader model 6, with SMAA's macros mapped to textures and samplers at fixed registers.
 // Compiled per preset by tools/re/gen_rhi_shaders.py (smaa_shaders.inc); SMAA_PRESET_* comes from the command line.
 //
-// b0: (1 / width, 1 / height, width, height) of the frame. t0 color (edges, blending) / edges (weights), t1 area / blend,
-// t2 search; s0 linear clamp, s1 point clamp.
+// b0: (1 / width, 1 / height, width, height) of the frame, and whether t1 (edges) and t4 (weights) say what stands still. t0 color (edges, blending) / edges (weights), t1 where to look
+// (edges) / area / blend, t2 the last frame's edges (edges) / search, t3 the last frame's weights (weights), t4 where to look
+// (weights); s0 linear clamp, s1 point clamp.
 
 cbuffer SmaaConstants : register(b0)
 {
     float4 metrics;
+    float4 knows;
 };
 #define SMAA_RT_METRICS metrics
 
@@ -17,6 +19,8 @@ SamplerState PointSampler : register(s1);
 Texture2D t0 : register(t0);
 Texture2D t1 : register(t1);
 Texture2D t2 : register(t2);
+Texture2D t3 : register(t3);
+Texture2D t4 : register(t4);
 
 #define SMAA_CUSTOM_SL 1
 #define SMAATexture2D(tex) Texture2D tex
@@ -47,13 +51,30 @@ void EdgeVS(uint id : SV_VertexID, out float4 position : SV_Position, out float2
     SMAAEdgeDetectionVS(texcoord, offset);
 }
 
+// Of where to look: 1 where a character stands still, 0 where it moves by a quarter of a pixel or more (luce.hlsl, Accumula), and everywhere when
+// nobody says (the light is off: edges are looked for in the whole picture).
+float stillness(float where) { return saturate(where * 2.5 - 1.5) * knows.x; }
+float luma(float2 at) { return dot(t0.SampleLevel(PointSampler, at, 0).rgb, float3(0.2126, 0.7152, 0.0722)); }
+
 float4 EdgePS(float4 position : SV_Position, float2 texcoord : TEXCOORD0, float4 offset[3] : TEXCOORD1) : SV_Target
 {
-    // t1: where the picture is one frame's alone (ddrawrhi/luce.h, moving()). What Ancaria's light has put together from several has no
-    // jagged edges any more, and in the art SMAA took every stone and blade of grass for one, others each time the view moved.
-    if (t1.SampleLevel(PointSampler, texcoord, 0).r < 0.5)
+    // t1: the characters and what is about them (ddrawrhi/luce.h, moving()). The edges of the world are painted, soft as they are, and in the art
+    // SMAA took every stone and blade of grass for a jagged one, others each time the view moved.
+    const float where = t1.SampleLevel(PointSampler, texcoord, 0).r;
+    if (where < 0.5)
         discard;
-    return float4(SMAALumaEdgeDetectionPS(texcoord, offset, t0), 0.0, 0.0);
+    // SMAALumaEdgeDetectionPS, but where nothing moves an edge the last frame had stays one until its contrast is clearly gone: next to a flame the
+    // light is never the same twice, and what lay at the threshold was an edge now and then (a chest that did not move at all trembled).
+    const float2 had = t2.SampleLevel(PointSampler, texcoord, 0).rg * stillness(where);
+    const float l = luma(texcoord);
+    const float2 before = float2(luma(offset[0].xy), luma(offset[0].zw)), delta = abs(l - before);
+    float2 edges = step(SMAA_THRESHOLD * (1.0 - 0.4 * had), delta);
+    if (dot(edges, 1.0) == 0.0)
+        discard;
+    const float2 after = abs(l - float2(luma(offset[1].xy), luma(offset[1].zw))),
+        beyond = abs(before - float2(luma(offset[2].xy), luma(offset[2].zw))), most = max(max(delta, after), beyond);
+    edges *= step(max(most.x, most.y), SMAA_LOCAL_CONTRAST_ADAPTATION_FACTOR * (1.0 + 0.5 * had) * delta);
+    return float4(edges, 0.0, 0.0);
 }
 
 void WeightVS(uint id : SV_VertexID, out float4 position : SV_Position, out float2 texcoord : TEXCOORD0,
@@ -66,7 +87,12 @@ void WeightVS(uint id : SV_VertexID, out float4 position : SV_Position, out floa
 float4 WeightPS(float4 position : SV_Position, float2 texcoord : TEXCOORD0, float2 pixcoord : TEXCOORD1,
     float4 offset[3] : TEXCOORD2) : SV_Target
 {
-    return SMAABlendingWeightCalculationPS(texcoord, pixcoord, offset, t0, t1, t2, 0.0);
+    const float where = t4.SampleLevel(PointSampler, texcoord, 0).r;
+    [branch] if (where < 0.5)
+        return 0.0;
+    // Where nothing moves the last frames' weights count too: a pattern whose far end comes and goes does not show.
+    const float4 now = SMAABlendingWeightCalculationPS(texcoord, pixcoord, offset, t0, t1, t2, 0.0);
+    return lerp(now, t3.SampleLevel(PointSampler, texcoord, 0), 0.85 * stillness(where));
 }
 
 void BlendVS(uint id : SV_VertexID, out float4 position : SV_Position, out float2 texcoord : TEXCOORD0,

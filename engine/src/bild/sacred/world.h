@@ -47,13 +47,15 @@ namespace Sacred
     struct Tile
     {
         int32_t def;                // tile definition index (cMapData::tileDefs)
-        uint8_t _04[0x0C - 0x04];
+        uint32_t statics;           // the first of its objects (their records go on at +0x1F), 0: none
+        uint8_t _08[0x0C - 0x08];
         uint32_t layers;            // first blend layer record id (cMapData::layerRecord), 0: none
         // Pixels up (signed) and light (gray, alpha 255) of the corners, in the order left, top, right, bottom.
         int8_t heights[4];
         uint8_t light[4];
         int8_t floors[4];           // how high the creatures stand at these corners, each worth 2.5 of the models' units: on a bridge, above the ground's
-        uint8_t _1c[0x1F - 0x1C];
+        int8_t houseColumn, houseRow;       // of a building: how many tiles from here its object stands
+        uint8_t marks;              // 1: of a building, whose roof opens over the hero here
         uint8_t nature;             // high half: what lies there (9 and 10 water, 5 swamp ...); low half: 1 and 2 nobody gets through
     };
     static_assert(sizeof(Tile) == 0x20 && offsetof(Tile, layers) == 0x0C && offsetof(Tile, heights) == 0x10);

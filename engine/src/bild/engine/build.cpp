@@ -45,6 +45,7 @@
 #include "ui/ui_anchor.h"
 #include "ui/ui_windows.h"
 #include "ui/ui_canvas.h"
+#include "ui/panels/panels.h"
 #include "game/area_sectors.h"
 #include "game/view_edge.h"
 #include "game/pets.h"
@@ -130,12 +131,12 @@ bool Sacred::resolveAddresses()
     }
     else
     {
-        // Only the language, the names of the beasts and the volume that is heard while it is set use these; a build without them
-        // (SacredClosedNet.exe) just does not get it.
+        // Only the language, the names of the beasts, the volume that is heard while it is set and the savegame made when the card is lost
+        // (diag/rescue.cpp) use these; a build without them (SacredClosedNet.exe) just does not get it.
         const size_t optionalMissing = Sig::resolve(kOptionalAddressSigs);
         if (optionalMissing)
         {
-            LOG("{} optional addresses not found: the language setting, the names of the beasts or the volume while it is set stay off", optionalMissing);
+            LOG("{} optional addresses not found: the language setting, the names of the beasts, the volume while it is set or the savegame when the card is lost stay off", optionalMissing);
         }
     }
     if (missing)
@@ -200,6 +201,7 @@ void Sacred::installHooks()
     TitlePage::install();
     MenuPages::install();
     WorldMap::install();
+    Panels::install();
     if (Config::debug.d3dStats)
     {
         WorldPasses::install();

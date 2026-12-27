@@ -9,7 +9,10 @@
 //   wheel N SEC       so many notches closer (below 0: farther)
 //   sky N SEC         [Render] SkyShade is that from here on
 //   key VK SEC        a key, by its number; shift VK SEC with Shift held; down VK SEC ... up VK SEC: held between them (Alt: 18)
+//   film PATH         one of the game's films, movie\act1.wmv, as between two acts: four seconds of it
+//   whole PATH        the same, to its end
 //   trace SEC         with [Debug] UiTrace: the next frame of the interface in the log, draw by draw
+//   series N          so many frames in a row from here on, while the next lines go on: Capture\series.raw, the middle of the picture
 //   wait SEC          nothing
 //   quit              the tour is over
 namespace TourGuide

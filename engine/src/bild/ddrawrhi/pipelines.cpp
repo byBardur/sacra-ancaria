@@ -76,7 +76,7 @@ namespace DDrawRhi::Pipelines
                 x.alphaToCoverageEnable == y.alphaToCoverageEnable && std::equal(std::begin(x.targets), std::end(x.targets), std::begin(y.targets)) &&
                 d.depthTestEnable == e.depthTestEnable && d.depthWriteEnable == e.depthWriteEnable && d.depthFunc == e.depthFunc &&
                 d.stencilEnable == e.stencilEnable && d.stencilReadMask == e.stencilReadMask && d.stencilWriteMask == e.stencilWriteMask &&
-                d.stencilRefValue == e.stencilRefValue && same(d.frontFaceStencil, e.frontFaceStencil) && same(d.backFaceStencil, e.backFaceStencil) &&
+                d.stencilRefValue == e.stencilRefValue && d.dynamicStencilRef == e.dynamicStencilRef && same(d.frontFaceStencil, e.frontFaceStencil) && same(d.backFaceStencil, e.backFaceStencil) &&
                 r.fillMode == s.fillMode && r.cullMode == s.cullMode && r.frontCounterClockwise == s.frontCounterClockwise &&
                 r.depthClipEnable == s.depthClipEnable && r.scissorEnable == s.scissorEnable && r.multisampleEnable == s.multisampleEnable &&
                 r.antialiasedLineEnable == s.antialiasedLineEnable && r.depthBias == s.depthBias && r.depthBiasClamp == s.depthBiasClamp &&

@@ -2575,6 +2575,11 @@ constexpr Behind kBehind[] = {       // a house, its room, of how many with a wi
     {454,0,0}, {487,0,2}, {487,0,2}, {417,0,1}, {417,0,1}, {417,0,0}, {487,1,2}, {487,0,0}, {486,0,1}, {486,0,1}, {486,0,0}, {408,0,1},
     {408,0,1}, {408,0,0}, {418,0,1}, {418,0,0},
 };
+constexpr uint16_t kUnlit[] = {      // the houses with no lamp in any of their rooms
+    5, 43, 46, 111, 113, 114, 124, 127, 134, 135, 143, 145, 148, 149, 154, 155, 156, 173, 186, 190, 191, 203, 222, 223,
+    224, 229, 231, 237, 241, 245, 253, 254, 258, 260, 262, 267, 277, 282, 294, 305, 312, 322, 324, 325, 377, 378, 379, 408,
+    410, 420, 433, 434, 439, 451, 462, 463, 473, 476, 481, 502,
+};
 constexpr Stands kDoors[] = {        // a drawing with an open door: the foot of its wall on both sides of it, how high it is; then how high its sill
                                      // stands over the ground, the row of its wall under that foot (pixels of the game), and which pane it is
     {1019, 578, 429, 675, 472, 188, 23, 23, 2},

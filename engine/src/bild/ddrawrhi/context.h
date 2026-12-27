@@ -172,6 +172,12 @@ namespace DDrawRhi
         nvrhi::ISampler* sampler(DWORD addressU, DWORD addressV, bool magLinear, bool minLinear, DWORD mipFilter, DWORD border,
             uint32_t anisotropy = 1);
 
+        // [DDraw] Careful: all of a target gets one color, or a depth buffer one depth and stencil, by drawing over it instead of the card's own way
+        // of clearing. Of the 17 times a player's card had given up, 17 it had just been told to clear the frame's targets and what came next
+        // waited for that for good. False: it is to be cleared (the target has several pictures, or there is no pipeline).
+        bool paint(Cmd& cmd, nvrhi::ITexture* target, const nvrhi::Color& color);
+        bool paint(Cmd& cmd, nvrhi::ITexture* target, bool writeDepth, float depth, bool writeStencil, uint8_t stencil);
+
         // Framebuffers by their color and depth textures (depth may be null), cached until one of them is forgotten.
         nvrhi::IFramebuffer* framebuffer(nvrhi::ITexture* color, nvrhi::ITexture* depth);
         // A texture is going away: caches holding it drop it (framebuffers here, binding sets via the callback).

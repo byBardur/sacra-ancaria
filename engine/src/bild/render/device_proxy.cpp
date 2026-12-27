@@ -14,7 +14,9 @@
 #include "ui/ui_canvas.h"
 #include "ui/ui_state.h"
 #include "ui/ui_windows.h"
+#include "ui/panels/panels.h"
 #include "render/fvf.h"
+#include "render/signs.h"
 #include "settings/config/ddraw.h"
 #include "settings/config/render.h"
 #include "settings/config/ui.h"
@@ -1215,6 +1217,14 @@ HRESULT DeviceProxy::PreLoad(LPDIRECTDRAWSURFACE7 texture) { return m_real->PreL
 
 HRESULT DeviceProxy::DrawPrimitive(D3DPRIMITIVETYPE type, DWORD fvf, LPVOID verts, DWORD count, DWORD flags)
 {
+    if (count == 4 && Config::ddraw.nvrhi && Config::ui.labelShadow > 0 && Signs::is(type, fvf, verts, count))
+    {
+        for (int i = 0; i < Signs::kCopies; ++i)
+        {
+            std::array<Signs::Corner, 4> edge = Signs::edge(verts, i, 0.01f * static_cast<float>(Config::ui.labelShadow));
+            DrawPrimitive(type, fvf, edge.data(), count, flags);
+        }
+    }
     Scope p{TProxy};
     D3DStats::count(CDraw);
     D3DStats::count(CVerts, count);
@@ -1268,6 +1278,10 @@ HRESULT DeviceProxy::DrawPrimitive(D3DPRIMITIVETYPE type, DWORD fvf, LPVOID vert
     {
         m_site = _ReturnAddress();
         if (WorldMap::drawing() && WorldMap::leavesOut(fvf, verts, count, Fvf::stride(fvf), m_texture0 != nullptr))
+        {
+            return D3D_OK;
+        }
+        if (Panels::drawing() && Panels::leavesOut(fvf, verts, count, Fvf::stride(fvf), m_texture0))
         {
             return D3D_OK;
         }
@@ -1349,6 +1363,10 @@ HRESULT DeviceProxy::DrawIndexedPrimitive(D3DPRIMITIVETYPE type, DWORD fvf, LPVO
     {
         m_site = _ReturnAddress();
         if (WorldMap::drawing() && WorldMap::leavesOut(fvf, verts, vertCount, Fvf::stride(fvf), m_texture0 != nullptr))
+        {
+            return D3D_OK;
+        }
+        if (Panels::drawing() && Panels::leavesOut(fvf, verts, vertCount, Fvf::stride(fvf), m_texture0))
         {
             return D3D_OK;
         }

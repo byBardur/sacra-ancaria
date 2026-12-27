@@ -1,6 +1,7 @@
 #include "smoke.h"
 #include "ddrawrhi/luce.h"
 #include "render/snowfall.h"
+#include "render/world_light.h"
 #include "settings/config/render.h"
 
 #include <algorithm>
@@ -320,7 +321,7 @@ void Smoke::gather(DDrawRhi::Luce::View& v, float width, float height, double no
             continue;
         }
         const float freezes = std::clamp((cold(b.out.x, b.out.row) - 0.25f) * 3.0f, 0.0f, 1.0f);
-        if (freezes < 0.02f)
+        if (freezes < 0.02f || WorldLight::underRoof(b.out.x, b.out.row))      // indoors it is warm
         {
             continue;
         }
@@ -348,16 +349,18 @@ void Smoke::gather(DDrawRhi::Luce::View& v, float width, float height, double no
         Puff p = {across(k.x), down(k.y), down(k.y), 0.0f, 0.0f, 0.0f, 1.0f + 60.0f * c.own, 0.0f};
         if (k.of != Kick::Of::Dust)
         {
-            constexpr float kLasts = 0.8f;
-            if (gone >= kLasts)
+            // Water is gone sooner, and keeps lower than snow.
+            const bool snow = k.of == Kick::Of::Snow;
+            const float lasts = snow ? 0.8f : 0.55f;
+            if (gone >= lasts)
             {
                 continue;
             }
-            p.width = 40.0f * size * v.art;
-            p.dense = 0.95f * much * std::min((kLasts - gone) / 0.25f, 1.0f);
+            p.width = (snow ? 40.0f : 29.0f) * size * v.art;
+            p.dense = (snow ? 0.95f : 0.80f) * much * std::min((lasts - gone) / 0.25f, 1.0f);
             p.leans = gone;
             const float turn = std::atan2(k.dirY, k.dirX) / 6.2831853f;
-            p.kind = (k.of == Kick::Of::Snow ? 4.0f : 5.0f) + std::min(turn - std::floor(turn), 0.999f);
+            p.kind = (snow ? 4.0f : 5.0f) + std::min(turn - std::floor(turn), 0.999f);
         }
         else
         {

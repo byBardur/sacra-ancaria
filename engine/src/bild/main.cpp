@@ -1,5 +1,6 @@
 #include "settings/config.h"
 #include "crash_dump.h"
+#include "four_gb.h"
 #include "host_guard.h"
 #include "instance.h"
 #include "log.h"
@@ -108,9 +109,34 @@ namespace
     HMODULE g_module = nullptr;
     std::wstring g_gameDir;
     bool g_settingsWindow = false;
+    bool g_handsOver = false;       // this is Sacred.exe, and its copy with four gigabytes of addresses takes its place (FourGb)
+
+    // What everything else needs: the log, the settings, the dump of a crash, real pixels.
+    void open(const std::wstring& gameDir)
+    {
+        Log::init(Instance::logPath(gameDir, L"SacredBild.log").c_str());
+        LOG("SacredBild " __DATE__ " " __TIME__);
+        MEMORYSTATUSEX memory = {};
+        memory.dwLength = sizeof(memory);
+        if (GlobalMemoryStatusEx(&memory))
+        {
+            LOG("Addresses for the game: {} MB", memory.ullTotalVirtual >> 20);
+        }
+        ConfigFile::load(gameDir);
+        CrashDump::install(Instance::active() ? Instance::directory(gameDir) : gameDir, L"SacredBild-crash");
+        enableDpiAwareness();
+    }
 
     void gameStarts()
     {
+        if (g_handsOver)
+        {
+            const std::string why = FourGb::handOver(g_gameDir);
+            open(g_gameDir);
+            LOG("{}", why);
+            g_settingsWindow = SettingsWindow::wanted();
+        }
+        FourGb::here();
         if (g_settingsWindow && !SettingsWindow::show(g_module, g_gameDir))
         {
             ExitProcess(0);
@@ -205,19 +231,22 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved)
             GameServer::installHooks();
             return TRUE;
         }
-        Log::init(Instance::logPath(gameDir, L"SacredBild.log").c_str());
-        LOG("SacredBild " __DATE__ " " __TIME__);
-        ConfigFile::load(gameDir);
-        CrashDump::install(Instance::active() ? Instance::directory(gameDir) : gameDir, L"SacredBild-crash");
-        enableDpiAwareness();
-
+        g_module = instance;
+        g_gameDir = gameDir;
         // `reserved` is null when the game loads ddraw.dll with LoadLibrary, after its entry point.
         const bool wrapped = reserved && wrappedExe();
+        // Before anything of this library begins: the log and the settings are the copy's.
+        g_handsOver = reserved && FourGb::wanted(gameDir);
+        if (g_handsOver && (wrapped ? deferToDecodedCode() : deferToEntryPoint()))
+        {
+            return TRUE;
+        }
+        g_handsOver = false;
+        open(gameDir);
+
         g_settingsWindow = reserved && SettingsWindow::wanted();
         if (wrapped || g_settingsWindow)
         {
-            g_module = instance;
-            g_gameDir = gameDir;
             if (wrapped)
             {
                 LOG("Wrapped exe (Steam): SacredBild starts when the game's own code runs");
@@ -232,6 +261,7 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved)
         {
             return FALSE;
         }
+        FourGb::here();
     }
     else if (reason == DLL_PROCESS_DETACH)
     {

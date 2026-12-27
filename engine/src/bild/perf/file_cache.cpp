@@ -17,21 +17,22 @@ namespace
         int rank = 0;       // lower first
     };
 
-    // Sound samples are read most often while playing, music streams least.
+    // Sound samples are read most often while playing, music streams least. What an update changes of the world's pictures (ancaria_pack.h, kind 4)
+    // is read together with the pictures themselves, out of another file: on a disk that turns, a second trip of the head for each.
     int rankOf(const std::wstring& dir, const std::wstring& name)
     {
         std::wstring lower = name;
         std::transform(lower.begin(), lower.end(), lower.begin(), ::towlower);
-        if (dir == L"PAK" && lower.rfind(L"sound", 0) == 0) return 0;
+        if (dir == L"ancaria" || (dir == L"PAK" && lower.rfind(L"sound", 0) == 0)) return 0;
         if (dir == L"PAK" || dir == L"World") return 1;
         return 2;
     }
 
-    void collect(const std::wstring& root, const std::wstring& dir, std::vector<File>& out)
+    void collect(const std::wstring& root, const std::wstring& dir, const wchar_t* which, std::vector<File>& out)
     {
         WIN32_FIND_DATAW fd;
         const std::wstring base = root + dir + L"\\";
-        HANDLE find = FindFirstFileW((base + L"*").c_str(), &fd);
+        HANDLE find = FindFirstFileW((base + which).c_str(), &fd);
         if (find == INVALID_HANDLE_VALUE)
         {
             return;
@@ -59,8 +60,9 @@ namespace
         std::vector<File> files;
         for (const wchar_t* dir : {L"PAK", L"World", L"mp3"})
         {
-            collect(root, dir, files);
+            collect(root, dir, L"*", files);
         }
+        collect(root, L"ancaria", L"1_mondo_*.pak", files);
         std::stable_sort(files.begin(), files.end(), [](const File& a, const File& b) { return a.rank < b.rank; });
 
         MEMORYSTATUSEX mem = {};

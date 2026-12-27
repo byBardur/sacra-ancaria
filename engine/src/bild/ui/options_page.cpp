@@ -9,6 +9,7 @@
 #include "game/language.h"
 #include "log.h"
 #include "render/crowd.h"
+#include "render/filter.h"
 #include "render/world_light.h"
 #include "rhi/rhi.h"
 #include "settings/config.h"
@@ -44,7 +45,8 @@ namespace
 
     enum Text
     {
-        Light, LightTip, Snow, SnowTip, SnowGame, SnowSometimes, SnowAlways, Living, LivingTip, Crowds, CrowdsTip, WithLight, Sharp, SharpTip, Edges, EdgesTip, Off, Size, SizeTip, Large, Middle, Small, Screen, Screens, ScreensTip,
+        Light, LightTip, Snow, SnowTip, SnowGame, SnowSometimes, SnowAlways, Living, LivingTip, Crowds, CrowdsTip, WithLight, Sharp, SharpTip, Edges, EdgesTip, Look, LookKey, Off, Size, SizeTip, Large, Middle, Small, Windows, WindowsTip, WindowsNew, WindowsOld,
+        Screen, Screens, ScreensTip,
         Automatic, Primary, Mode, ModeFull, ModeBorderless, ModeWindow, ModeResizable, FullTip, BorderlessTip, WindowTip, ResizableTip, Picture, PictureTip, Frames, FramesTip, AsMonitor, NoLimit, Sync, SyncTip, Films, FilmsTip, NextStart, AnimTip, By, textCount
     };
     // English, Italian, German, French, Spanish.
@@ -85,6 +87,9 @@ namespace
         {"Takes the steps off the outlines of people and things.", "Toglie gli scalini dai contorni di personaggi e oggetti.",
             "Glättet die Umrisse von Figuren und Gegenständen.", "Adoucit les contours des personnages et des objets.",
             "Suaviza los contornos de personajes y objetos."},
+        {"Filter", "Filtro", "Filter", "Filtre", "Filtro"},
+        {"While you play, Ctrl+F10 goes on to the next one.", "In partita Ctrl+F10 passa al successivo.", "Im Spiel schaltet Strg+F10 zum nächsten weiter.",
+            "En jeu, Ctrl+F10 passe au suivant.", "En la partida, Ctrl+F10 pasa al siguiente."},
         {"Off", "No", "Aus", "Non", "No"},
         {"Interface size", "Interfaccia", "Oberfläche", "Interface", "Interfaz"},
         {"The bar, the bag and the windows while you play: the smaller they are, the more of the world you see.",
@@ -95,6 +100,14 @@ namespace
         {"Large", "Grande", "Groß", "Grande", "Grande"},
         {"Medium", "Media", "Mittel", "Moyenne", "Mediana"},
         {"Small", "Piccola", "Klein", "Petite", "Pequeña"},
+        {"Windows", "Finestre", "Fenster", "Fenêtres", "Ventanas"},
+        {"The backpack, the hero's sheet, the arts, the book, the merchant and the chest, drawn anew and with more to read; or the game's own, as they always were.",
+            "Zaino, scheda dell'eroe, arti, libro, mercante e baule ridisegnati, con più cose da leggere; oppure quelli del gioco, come sono sempre stati.",
+            "Rucksack, Heldenblatt, Künste, Buch, Händler und Truhe neu gezeichnet, mit mehr zu lesen; oder die des Spiels, wie sie immer waren.",
+            "Le sac, la fiche du héros, les arts, le livre, le marchand et le coffre redessinés, avec plus à lire ; ou ceux du jeu, comme toujours.",
+            "La mochila, la ficha del héroe, las artes, el libro, el mercader y el cofre dibujados de nuevo, con más que leer; o los del juego, como siempre."},
+        {"New", "Nuove", "Neu", "Nouvelles", "Nuevas"},
+        {"As ever", "Di sempre", "Wie immer", "Comme toujours", "Las de siempre"},
         {"Screen", "Schermo", "Bildschirm", "Écran", "Pantalla"},
         {"Monitor", "Monitor", "Monitor", "Moniteur", "Monitor"},
         {"Automatic: the fastest one that is switched on.", "Automatico: il più veloce fra quelli accesi.", "Automatisch: der schnellste, der eingeschaltet ist.",
@@ -193,6 +206,9 @@ namespace
             "Убирает «лесенку» с контуров персонажей и предметов.",
             "Odstraní schodky z obrysů postav a předmětů.",
             "Tira os degraus dos contornos de personagens e objetos."},
+        {"Filtr", "Szűrő", "Фильтр", "Filtr", "Filtro"},
+        {"W grze Ctrl+F10 włącza następny.", "Játék közben a Ctrl+F10 a következőre vált.", "В игре Ctrl+F10 включает следующий.",
+            "Ve hře Ctrl+F10 přepne na další.", "Durante o jogo, Ctrl+F10 passa para o próximo."},
         {"Wył.", "Ki", "Выкл.", "Vyp.", "Não"},
         {"Interfejs", "Kezelőfelület", "Интерфейс", "Rozhraní", "Interface"},
         {"Pasek, ekwipunek i okna w grze: im są mniejsze, tym więcej widać świata.",
@@ -203,6 +219,14 @@ namespace
         {"Duży", "Nagy", "Крупный", "Velké", "Grande"},
         {"Średni", "Közepes", "Средний", "Střední", "Média"},
         {"Mały", "Kicsi", "Мелкий", "Malé", "Pequena"},
+        {"Okna", "Ablakok", "Окна", "Okna", "Janelas"},
+        {"Plecak, karta bohatera, sztuki walki, księga, kupiec i skrzynia narysowane na nowo, z większą liczbą informacji; albo te z gry, jak zawsze.",
+            "A hátizsák, a hős lapja, a harci fortélyok, a könyv, a kereskedő és a láda újrarajzolva, több olvasnivalóval; vagy a játékéi, ahogy mindig voltak.",
+            "Рюкзак, лист героя, боевые искусства, книга, торговец и сундук, нарисованные заново и с большим числом сведений; или те, что в игре, как всегда.",
+            "Batoh, list hrdiny, bojová umění, kniha, obchodník a truhla nakreslené znovu, s více údaji; nebo ty ze hry, jako vždy.",
+            "Mochila, ficha do herói, artes, livro, mercador e baú redesenhados, com mais para ler; ou os do jogo, como sempre foram."},
+        {"Nowe", "Újak", "Новые", "Nová", "Novas"},
+        {"Jak zawsze", "Mint mindig", "Как всегда", "Jako vždy", "Como sempre"},
         {"Ekran", "Képernyő", "Экран", "Obrazovka", "Tela"},
         {"Monitor", "Monitor", "Монитор", "Monitor", "Monitor"},
         {"Automatycznie: najszybszy z włączonych.",
@@ -293,12 +317,18 @@ namespace
         "世界がどれだけくっきり見えるか：左へ行くほど柔らかく、右へ行くほど鮮明になります。",
         "アンチエイリアス",
         "人物や物の輪郭のギザギザをなくします。",
+        "フィルター",
+        "プレイ中はCtrl+F10で次に切り替わります。",
         "オフ",
         "UIサイズ",
         "プレイ中のバー、持ち物、ウィンドウの大きさです。小さいほど世界が広く見えます。",
         "大",
         "中",
         "小",
+        "ウィンドウ",
+        "バックパック、主人公の情報、戦闘技、本、商人、宝箱を描き直し、読める情報を増やしました。オリジナルを選ぶと、ゲーム本来の画面になります。",
+        "新しいもの",
+        "オリジナル",
         "画面",
         "モニター",
         "自動：電源の入っているモニターのうち、いちばん速いもの。",
@@ -344,11 +374,12 @@ namespace
     {
         bool light = false, living = false, crowd = false;
         int snow = 0, sharpness = 0, edges = 0, size = 0;
+        Filter::Kind look = Filter::None;
         size_t monitor = 0;     // in g_monitors
         WindowMode::Kind mode = WindowMode::Kind::Borderless;
         int width = 0, height = 0;      // 0: automatic
         int frames = 0;         // in g_frames
-        bool sync = false, films = false;
+        bool sync = false, films = false, windows = false;
         bool operator==(const Ours&) const = default;
     };
     Ours g_ours, g_before;
@@ -357,6 +388,7 @@ namespace
     std::vector<SIZE> g_sizes;          // of the picture, for that monitor and mode; the first is automatic (0 x 0)
     std::vector<int> g_frames;
     bool g_films = false;               // whether there are any
+    bool g_windows = false;             // the same for the windows' pictures (ui/panels)
     constexpr float kSizes[] = {1.0f, 0.8f, 0.62f};
 
     float fullSize(int width, int height) { return std::min(width / 1024.0f, height / 768.0f); }
@@ -414,6 +446,7 @@ namespace
         o.crowd = Crowd::on();
         o.sharpness = Config::render.sharpness;
         o.edges = std::clamp(Config::render.smaa, 0, 3);
+        o.look = Filter::chosen();
         const float part = Config::ui.scale > 0.0f ? Config::ui.scale / std::max(fullSize(), 0.1f) : 1.0f;
         for (int i = 1; i < static_cast<int>(std::size(kSizes)); ++i)
         {
@@ -467,6 +500,9 @@ namespace
         o.sync = Config::display.vsync;
         g_films = Film::any();
         o.films = Config::ui.films;
+        static const bool s_windows = GetFileAttributesW(DDrawRhi::Anc::path(L"finestre.anc", L"ANCARIA_FINESTRE").c_str()) != INVALID_FILE_ATTRIBUTES;
+        g_windows = s_windows;
+        o.windows = Config::ui.panels;
         g_ours = g_before = o;
     }
 
@@ -882,7 +918,7 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     const char* dark = g_ours.light ? nullptr : text(WithLight);
 
     // On the left what the world looks like, on which screen, and how things are picked up.
-    float top = kTop, y = box(kLeft, top, 6, l.graphics);
+    float top = kTop, y = box(kLeft, top, 7, l.graphics);
     check(0, kLeft, y, text(Light), g_ours.light, text(LightTip), WorldLight::ready() ? nullptr : later);
     const char* snow[] = {text(SnowGame), text(SnowSometimes), text(SnowAlways)};
     turn(g_ours.snow, choose(1, kLeft, y + kRow, text(Snow), snow[g_ours.snow], text(SnowTip), dark), 3);
@@ -893,9 +929,10 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     g_ours.sharpness = sharp.value;
     const std::string edges[] = {text(Off), l.low, l.medium, l.high};
     turn(g_ours.edges, choose(2, kLeft, y + 5 * kRow, text(Edges), edges[g_ours.edges], text(EdgesTip)), 4);
-    top = after(top, 6);
-    const int screen = g_films ? 6 : 5;
-    y = box(kLeft, top, screen, text(Screen));
+    const std::string look = std::string(Filter::says(g_ours.look, g_language)) + (g_language == kJapanese ? "" : " ") + text(LookKey);
+    turn(g_ours.look, choose(29, kLeft, y + 6 * kRow, text(Look), Filter::name(g_ours.look, g_language), look.c_str()), Filter::kinds);
+    top = after(top, 7);
+    y = box(kLeft, top, 5, text(Screen));
     const auto monitor = g_ours.monitor;
     const auto mode = g_ours.mode;
     turn(g_ours.monitor, choose(4, kLeft, y, text(Screens), g_monitors[g_ours.monitor].second, text(ScreensTip), later), static_cast<int>(g_monitors.size()));
@@ -920,11 +957,7 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     const int n = g_frames[static_cast<size_t>(g_ours.frames)];
     turn(g_ours.frames, choose(5, kLeft, y + 3 * kRow, text(Frames), n < 0 ? text(AsMonitor) : n ? std::to_string(n) : text(NoLimit), text(FramesTip)), static_cast<int>(g_frames.size()));
     check(6, kLeft, y + 4 * kRow, text(Sync), g_ours.sync, text(SyncTip));
-    if (g_films)
-    {
-        check(22, kLeft, y + 5 * kRow, text(Films), g_ours.films, text(FilmsTip));
-    }
-    top = after(top, screen);
+    top = after(top, 5);
     y = box(kLeft, top, 2, l.collectTitle);
     check(7, kLeft, y, l.anim, game.pickupAnim, text(AnimTip));
     const std::string* collect[] = {&l.gold, &l.uniques, &l.everything};
@@ -947,10 +980,20 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
         } while (!game.qualityShown[game.soundQuality] && (game.qualityShown[0] || game.qualityShown[1] || game.qualityShown[2]));
     }
     top = after(top, 5);
-    const int others = game.violenceShown ? 6 : 5;
+    const int others = 5 + (g_windows ? 1 : 0) + (g_films ? 1 : 0) + (game.violenceShown ? 1 : 0);
     y = box(kRight, top, others, l.other);
     const char* sizes[] = {text(Large), text(Middle), text(Small)};
     turn(g_ours.size, choose(3, kRight, y, text(Size), sizes[g_ours.size], text(SizeTip), later), 3);
+    if (g_windows)
+    {
+        y += kRow;
+        g_ours.windows ^= choose(28, kRight, y, text(Windows), text(g_ours.windows ? WindowsNew : WindowsOld), text(WindowsTip)) != 0;
+    }
+    if (g_films)
+    {
+        y += kRow;
+        check(22, kRight, y, text(Films), g_ours.films, text(FilmsTip));
+    }
     check(14, kRight, y + kRow, l.follow, game.autoTrack);
     check(15, kRight, y + 2 * kRow, l.autosave, game.autosave);
     check(16, kRight, y + 3 * kRow, l.explore, game.exploreMap);
@@ -1063,6 +1106,11 @@ void OptionsPage::apply()
         put(L"Render", L"Sharpness", std::to_wstring(g_ours.sharpness));
         Config::render.sharpness = g_ours.sharpness;
     }
+    if (g_ours.look != g_before.look)
+    {
+        put(L"Render", L"Filter", Filter::kKeys[g_ours.look]);
+        Filter::choose(g_ours.look);
+    }
     const auto next = [](const Ours& o) {
         const SIZE own = automatic(o);
         return o.width ? fullSize(o.width, o.height) : fullSize(own.cx, own.cy);
@@ -1113,6 +1161,11 @@ void OptionsPage::apply()
         put(L"UI", L"Films", g_ours.films ? L"1" : L"0");
         put(L"UI", L"OpeningLogos", g_ours.films ? L"1" : L"0");
         Config::ui.films = Config::ui.openingLogos = g_ours.films;
+    }
+    if (g_ours.windows != g_before.windows)
+    {
+        put(L"UI", L"Panels", g_ours.windows ? L"1" : L"0");
+        Config::ui.panels = g_ours.windows;
     }
     g_before = g_ours;
     LOG("Options page: {} ({} SacredBild.ini)", what, saved ? "saved to" : "could not all be written to");

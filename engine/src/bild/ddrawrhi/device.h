@@ -77,7 +77,8 @@ namespace DDrawRhi
         static constexpr Look kPlainLook = {64.0f + 64.0f * 128.0f + 64.0f * 16384.0f, 1.0f, 0.0f, 0.0f};
         void setModel(float ground, float glow, float x = 0.0f, float y = 0.0f, const Look& look = kPlainLook);
         // The whole world of this frame that far beside its place, for the light; from beginWorld on it is where the game has it.
-        void shiftWorld(float x, float y);
+        // `corner`: where in the world the picture's corner lies then, in target pixels (Luce::settle), if that is known; before anything is drawn.
+        void shiftWorld(float x, float y, const double* corner = nullptr);
         // Where the drawings that come now open about somebody the player is to see (render/world_statics.cpp): x, y, how far that reaches (pixels
         // of the frame; 0: no more of them) and how much of a drawing is left in the middle.
         struct Opening
@@ -285,7 +286,7 @@ namespace DDrawRhi
         // Ancaria: the world is drawn for luce.h: its shaders and targets beside the color. m_lightFire: something was
         // added to the picture (spells, flames: light of its own). m_relief1: stage 1 is stage 0's relief texture.
         bool m_light = false, m_lightFire = false, m_relief1 = false, m_starved = false;
-        float m_lightArt = 0.0f;
+        float m_lightArt = 0.0f, m_lightPixel = 1.0f;
         uint32_t m_lightFine = 0;
         float m_model[4] = {};                  // setModel's
         Look m_look = kPlainLook;

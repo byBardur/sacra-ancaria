@@ -83,7 +83,7 @@ namespace SacraAncaria
         public int Playing()                                                         // the number Windows gave to the program of the game that is open; 0: none is
         {
             string real = null;
-            foreach (var name in new[] { "Sacred", "GameServer", "Testapp" })
+            foreach (var name in new[] { "Sacred_LAA", "Sacred", "GameServer", "Testapp" })      // the copy first: when it is open the game is in there, and Sacred.exe only waits for it
                 foreach (var p in Process.GetProcessesByName(name))
                     using (p)
                     {
@@ -95,10 +95,11 @@ namespace SacraAncaria
         [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(int access, bool inherit, int id);
         [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder s, ref int n);
-        static string ImageOf(int id)
+        [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr h, out int code);
+        static string ImageOf(int id)                                                // "": it has ended in the meantime; null: Windows does not say
         {
-            var h = OpenProcess(0x1000, false, id); if (h == IntPtr.Zero) return null;
-            try { var s = new StringBuilder(1024); int n = 1024; return QueryFullProcessImageName(h, 0, s, ref n) ? s.ToString() : null; }
+            var h = OpenProcess(0x1000, false, id); if (h == IntPtr.Zero) return Marshal.GetLastWin32Error() == 87 ? "" : null;
+            try { var s = new StringBuilder(1024); int n = 1024, code; return QueryFullProcessImageName(h, 0, s, ref n) ? s.ToString() : GetExitCodeProcess(h, out code) && code != 259 ? "" : null; }
             finally { CloseHandle(h); }
         }
 
@@ -236,7 +237,7 @@ namespace SacraAncaria
                 if (Running()) throw new SetupError("running");
                 st.phase = "switching"; Save();
                 Switch(repair);
-                Mods.Settle(Game, Log); Languages.Settle(this, repair); Mods.Mark(Game, Log); Ways(repair); Fallen(); Log("installed");
+                Mods.Settle(Game, Log); Languages.Settle(this, repair); Mods.Mark(Game, Log); Wide(true); Ways(repair); Fallen(); Log("installed");
             }
         }
 
@@ -255,7 +256,7 @@ namespace SacraAncaria
                 else if (mine) { text = had; foreach (var x in Ini.All(template)) if (Ini.Get(text, x[0], x[1]) == null) text = Ini.Set(text, x[0], x[1], x[2]); }
                 else text = Choices(i.path, Adopt(i.path, had), force);                                         // the player had SacredBild already
                 foreach (var f in force)
-                    if (mine && !repair && f[1] == "Backend" && Ini.Get(text, f[0], f[1]) == "d3d9" && Ini.Get(text, f[0], "Careful") == "1") Notes.Add("nine_kept");      // chosen after the card had stopped twice: only Repair takes it back, as the game told them
+                    if (mine && !repair && f[1] == "Backend" && Ini.Get(text, f[0], f[1]) == "d3d9" && (Ini.Get(text, f[0], "Careful") ?? "0") != "0") Notes.Add("nine_kept");      // chosen after the card had stopped (1 and 2: how often): only Repair takes it back, as the game told them
                     else text = Ini.Set(text, f[0], f[1], Ini.Get(template, f[0], f[1]));
                 Util.WriteAll(dest, Ini.Latin.GetBytes(text)); st.Find(i.path).sha = "written"; Save();
             }
@@ -495,7 +496,7 @@ namespace SacraAncaria
         // The ways to play put in order: after an installation, and each time the program is opened (Modes.Settle), and the one that stands on the mods of others (Fit).
         public void Ways(bool again = false)
         {
-            Modes.Settle(Game, () => Mods.Any(Game, this, Log), st != null && st.first, Log); if (st != null && st.first) { st.first = false; Save(); } Fit(again);
+            Wide(); Modes.Settle(Game, () => Mods.Any(Game, this, Log), st != null && st.first, Log); if (st != null && st.first) { st.first = false; Save(); } Fit(again);
         }
 
         // Sacra Ancaria MOD: there the file of a mod comes before ours, and one that has the creatures, the objects or the words of the game would take the beasts away. So it is made
@@ -527,6 +528,41 @@ namespace SacraAncaria
             }
         }
         static bool Same(string a, string b) { return a.Equals(b, StringComparison.OrdinalIgnoreCase); }
+
+        // ------------------------------------------------------------------ four gigabytes
+
+        // A 32 bit program sees two gigabytes of addresses, or four if one bit in its file says that it can use them. Sacred.exe has not got it, and stays as it is: beside it goes a copy
+        // with the bit, and the engine, that is started with Sacred.exe as ever, has the game run in there (src\bild\four_gb.cpp). It wants the two alike but for that bit, so the copy is
+        // looked at each time this program is opened: Steam may have mended Sacred.exe. Without a copy, or with FourGB=0 (the engine writes that, and the reason in FourGBWhy, when the copy does not start or falls in its first minute), there are two.
+        public const string Copy = "Sacred_LAA.exe"; const byte Bit = 0x20;
+        static int Mark(byte[] b)                                                // where that bit is; 0: this is no 32 bit program
+        {
+            int pe = b.Length < 64 || b[0] != 'M' || b[1] != 'Z' ? 0 : BitConverter.ToInt32(b, 60);
+            return pe > 0 && pe <= b.Length - 248 && BitConverter.ToUInt32(b, pe) == 0x4550 && BitConverter.ToUInt16(b, pe + 4) == 0x14c ? pe + 22 : 0;
+        }
+        // Sacred.exe with the bit in it. Null where there is nothing to do: a Windows of 32 bit, no program of 32 bit, or the bit is there already, somebody else's work.
+        byte[] Twin()
+        {
+            if (!Environment.Is64BitOperatingSystem) return null; var b = Util.Read(G("Sacred.exe")); int at = Mark(b);
+            if (at == 0 || (b[at] & Bit) != 0) return null; b[at] |= Bit; return b;
+        }
+        // again: a copy that was there and has gone is made anew. Otherwise not: an antivirus took it, or the player, and would again.
+        void Wide(bool again = false)
+        {
+            if (st == null || st.phase != "installed") return; var e = st.Find(Copy); var want = Twin();
+            if (want == null) { if (e != null) { Restore(e); st.files.Remove(e); Save(); } return; }
+            if (e != null && (File.Exists(G(Copy)) ? Util.Same(Util.Read(G(Copy)), want) : !again)) return;
+            Own(Copy, "wide"); Util.WriteAll(G(Copy), want); st.Find(Copy).sha = Util.Sha(want); Save(); Log("a copy of Sacred.exe that can use four gigabytes: " + Copy);
+        }
+        // How many gigabytes the game gets; 0: that is not up to us.
+        public int Room { get { var e = st == null || st.phase != "installed" ? null : st.Find(Copy); return e == null ? 0 : File.Exists(G(Copy)) && Ini.Get(Settings(), "Game", "FourGB") != "0" ? 4 : 2; } }
+        // The game tried with four and went back to two by itself: whoever plays did not ask for it, and is told.
+        public bool WentBack { get { return Room == 2 && !string.IsNullOrEmpty(Ini.Get(Settings(), "Game", "FourGBWhy")); } }
+        string Settings() { string f = G("SacredBild.ini"); return File.Exists(f) ? Ini.Latin.GetString(Util.Read(f)) : ""; }
+        public void Widen(bool four)
+        {
+            using (Alone()) { if (Running()) throw new SetupError("running"); if (four) Wide(true); Util.WriteAll(G("SacredBild.ini"), Ini.Latin.GetBytes(Ini.Set(Regex.Replace(Settings(), @"(?mi)^FourGBWhy=[^\n]*\n?", ""), "Game", "FourGB", four ? "1" : "0"))); Log("four gigabytes: " + (four ? "yes" : "no")); }
+        }
 
         // The dwarf and the daemon of level 29 that come with the game, for starting Underworld at once. The game looks for them among the saved games, and
         // Sacra Ancaria has its own: without them all its eight places are empty. Given once: whoever deletes them finds them again only with Repair.
@@ -574,6 +610,7 @@ namespace SacraAncaria
         {
             string p = rel.ToLowerInvariant(); if (p.StartsWith("ancaria\\") || p.StartsWith("remaster\\") || p.StartsWith("sacra ancaria - ")) return true;      // there nobody else has anything
             if (p.EndsWith(".dll")) return OurDll(G(rel));
+            if (Same(p, Copy)) { var twin = Twin(); return twin != null && Util.Same(Util.Read(G(rel)), twin); }
             return p == "sacredbild.ini" && Ini.Get(Ini.Latin.GetString(Util.Read(G(rel))), "Render", "Luce") != null;                                                // SacredBild alone has no such line
         }
 
@@ -637,7 +674,7 @@ namespace SacraAncaria
             foreach (var e in st.files.ToArray())
             {
                 if (e.kind == "written" || items.Any(i => string.Equals(i.path, e.path, StringComparison.OrdinalIgnoreCase))) continue;
-                if ((e.kind == "built" || e.kind == "cache") && o.Elf || (e.kind == "new" || e.kind == "hero" || e.kind == "fit") && M.nuova != null) continue;
+                if ((e.kind == "built" || e.kind == "cache") && o.Elf || (e.kind == "new" || e.kind == "hero" || e.kind == "fit") && M.nuova != null || e.kind == "wide") continue;
                 Log("no longer needed: " + e.path); Restore(e); st.files.Remove(e); if (e.kind == "built") st.modelsSource = null; if (e.kind == "fit") st.fitSource = null; Save();
             }
         }

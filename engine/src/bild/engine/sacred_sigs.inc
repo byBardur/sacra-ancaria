@@ -231,6 +231,7 @@ static const Sig::Entry kAddressSigs[] = {
 };
 // Entries that builds may lack (counted apart from kAddressSigs).
 static const Sig::Entry kOptionalAddressSigs[] = {
+    {"cSaveEvent_vtable", "8B F1 8B 46 20 C7 06 ?? ?? ?? ?? 85 C0 74 09 50", 7, Sig::Take::Abs32, &Sacred::Addr::cSaveEvent_vtable}, // 00890B38, 0088EB38
     {"cTextTable_load", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 51 53 56 57 8B 3D ?? ?? ?? ??", 0, Sig::Take::Match, &Sacred::Addr::cTextTable_load}, // 0080E680, 0080DBF0
     {"textTableAllocCall", "E8 ?? ?? ?? ?? 89 73 04 83 C4 04 D1 EE 85 FF 89 03", 0, Sig::Take::Match, &Sacred::Addr::textTableAllocCall}, // 0080E6F0, 0080DC60
     {"cCreature_horseTip", "81 EC B0 00 00 00 53 55 8B E9 56 8B 0D ?? ?? ?? ?? 57 8B 45 10 50 E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? E8 ?? ?? ?? ?? 8B 55 00 6A 00 6A 0D 8B CD", 0, Sig::Take::Match, &Sacred::Addr::cCreature_horseTip}, // 0055C9F0

@@ -83,6 +83,7 @@ namespace SacraAncaria
                     log("serves " + Languages.Serves(a["game"])); foreach (var t in Languages.All(e)) log("tongue " + string.Join("|", t.Folder, t.Name, t.On ? "on" : "", t.Ready ? "ready" : "", t.Added ? "added" : "", t.Speaks ? "speaks" : "")); return 0;
                 }
                 catch (Exception e) { log("NOT DONE: " + (e is SetupError ? "[" + ((SetupError)e).Key + "] " : "") + Texts.Of(e)); if (!(e is SetupError)) log(e.ToString()); return 1; }
+            if (a.TryGetValue("asks", out x)) { var e = new Engine(m, a["game"]); int yes = 0; for (int i = int.Parse(x); i > 0; i--) if (e.Running()) yes++; log("open " + yes + " of " + x); return 0; }
             if (a.ContainsKey("settle")) { Home.Settle(a["game"]); return 0; }
             if (a.ContainsKey("leave")) { Home.Leave(); return 0; }
 #endif
@@ -127,8 +128,12 @@ namespace SacraAncaria
     // what Windows was asked for («Uninstall»).
     static class One
     {
+        delegate bool Each(IntPtr w, IntPtr x);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int RegisterWindowMessage(string name);
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr inside, IntPtr after, string kind, string title);
+        [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr x);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr w, StringBuilder text, int room);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SetProp(IntPtr w, string name, IntPtr what);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetProp(IntPtr w, string name);
         [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr w, int message, IntPtr what, IntPtr x, int how, int ms, out IntPtr said);
         [DllImport("user32.dll")] static extern bool ChangeWindowMessageFilterEx(IntPtr w, int message, int how, IntPtr x);
         [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int program);
@@ -136,12 +141,20 @@ namespace SacraAncaria
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
         public static string Name { get { return "Local\\SacraAncaria-Launcher" + Util.Sha(Encoding.UTF8.GetBytes(Home.Dir.ToLowerInvariant())).Substring(0, 8); } }
         static int message; public static int Message { get { return message != 0 ? message : message = RegisterWindowMessage(Name); } }
-        public static void Listen(IntPtr w) { ChangeWindowMessageFilterEx(w, Message, 1, IntPtr.Zero); }                           // the window may have been opened as administrator, and who asks not
+        public static void Listen(IntPtr w) { SetProp(w, Name, new IntPtr(1)); ChangeWindowMessageFilterEx(w, Message, 1, IntPtr.Zero); }    // the window may have been opened as administrator, and who asks not
+
+        // All the windows called like ours, first those that Listen has marked: another one of that name (a folder, a launcher of before) may be slow to answer. They are gathered before
+        // the first is asked: looked for one after the other, as with FindWindowEx, the search ends at one that closes meanwhile.
+        static List<IntPtr> Windows()
+        {
+            var all = new List<IntPtr>(); var t = new StringBuilder(32); EnumWindows((w, x) => { if (GetWindowText(w, t, t.Capacity) > 0 && t.ToString() == "Sacra Ancaria") all.Add(w); return true; }, IntPtr.Zero);
+            return all.OrderBy(w => GetProp(w, Name) == IntPtr.Zero).ToList();
+        }
         public static bool Ask(bool away, bool show)
         {
-            AllowSetForegroundWindow(-1); IntPtr w = IntPtr.Zero, first = IntPtr.Zero, said;                                         // who has just been opened by the player may come forward, and hands that on
-            while ((w = FindWindowEx(IntPtr.Zero, w, null, "Sacra Ancaria")) != IntPtr.Zero) { if (SendMessageTimeout(w, Message, new IntPtr(away ? 1 : 0), IntPtr.Zero, 2, 3000, out said) != IntPtr.Zero && said == new IntPtr(1)) return true; if (first == IntPtr.Zero) first = w; }
-            if (show && first != IntPtr.Zero) { ShowWindow(first, 9); SetForegroundWindow(first); } return false;                             // it does not know the question: a version before 0.9.4.2
+            AllowSetForegroundWindow(-1); IntPtr said; var all = Windows();                                                          // who has just been opened by the player may come forward, and hands that on
+            foreach (var w in all) if (SendMessageTimeout(w, Message, new IntPtr(away ? 1 : 0), IntPtr.Zero, 2, 3000, out said) != IntPtr.Zero && said == new IntPtr(1)) return true;
+            if (show && all.Count > 0) { ShowWindow(all[0], 9); SetForegroundWindow(all[0]); } return false;                                  // it does not know the question: a version before 0.9.4.2
         }
     }
 #if TEST

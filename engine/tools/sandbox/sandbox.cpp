@@ -1076,7 +1076,7 @@ namespace
             else if (a == L"--enable") g_opt.enable = narrow(next());
             else if (a == L"--mode") g_opt.mode = narrow(next());
             else if (a == L"--backend") g_opt.backend = narrow(next());
-            else if (a == L"--rhi-validation") Config::debug.rhiValidation = true;
+            else if (a == L"--rhi-validation") Config::debug.rhiValidation = 1;
             else if (a == L"--size")
             {
                 const std::wstring s = next();

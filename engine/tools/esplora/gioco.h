@@ -41,11 +41,15 @@ namespace Gioco
         int width = 2560, height = 1440;
         bool installed = false;     // the sheets in the size and format of the remaster installed in the game (twice, 32 bit)
         std::vector<std::array<int, 3>> tableLights;    // more lights in the game's table: x, y from the hero, radius (0: the hero's)
+        bool alone = false;         // no tiles beside the walk (render/far_tiles.h), as before 27/12/2026: --vicini
+        bool heroWaits = false;     // the hero's light stays where it is while the view walks some steps (160 pixels): --lume-fermo
         bool heroOnCard = false;    // the hero skinned by bones on the graphics card, as SacredBild draws the game's characters
         bool heroDances = false;    // ... by bones that move: --eroe-balla
         double heroMoment = 0.0;    // ... where in the dance, in seconds
         bool heroUnknown = false;   // ... and nobody says that it is the one of the last frame
         uint32_t heroType = 0;      // what it is (Items.pak, Creature.pak): --eroe-tipo
+        std::string sign;           // the game's sign over the hero's head, a picture of texture.pak: --segno=NPC_DIALOG_01.TGA
+        bool signDark = false;      // ... of somebody who has nothing now: --segno-spento
         int budgetMB = 0;           // the texture manager's budget, counted as the game does; 0: nothing is let go
         int names = 0;              // over the world, as with Alt: so many
         bool namesLit = false;      // ... drawn with the world, under its light, as they were
@@ -54,7 +58,7 @@ namespace Gioco
 
     struct Counts
     {
-        uint32_t rows = 0, tiles = 0, sprites = 0, miniatures = 0, shadows = 0, models = 0, water = 0, liquid = 0, waterFlushes = 0, missing = 0;
+        uint32_t rows = 0, tiles = 0, sprites = 0, miniatures = 0, shadows = 0, models = 0, water = 0, liquid = 0, waterFlushes = 0, missing = 0, beside = 0;
     };
     extern Counts counts;
 
@@ -107,6 +111,7 @@ namespace Gioco
         bool moves(const std::string& path);
         void step();
         void draw(const Entry& entry);
+        void sign(IDirect3DDevice7* device);                        // --segno
         void model(IDirectDraw7* ddraw, IDirect3DDevice7* device);  // what the game's cObject3D::drawModel does
     }
     // The names over the world (nomi.cpp).
@@ -119,6 +124,7 @@ namespace Gioco
     {
         void connect();
         bool worldDrawn();      // ... since the last call
+        void smooth();          // its antialiasing, where a filter hasn't asked for it already
     }
     namespace Light
     {

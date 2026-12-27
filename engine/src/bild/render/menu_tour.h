@@ -7,4 +7,8 @@ namespace MenuTour
 {
     // After the flip, on the thread that draws the menus.
     void onFrame();
+    // [Debug] Eat, at once: the tour does it as it enters the world, a film to be seen without the first two gigabytes needs it before.
+    void eat();
+    // [Debug] Lose: the graphics card gives the device up, as after a hang of its own.
+    void lose();
 }

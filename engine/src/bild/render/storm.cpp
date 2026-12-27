@@ -28,7 +28,7 @@ namespace
 
     float roll()
     {
-        static std::minstd_rand s_dice(static_cast<uint32_t>(GetTickCount64()) | 1u);
+        static std::minstd_rand s_dice(Config::debug.storm ? 7u : static_cast<uint32_t>(GetTickCount64()) | 1u);     // [Debug] Storm: the same ones every time
         return std::uniform_real_distribution<float>(0.0f, 1.0f)(s_dice);
     }
 

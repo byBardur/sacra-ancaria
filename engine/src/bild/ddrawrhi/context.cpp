@@ -17,6 +17,7 @@
 #include <nvrhi/utils.h>
 
 #include <algorithm>
+#include <chrono>
 #include "ddrawrhi/pixel_ops.h"
 
 #include <emmintrin.h>
@@ -412,12 +413,22 @@ namespace DDrawRhi
             {
                 nvrhi::Format color;
                 nvrhi::Format depth;
-                int mode;               // 0 copy, 1 fill
+                int mode;               // 0 copy, 1 fill, 2 mipDown, 3 fill with a stencil value
                 bool writeColor;
                 bool writeDepth;
                 bool operator==(const BlitPipelineKey&) const = default;
             };
             std::vector<std::pair<BlitPipelineKey, nvrhi::GraphicsPipelineHandle>> g_blitPipelines;
+            nvrhi::BindingSetHandle g_fillSet;      // of fill() and paint(), which read no texture
+
+            // What paint() painted lately. The framebuffer keeps its target: one that is no longer painted goes.
+            struct Painted
+            {
+                nvrhi::ITexture* target;
+                nvrhi::FramebufferHandle framebuffer;
+                uint64_t serial;
+            };
+            std::vector<Painted> g_painted;
 
             // SacredBild's 2D drawing (drawUi) and the overlay.
             nvrhi::ShaderHandle g_uiVS, g_uiPS;
@@ -573,12 +584,19 @@ namespace DDrawRhi
                 }
                 nvrhi::GraphicsPipelineDesc desc;
                 desc.VS = g_blitVS;
-                desc.PS = mode == 0 ? g_copyPS : mode == 2 ? g_mipDownPS : g_fillPS;
+                desc.PS = mode == 0 ? g_copyPS : mode == 2 ? g_mipDownPS : info.colorFormats.empty() ? nullptr : g_fillPS;
                 desc.primType = nvrhi::PrimitiveType::TriangleList;
                 desc.bindingLayouts = {g_blitLayout};
                 desc.renderState.rasterState.setCullNone().setScissorEnable(true);      // fill()'s rectangle is one
                 desc.renderState.depthStencilState.setDepthTestEnable(writeDepth).setDepthWriteEnable(writeDepth)
                     .setDepthFunc(nvrhi::ComparisonFunc::Always).setStencilEnable(false);
+                if (mode == 3)      // paint()
+                {
+                    nvrhi::DepthStencilState::StencilOpDesc put;
+                    put.setPassOp(nvrhi::StencilOp::Replace).setFailOp(nvrhi::StencilOp::Replace).setDepthFailOp(nvrhi::StencilOp::Replace);
+                    desc.renderState.depthStencilState.setStencilEnable(true).setStencilReadMask(0xFF).setStencilWriteMask(0xFF).setDynamicStencilRef(true)
+                        .setFrontFaceStencil(put).setBackFaceStencil(put);
+                }
                 desc.renderState.blendState.targets[0].setColorWriteMask(writeColor ? nvrhi::ColorMask::All : nvrhi::ColorMask(0));
                 nvrhi::GraphicsPipelineHandle pipeline = Pipelines::get(desc, info);
                 if (pipeline)       // else the next one who wants it asks again
@@ -995,6 +1013,31 @@ namespace DDrawRhi
                 g_gameWaited = static_cast<float>(static_cast<double>(waited) / static_cast<double>(second()));
             }
 
+            // [DDraw] Careful=2: something very small to do for a card that would rest until the next frame.
+            struct Nudge
+            {
+                nvrhi::CommandListHandle commands;
+                nvrhi::TextureHandle target;
+
+                void give(nvrhi::IDevice* dev)
+                {
+                    if (!target)
+                    {
+                        commands = dev->createCommandList();
+                        target = dev->createTexture(nvrhi::TextureDesc().setWidth(64).setHeight(64).setFormat(nvrhi::Format::RGBA8_UNORM).setIsUAV(true)
+                            .setDebugName("DDrawRhi nudge").setInitialState(nvrhi::ResourceStates::UnorderedAccess).setKeepInitialState(true));
+                    }
+                    if (commands && target)
+                    {
+                        commands->open();
+                        commands->clearTextureFloat(target, nvrhi::AllSubresources, nvrhi::Color(0.0f));
+                        commands->close();
+                        dev->executeCommandList(commands);
+                        Rhi::settle();
+                    }
+                }
+            };
+
             void renderThread()
             {
                 Presenter p;
@@ -1003,14 +1046,39 @@ namespace DDrawRhi
                 p.constants = dev->createBuffer(nvrhi::utils::CreateVolatileConstantBufferDesc(sizeof(BlitConstants), "DDrawRhi present", 16));
                 p.linear = dev->createSampler(nvrhi::SamplerDesc().setAllFilters(true).setAllAddressModes(nvrhi::SamplerAddressMode::Clamp));
                 p.point = dev->createSampler(nvrhi::SamplerDesc().setAllFilters(false).setAllAddressModes(nvrhi::SamplerAddressMode::Clamp));
+                const int careful = Rhi::api() == Rhi::Api::D3D12 ? Config::ddraw.careful : 0;      // from 1 on the card has one thing to do at a time
+                Nudge nudge;
                 for (;;)
                 {
                     Job job;
                     {
                         std::unique_lock lock(g_jobMutex);
+                        const uint64_t since = ticks();     // between two frames, not while a place loads or the game stands still
+                        while (careful > 1 && !g_jobCv.wait_for(lock, std::chrono::microseconds(200), [] { return !g_jobs.empty(); }) &&
+                            ticks() - since < second() / 10 && !Rhi::lost())
+                        {
+                            lock.unlock();
+                            nudge.give(dev);
+                            lock.lock();
+                        }
                         g_jobCv.wait(lock, [] { return !g_jobs.empty(); });
                         job = std::move(g_jobs.front());
                         g_jobs.pop_front();
+                    }
+                    // The card is gone: nothing it is told comes to anything, and what NVRHI asks of it comes back empty.
+                    if (Rhi::lost())
+                    {
+                        std::scoped_lock lock(g_jobMutex);
+                        g_doneSerial = std::max(g_doneSerial, job.serial);
+                        g_gpuDoneSerial = std::max(g_gpuDoneSerial, job.serial);
+                        g_pendingPresents -= job.present ? 1 : 0;
+                        if (job.stream)
+                        {
+                            job.stream->clear();
+                            g_freeStreams.push_back(std::move(job.stream));
+                        }
+                        g_doneCv.notify_all();
+                        continue;
                     }
                     if (job.stream)
                     {
@@ -1035,6 +1103,10 @@ namespace DDrawRhi
                             // Executed now: its upload chunks and the driver's command memory are reused once the GPU is done.
                             part->close();
                             Rhi::device()->executeCommandList(part);
+                            if (Config::ddraw.careful)
+                            {
+                                Rhi::settle();
+                            }
                             part->open();
                             return part;
                         });
@@ -1065,6 +1137,10 @@ namespace DDrawRhi
                             query = dev->createEventQuery();
                         }
                         dev->setEventQuery(query, nvrhi::CommandQueue::Graphics);
+                        if (careful)
+                        {
+                            Rhi::settle();
+                        }
                         std::scoped_lock lock(g_jobMutex);
                         g_executed.push_back({job.serial, std::move(query)});
                         g_idleLists.push_back(std::move(job.list));
@@ -1078,6 +1154,10 @@ namespace DDrawRhi
                     {
                         const uint64_t showStart = ticks();
                         show(p, job.present, job.rect, job.light);
+                        if (careful)
+                        {
+                            Rhi::settle();
+                        }
                         counters().presentTicks += ticks() - showStart;
                     }
                     if (job.idle)
@@ -1556,6 +1636,7 @@ namespace DDrawRhi
             // releases its textures while leaving a game, "Beenden").
             runHeld();
             runPending();
+            std::erase_if(g_painted, [texture](const Painted& p) { return p.target == texture; });
             g_lastFramebuffer = nullptr;
             for (auto it = g_framebuffers.begin(); it != g_framebuffers.end();)
             {
@@ -1717,6 +1798,80 @@ namespace DDrawRhi
             }
         }
 
+        namespace
+        {
+            nvrhi::IBindingSet* fillSet()
+            {
+                if (!g_fillSet)
+                {
+                    nvrhi::BindingSetDesc set;
+                    set.bindings = {
+                        nvrhi::BindingSetItem::ConstantBuffer(0, g_blitConstants),
+                        nvrhi::BindingSetItem::Texture_SRV(0, g_white),
+                        nvrhi::BindingSetItem::Sampler(0, sampler(D3DTADDRESS_CLAMP, D3DTADDRESS_CLAMP, false, false, D3DTFP_NONE, 0)),
+                    };
+                    g_fillSet = Rhi::device()->createBindingSet(set, g_blitLayout);
+                }
+                return g_fillSet;
+            }
+
+            // `mode` 0: nothing is written to a depth buffer, 1: depth, 2: stencil, 3: both.
+            bool paintOver(Cmd& cmd, nvrhi::ITexture* target, const nvrhi::Color& color, int mode, float depth, uint8_t stencil)
+            {
+                const nvrhi::TextureDesc& d = target->getDesc();
+                const nvrhi::FormatKind kind = nvrhi::getFormatInfo(d.format).kind;
+                const bool isDepth = kind == nvrhi::FormatKind::DepthStencil;
+                if (!d.isRenderTarget || d.dimension != nvrhi::TextureDimension::Texture2D || d.mipLevels != 1 || kind == nvrhi::FormatKind::Integer || isDepth != (mode != 0))
+                {
+                    return false;
+                }
+                std::erase_if(g_painted, [](const Painted& p) { return g_nextSerial - p.serial > 240; });
+                auto it = std::find_if(g_painted.begin(), g_painted.end(), [&](const Painted& p) { return p.target == target; });
+                if (it == g_painted.end())
+                {
+                    nvrhi::FramebufferDesc desc;
+                    isDepth ? desc.setDepthAttachment(target) : desc.addColorAttachment(target);
+                    nvrhi::FramebufferHandle made = Rhi::device()->createFramebuffer(desc);
+                    if (!made)
+                    {
+                        return false;
+                    }
+                    it = g_painted.insert(g_painted.end(), {target, made, 0});
+                }
+                it->serial = g_nextSerial;
+                nvrhi::GraphicsPipelineHandle pipeline = blitPipeline(it->framebuffer, mode & 2 ? 3 : 1, !isDepth, (mode & 1) != 0);
+                if (!pipeline || !fillSet())
+                {
+                    return false;
+                }
+                BlitConstants c = {};
+                c.dst[0] = c.dst[3] = -1.0f;
+                c.dst[1] = c.dst[2] = 1.0f;
+                std::memcpy(c.color, &color.r, sizeof(c.color));
+                c.depth = depth;
+                cmd.writeBuffer(g_blitConstants, &c, sizeof(c));
+                nvrhi::GraphicsState state;
+                state.pipeline = pipeline;
+                state.framebuffer = it->framebuffer;
+                state.bindings = {fillSet()};
+                state.dynamicStencilRefValue = stencil;
+                state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(d.width), static_cast<float>(d.height)));
+                cmd.setGraphicsState(state);
+                cmd.draw(nvrhi::DrawArguments().setVertexCount(6));
+                return true;
+            }
+        }
+
+        bool paint(Cmd& cmd, nvrhi::ITexture* target, const nvrhi::Color& color)
+        {
+            return paintOver(cmd, target, color, 0, 0.0f, 0);
+        }
+
+        bool paint(Cmd& cmd, nvrhi::ITexture* target, bool writeDepth, float depth, bool writeStencil, uint8_t stencil)
+        {
+            return (writeDepth || writeStencil) && paintOver(cmd, target, nvrhi::Color(0.0f), (writeDepth ? 1 : 0) | (writeStencil ? 2 : 0), depth, stencil);
+        }
+
         void fill(nvrhi::ITexture* color, nvrhi::ITexture* depth, const RECT& rect, const float rgba[4], bool writeColor,
             bool writeDepth, float z)
         {
@@ -1739,23 +1894,12 @@ namespace DDrawRhi
             c.dst[3] = -1.0f;
             std::memcpy(c.color, rgba, sizeof(c.color));
             c.depth = z;
-            static nvrhi::BindingSetHandle s_bindings;
-            if (!s_bindings)
-            {
-                nvrhi::BindingSetDesc set;
-                set.bindings = {
-                    nvrhi::BindingSetItem::ConstantBuffer(0, g_blitConstants),
-                    nvrhi::BindingSetItem::Texture_SRV(0, g_white),
-                    nvrhi::BindingSetItem::Sampler(0, sampler(D3DTADDRESS_CLAMP, D3DTADDRESS_CLAMP, false, false, D3DTFP_NONE, 0)),
-                };
-                s_bindings = Rhi::device()->createBindingSet(set, g_blitLayout);
-            }
             Cmd* cmd = commands();
             cmd->writeBuffer(g_blitConstants, &c, sizeof(c));
             nvrhi::GraphicsState state;
             state.pipeline = pipeline;
             state.framebuffer = fb;
-            state.bindings = {s_bindings};
+            state.bindings = {fillSet()};
             nvrhi::Viewport vp(static_cast<float>(d.width), static_cast<float>(d.height));
             state.viewport.addViewport(vp);
             state.viewport.addScissorRect(nvrhi::Rect(rect.left, rect.right, rect.top, rect.bottom));

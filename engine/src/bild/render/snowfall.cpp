@@ -90,8 +90,9 @@ const Snowfall::Sky& Snowfall::now(Mode mode, double minute, float passed, bool 
         return g_now;
     }
     const int day = static_cast<int>(std::floor(minute / kDay));
-    Sky due = wish == Wish::Calendar ? at(mode, day, static_cast<float>(minute - day * static_cast<double>(kDay)))
-        : wish == Wish::None ? Sky{} : Sky{wish == Wish::Blizzard ? 1.0f : 0.75f, 1.0f};
+    const Sky calendar = at(mode, day, static_cast<float>(minute - day * static_cast<double>(kDay)));
+    Sky due = wish == Wish::Calendar ? calendar : wish == Wish::None ? Sky{} : wish == Wish::Lies ? Sky{0.0f, anew ? calendar.cover : g_now.cover}
+        : Sky{wish == Wish::Blizzard ? 1.0f : 0.75f, 1.0f};
     g_now.falls = anew ? due.falls : toward(g_now.falls, due.falls, passed / (wish == Wish::Calendar ? 14.0f : 7.0f));
     // The game's own snow stays on the ground too, if there is to be any that does.
     const float own = mode == Never ? 0.0f : others, falls = std::max(g_now.falls, own);
@@ -99,7 +100,7 @@ const Snowfall::Sky& Snowfall::now(Mode mode, double minute, float passed, bool 
     {
         due.cover = 1.0f;
     }
-    g_now.cover = anew ? due.cover : toward(g_now.cover, due.cover, passed * (due.cover > g_now.cover ? (0.4f + falls) / 69.0f : 1.0f / 60.0f));
+    g_now.cover = anew ? due.cover : toward(g_now.cover, due.cover, passed * (due.cover > g_now.cover ? (0.4f + falls) / 69.0f : 1.0f / 90.0f));
     return g_now;
 }
 

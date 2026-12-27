@@ -572,11 +572,11 @@ namespace
             limb.x = x[l];
             limb.y = y[l];
             limb.since = 0.0f;
-            if (g.dust)
+            if (g.dust && !place.roofed)
             {
                 throwsUp(x[l], y[l], wentX, wentY, speed, std::clamp(3.0f * sole.halfLength * place.across, 14.0f, 48.0f), snow);
             }
-            if (g.snow && kind.print >= 0.0f)
+            if (g.snow && !place.roofed && kind.print >= 0.0f)
             {
                 // To its left is (dy, -dx) here, where y goes down; which side this leg is on, the other one of its pair tells.
                 const float side = (x[l] - x[l ^ 1]) * dy - (y[l] - y[l ^ 1]) * flat * dx > 0.0f ? 1.0f : -1.0f;
@@ -591,6 +591,10 @@ namespace
 void Footprints::end(const Place& place, float takes, float painted)
 {
     g.drawing = g.found = false;
+    if (place.roofed)
+    {
+        takes = painted = 0.0f;
+    }
     if (!g.snow && !g.dust && !(g.kind && Mounts::heard()))
     {
         return;
@@ -664,7 +668,7 @@ void Footprints::end(const Place& place, float takes, float painted)
         limb.x = tx;
         limb.y = ty;
         limb.since = 0.0f;
-        if (g.dust)
+        if (g.dust && !place.roofed)
         {
             throwsUp(tx, ty, wentX, wentY, speed, size, std::max(takes, painted));
         }
@@ -681,7 +685,7 @@ void Footprints::end(const Place& place, float takes, float painted)
         dx /= std::max(far_, 1e-3f);
         dy /= std::max(far_, 1e-3f);
         const float ahead = onFour ? 0.0f : -0.35f * size;
-        if (g.snow)
+        if (g.snow && !place.roofed)
         {
             // How long the print is, how wide, from the models' own soles: a shoe or a bare foot is 0.8 of these bones on either side of
             // the middle. On four legs they reach from the ankle down to the last joint, which stands as high as the hoof under it:

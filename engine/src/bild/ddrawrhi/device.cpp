@@ -6,6 +6,7 @@
 #include "ddrawrhi/moves.h"
 #include "ddrawrhi/pagine.h"
 #include "ddrawrhi/pipelines.h"
+#include "ddrawrhi/filtri.h"
 #include "ddrawrhi/smaa.h"
 #include "ddrawrhi/titolo.h"
 #include "ddrawrhi/texture_binding.h"
@@ -867,13 +868,32 @@ namespace DDrawRhi
         }
     }
 
-    void Device::shiftWorld(float x, float y)
+    void Device::shiftWorld(float x, float y, const double* corner)
     {
         std::scoped_lock lock(m_lock);
         stateChanged();
         m_shift[0] = x;
         m_shift[1] = y;
         m_vsDirty = true;
+        if (!corner || !m_inWorld || !m_light)
+        {
+            return;
+        }
+        const Luce::Box before = m_worldFrame;
+        m_worldFrame = Luce::settle(corner[0], corner[1], m_lightArt);
+        m_worldDrawn = Luce::drawn(m_worldFrame, m_lightArt, m_lightPixel);
+        m_psDirty = true;
+        // What the frame had before the world (beginWorld), on the pixels that are the picture's only now.
+        const LONG wide = static_cast<LONG>(m_target->width()), high = static_cast<LONG>(m_target->height());
+        const Luce::Box& f = m_worldFrame;
+        if (const LONG more = f.right - before.right; more > 0)
+        {
+            Context::copy(m_target->gpu(), {wide - more, 0, wide, high}, m_worldColor, {f.right - more, f.top, f.right, f.bottom}, false);
+        }
+        if (const LONG more = f.bottom - before.bottom; more > 0)
+        {
+            Context::copy(m_target->gpu(), {0, high - more, wide, high}, m_worldColor, {f.left, f.bottom - more, f.right, f.bottom}, false);
+        }
     }
 
     void Device::openings(const Openings& where)
@@ -945,7 +965,7 @@ namespace DDrawRhi
     // What ff.hlsl's LUCE variant must know of the blending (its EXTRA_* bits).
     uint32_t Device::lightBits() const
     {
-        uint32_t bits = (m_relief1 ? 1u << 15 : 0u) | (Luce::steady() ? 1u << 31 : 0u);
+        uint32_t bits = (m_relief1 ? 1u << 15 : 0u) | (Luce::steady() && m_lightFine ? 1u << 31 : 0u);
         const DWORD src = m_rs[D3DRENDERSTATE_SRCBLEND], dst = m_rs[D3DRENDERSTATE_DESTBLEND];
         if (!m_rs[D3DRENDERSTATE_ALPHABLENDENABLE] || dst == D3DBLEND_ZERO && src != D3DBLEND_DESTCOLOR)
         {
@@ -1254,6 +1274,10 @@ namespace DDrawRhi
                     {
                         extra.setSrcBlendAlpha(nvrhi::BlendFactor::SrcAlpha);       // 1 again where something solid is drawn, a little less for ff.hlsl's mark
                     }
+                    if (i == 2 && key.raster & kRasterMoves)
+                    {
+                        extra.setSrcBlendAlpha(nvrhi::BlendFactor::ConstantColor);  // it moves too, but it is no one (Luce::kStirs)
+                    }
                     if (i == 2 && moves && !model)
                     {
                         extra.setColorWriteMask(nvrhi::ColorMask::Alpha);
@@ -1365,6 +1389,7 @@ namespace DDrawRhi
         {
             Smaa::expect(color);
         }
+        Filtri::expect(color);      // whichever is chosen, also none: Ctrl and LuceKey ask for one while playing
         nvrhi::FramebufferInfo frame;
         frame.addColorFormat(color);
         if (Surface* z = depthSurface())
@@ -1843,6 +1868,7 @@ namespace DDrawRhi
     {
         // Kept between draws (making one clears about a kilobyte); what draws leave in it is taken out again.
         nvrhi::GraphicsState& state = m_drawState;
+        state.blendConstantColor = nvrhi::Color(Luce::kStirs);
         state.viewport.viewports.resize(0);
         state.viewport.scissorRects.resize(0);
         state.vertexBuffers.resize(0);
@@ -2936,7 +2962,7 @@ namespace DDrawRhi
             // ff.hlsl's `went`: where the point of a model lies in the frame, by how much that is not where it lay in the last one, whether the
             // bones it had there follow, where, and by what part of a pixel it is drawn beside its place.
             const Place& before = last ? last->place : place;
-            const float* const beside = Luce::figureJitter();
+            const float* const beside = Luce::jitter();
             const auto put = [&rows](double a, double b, double c, double d) {
                 for (const double x : {a, b, c, d})
                 {
@@ -3078,7 +3104,8 @@ namespace DDrawRhi
         const int wide = side(m_target->width()), high = side(m_target->height());
         const Luce::Edges room = light ? Luce::room(smaller ? scale : 1.0f) : Luce::Edges{};
         const auto whole = [light](int x) { return static_cast<uint32_t>(light ? (x + Luce::kBlock - 1) / Luce::kBlock * Luce::kBlock : x); };
-        const uint32_t w = whole(room.left + wide + room.right), h = whole(room.top + high + room.bottom);
+        const int settles = light && !smaller ? Luce::kSettle - 1 : 0;
+        const uint32_t w = whole(room.left + wide + settles + room.right), h = whole(room.top + high + settles + room.bottom);
         if (!m_worldColor || m_worldColor->getDesc().width != w || m_worldColor->getDesc().height != h)
         {
             if (m_worldColor)
@@ -3116,6 +3143,7 @@ namespace DDrawRhi
         m_worldDrawn = m_light ? Luce::drawn(m_worldFrame, lightArt, shown.pixel) : m_worldFrame;
         m_lightFire = false;
         m_lightArt = lightArt;
+        m_lightPixel = shown.pixel;
         m_lightFine = smaller ? static_cast<uint32_t>(std::lround(256.0f * (1.0f - scale))) << 16 : 0u;       // ff.hlsl's FINE
         m_vsDirty = m_psDirty = true;
         // What the frame had before the world (the game cleared it) and an empty depth: the world starts from there.

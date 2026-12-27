@@ -17,8 +17,9 @@ namespace Snowfall
     // What the calendar has for that minute; `day` counts the days since the first one of a new game.
     Sky at(Mode mode, int day, float minutes);
 
-    // What the player has asked for (render/weather.h) goes before the calendar.
-    enum class Wish { Calendar, None, Snow, Blizzard };
+    // What the player has asked for (render/weather.h) goes before the calendar. Lies: none falls, and what is on the ground stays there: a fog doesn't
+    // melt it.
+    enum class Wish { Calendar, None, Snow, Blizzard, Lies };
     // The sky of this frame, `passed` seconds after the last one, at `minute` of the calendar (0: the midnight before a new game). `anew`: a game was
     // loaded, it is at once as if it had been so for long. `others`: how thick the game's own flakes fall here. Where any fall the snow on the ground
     // grows, and none of it melts before the last one is down.

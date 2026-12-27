@@ -2,6 +2,7 @@
 // toward the viewer, z up), Direct3D's lighting on, a real Z. The meshes come from motore\esplora\esporta_eroe.py, creatures with the
 // pictures of Ancaria's pack ("ERO2") from motore\esplora\mostri.py.
 #include "gioco.h"
+#include "dati.h"
 
 #include "ddraw9/skin.h"
 #include "ddrawrhi/ancaria_pack.h"
@@ -10,6 +11,7 @@
 #include "engine/sacred_addr.h"
 #include "render/device_proxy.h"
 #include "render/footprints.h"
+#include "sacred/render.h"
 #include "log.h"
 
 #include <algorithm>
@@ -49,7 +51,7 @@ namespace
     {
         for (uint32_t b = 0; b < kBones; ++b)
         {
-            const float a = 0.10f * std::sin(5.0f * when + 0.004f * static_cast<float>(b)), c = std::cos(a), s = std::sin(a);
+            const float a = 0.10f * std::sin(5.0f * when), c = std::cos(a), s = std::sin(a);     // all alike: a corner of a triangle has any bone, and would part from its neighbour's
             const float turn[9] = {c, 0, s, 0, 1, 0, -s, 0, c};
             const float* const m = g_rest + b * 12;
             float* const o = g_palette + b * 12;
@@ -255,6 +257,50 @@ void Gioco::Hero::draw(const Entry& entry)
         std::memcpy(v + 0x96FEC, &n, 4);
     }
     Sacred::Addr::cObject3D_drawModel(g_object, device(), nullptr, nullptr, 0, 0);
+    if (!settings.sign.empty())
+    {
+        sign(device());
+    }
+}
+
+// As the game draws it (ENG 004090D0): upright over the head, once with its color, once more added in a beat.
+void Gioco::Hero::sign(IDirect3DDevice7* d)
+{
+    static uint32_t s_picture = 0;
+    s_picture = s_picture ? s_picture : Dati::texture(settings.sign);
+    Sacred::cTexture* const t = (*Sacred::Addr::g_pTextureManager)->get(s_picture);
+    if (!t)
+    {
+        ++counts.missing;
+        return;
+    }
+    const float sine = kToward / kAcross, cosine = kUp / kAcross;
+    D3DMATRIX world{1, 0, 0, 0, 0, -sine, cosine, 0, 0, -cosine, -sine, 0, 0, 0, 66.0f, 1}, before;
+    d->GetTransform(D3DTRANSFORMSTATE_WORLD, &before);
+    d->SetTransform(D3DTRANSFORMSTATE_WORLD, &world);
+    for (const auto& [flag, on] : {std::pair{0x1u, true}, {0x100u, false}, {0x20u, false}, {0x4u, true}, {0x10u, false}, {0x800u, true}, {0x8u, false}, {0x4000u, false}})
+    {
+        setRenderFlag(flag, on);
+    }
+    d->SetTexture(0, t->surface);
+    struct Corner { float x, y, z; DWORD reserved, color, specular; float u, v; };
+    const DWORD color = settings.signDark ? 0xFF3F3F3F : 0xFFFFFF00, beat = static_cast<DWORD>((std::sin(settings.seconds * 5.0) + 1.0) * 127.0) & 255;
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        const DWORD c = pass ? beat << 16 | beat << 8 | beat : color;
+        Corner corner[4] = {{-10, 20, 0, 0, c, 0, 0, 1}, {-10, 40, 0, 0, c, 0, 0, 0}, {10, 20, 0, 0, c, 0, 1, 1}, {10, 40, 0, 0, c, 0, 1, 0}};
+        if (pass)
+        {
+            setRenderFlag(0x10, true);
+            setRenderFlag(0x8, true);
+        }
+        d->DrawPrimitive(D3DPT_TRIANGLESTRIP, D3DFVF_XYZ | D3DFVF_RESERVED1 | D3DFVF_DIFFUSE | D3DFVF_SPECULAR | D3DFVF_TEX1, corner, 4, 0);
+    }
+    for (const auto& [flag, on] : {std::pair{0x10u, false}, {0x8u, false}, {0x100u, true}})
+    {
+        setRenderFlag(flag, on);
+    }
+    d->SetTransform(D3DTRANSFORMSTATE_WORLD, &before);
 }
 
 void Gioco::Hero::model(IDirectDraw7* ddraw, IDirect3DDevice7* d)

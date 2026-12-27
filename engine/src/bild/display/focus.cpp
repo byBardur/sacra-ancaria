@@ -15,6 +15,7 @@
 #include "settings/config/ddraw.h"
 #include "settings/config/display.h"
 #include "ui/pointer.h"
+#include "ui/panels/panels.h"
 #include "log.h"
 #include "patch.h"
 #include "sig.h"
@@ -244,7 +245,7 @@ namespace
     SHORT WINAPI hookGetAsyncKeyState(int key)
     {
         const SHORT state = g_origGetAsyncKeyState(key);   // also consumes the "pressed since last call" bit
-        if (!active() || Overlay::isOpen())
+        if (!active() || Overlay::isOpen() || (key > VK_XBUTTON2 && Panels::typing(key)))
         {
             return 0;
         }
@@ -423,6 +424,10 @@ namespace
         if (Overlay::message(window, message, wParam, lParam))
         {
             return 0;   // SacredBild's own screen has the keyboard and mouse
+        }
+        if (Panels::message(message, wParam, lParam))
+        {
+            return 0;   // the search in the backpack has the keys
         }
         return CallWindowProcA(g_origWindowProc.load(), window, message, wParam, lParam);
     }

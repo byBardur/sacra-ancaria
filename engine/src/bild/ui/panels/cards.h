@@ -1,0 +1,35 @@
+#pragma once
+#include "ui/panels/windows.h"
+
+// The cards that open beside what the mouse is on: a thing beside the one the hero wears, a skill, an art, in plain words and with their numbers.
+namespace Panels::Cards
+{
+    // Where a card goes: its bottom edge at `y` (up) or its top one. It keeps within the room.
+    struct Place
+    {
+        float x = 0.0f, y = 0.0f;
+        bool up = false;
+        float top = 8.0f;       // ... and no higher than this
+    };
+
+    // A thing of the backpack, the chest or a stall. Too tall for the room over the backpack, it goes beside it (kAside).
+    void thing(Source& source, const Thing& thing, Word where, Place place);
+    // What the hero wears.
+    void worn(Source& source, const Thing& thing, float x, float middle);
+    void skill(Source& source, const Hero& hero, int id, float x, float y);
+    // One of the six attributes, in the game's own words.
+    void attribute(Source& source, const Hero& hero, int id, float x, float y);
+    // What the game's sheet says of one of its lower rows; its right edge, and as near to `y` as the screen lets it.
+    void detail(Source& source, Detail of, float right, float y);
+    void art(Source& source, const Hero& hero, int id, Place place);
+    // What one of the smith's three buttons adds, beside what the thing before him has now (null: nothing lies there).
+    void work(Source& source, int button, const Thing* thing, Place place);
+    // The button that makes it, the smith's or the combo master's: what the game says of it (the number of that text), what he asks for, -1: nothing yet.
+    void make(Source& source, uint32_t says, int price, Place place);
+    // The stable's window, where the game has it: a horse for sale beside the hero's own, or that one alone. Who keeps the stable and the words to click on are the
+    // game's, drawn over it.
+    void stable(Source& source, const Scene& scene);
+
+    // The column between the backpack and the hero's sheet.
+    constexpr Place kAside = {1236.0f, 60.0f, false};
+}

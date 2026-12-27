@@ -55,8 +55,9 @@ namespace Config
         // With [Render] AnimationThreads: every 2 s the controls are sampled on one thread and on the threads from the
         // same state and the results compared; a difference keeps the walk on one thread.
         bool animationCheck = false;
-        // Backend=nvrhi: the API's validation (D3D12 debug layer, Vulkan's VK_LAYER_KHRONOS_validation) and NVRHI's; slow.
-        bool rhiValidation = false;
+        // Backend=nvrhi: the API's validation (D3D12 debug layer, Vulkan's VK_LAYER_KHRONOS_validation) and NVRHI's; slow. 2: D3D12's
+        // on the card as well (every descriptor and state as it draws), many times slower.
+        int rhiValidation = 0;
         bool rhiDred = false;       // [Debug] RhiDred: D3D12 breadcrumbs and page faults in the log when the GPU device is removed
     };
     inline Debug debug;

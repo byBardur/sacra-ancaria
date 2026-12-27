@@ -20,5 +20,8 @@ namespace WorldStatics
 
     // For who is drawn between the objects (crowd.h): an object's record of 0x37 bytes or null, and what the game's own batcher holds, drawn.
     const uint8_t* record(const void* view, uint32_t id);
+    // How far the objects of a tile reach, `first` and those after it: their pictures and the light of their lamps in `box`, the shadows of the trees
+    // wherever sun and moon stand in `shade`; left, top, right, bottom from the world's pixel (x, y). Nothing: right before left (far_tiles.h).
+    void reach(const void* view, uint32_t first, int32_t x, int32_t y, int32_t (&box)[4], int32_t (&shade)[4]);
     void flush(const void* view, IDirect3DDevice7* device);
 }

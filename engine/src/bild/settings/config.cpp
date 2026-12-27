@@ -12,6 +12,7 @@
 #include "config/ui.h"
 #include "instance.h"
 #include "log.h"
+#include "render/filter.h"
 
 #include <windows.h>
 #include <algorithm>
@@ -174,9 +175,9 @@ void ConfigFile::load(const std::wstring& gameDir)
         Config::ddraw.nvrhi = _wcsicmp(backend.c_str(), L"nvrhi") == 0;
         Config::ddraw.d3d9 = !Config::ddraw.nvrhi && _wcsicmp(backend.c_str(), L"chain") != 0;
         Config::ddraw.vulkan = _wcsicmp(readString(ini, L"Render", L"Api", L"d3d12").c_str(), L"vulkan") == 0;
-        Config::ddraw.careful = readBool(ini, L"DDraw", L"Careful", Config::ddraw.careful);
+        Config::ddraw.careful = std::clamp(std::max(readInt(ini, L"DDraw", L"Careful", 0), readBool(ini, L"DDraw", L"Careful", false) ? 1 : 0), 0, 2);
         Config::ddraw.uploadsOnCard = std::clamp(readInt(ini, L"DDraw", L"UploadsOnCard", Config::ddraw.uploadsOnCard), -1, 1);
-        Config::debug.rhiValidation = readBool(ini, L"Debug", L"RhiValidation", false);
+        Config::debug.rhiValidation = std::max(readInt(ini, L"Debug", L"RhiValidation", 0), readBool(ini, L"Debug", L"RhiValidation", false) ? 1 : 0);
         Config::debug.rhiDred = readBool(ini, L"Debug", L"RhiDred", false);
     }
     Config::ddraw.chain = readString(ini, L"DDraw", L"Chain", Config::ddraw.chain);
@@ -228,6 +229,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::ui.startPage = readInt(ini, L"UI", L"StartPage", Config::ui.startPage) != 0;
     Config::ui.menuPages = readInt(ini, L"UI", L"MenuPages", Config::ui.menuPages) != 0;
     Config::ui.worldMap = readInt(ini, L"UI", L"WorldMap", Config::ui.worldMap) != 0;
+    Config::ui.panels = readInt(ini, L"UI", L"Panels", Config::ui.panels) != 0;
     Config::ui.optionsPage = readInt(ini, L"UI", L"OptionsPage", Config::ui.optionsPage) != 0;
     Config::ui.films = readInt(ini, L"UI", L"Films", Config::ui.films) != 0;
     Config::ui.openingLogos = readInt(ini, L"UI", L"OpeningLogos", Config::ui.openingLogos) != 0;
@@ -361,6 +363,8 @@ void ConfigFile::load(const std::wstring& gameDir)
             : _wcsicmp(smaa.c_str(), L"Medium") == 0             ? 2
             : _wcsicmp(smaa.c_str(), L"High") == 0               ? 3
                                                                  : 0;
+        Config::render.filter = Filter::of(readString(ini, L"Render", L"Filter", L"None").c_str());
+        Config::render.filterStrength = std::clamp(readInt(ini, L"Render", L"FilterStrength", Config::render.filterStrength), 0, 100);
     }
     {
         const std::wstring filter = readString(ini, L"Render", L"TextureFilter", L"Point");
@@ -461,7 +465,7 @@ void ConfigFile::load(const std::wstring& gameDir)
         SetEnvironmentVariableW(L"ANCARIA_PACK", L"-");                     // no such file: the game's own sheets (ancaria_pack.cpp)
         Config::render.luce = Config::render.wind = Config::render.footprints = Config::render.smoke = Config::render.dust = false;
         Config::render.wildlife = Config::render.leaves = Config::render.storms = Config::render.eyes = Config::render.variety = Config::render.mountSounds = false;
-        Config::render.snow = Config::render.sharpness = Config::render.smaa = Config::render.crowd = 0;
+        Config::render.snow = Config::render.sharpness = Config::render.smaa = Config::render.crowd = Config::render.filter = 0;
     }
     if (const std::wstring adapter = readString(ini, L"Debug", L"Adapter", L""); !adapter.empty())
     {

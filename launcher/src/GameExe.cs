@@ -79,13 +79,13 @@ namespace SacraAncaria
         }
 
         // The game's own program, beside the wrong one under another name: whoever put PureHD in its place often kept it like that. Only the ones of Steam and GOG, whole;
-        // Testapp.exe is Steam's, and is always there.
+        // Testapp.exe is Steam's, and is always there; Engine.Copy is ours.
         public static string Twin(Manifest m, string game)
         {
             try
             {
                 foreach (var f in new DirectoryInfo(game).GetFiles())
-                    if (m.originals != null && m.originals.Contains(f.Length) && !new[] { "Sacred.exe", "Testapp.exe" }.Contains(f.Name, StringComparer.OrdinalIgnoreCase) && m.exes.Exists(e => e.stamp == Util.PeStamp(f.FullName)) && !Has(Util.Read(f.FullName), "phd.dll")) return f.Name;
+                    if (m.originals != null && m.originals.Contains(f.Length) && !new[] { "Sacred.exe", "Testapp.exe", Engine.Copy }.Contains(f.Name, StringComparer.OrdinalIgnoreCase) && m.exes.Exists(e => e.stamp == Util.PeStamp(f.FullName)) && !Has(Util.Read(f.FullName), "phd.dll")) return f.Name;
             }
             catch (IOException) { } catch (UnauthorizedAccessException) { } catch (ArgumentException) { }
             return null;

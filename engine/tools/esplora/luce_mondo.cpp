@@ -38,4 +38,12 @@ void Gioco::Light::tell(FILE* out, int frame)
         std::fprintf(out, "%d %u %.3f %.3f %.3f %.2f %.3f %.3f %.3f %.3f %.3f %.3f %.3f\n", frame, i, l.x, l.row, l.height, l.radius, l.red, l.green, l.blue,
             l.phase, l.casts, g.light.originX, g.light.originY);
     }
+    if (std::getenv("ANCARIA_CASTS"))        // the trees that throw a shadow, too: their number is 1000 and more
+    {
+        for (size_t i = 0; i < g.casts.size(); ++i)
+        {
+            const DDrawRhi::Luce::Cast& c = g.casts[i];
+            std::fprintf(out, "%d %u %.3f %.3f %.3f %.0f 0 0 0 0 0 %.3f %.3f\n", frame, static_cast<uint32_t>(1000 + i), c.x, c.row, c.size, c.cell, g.light.originX, g.light.originY);
+        }
+    }
 }

@@ -7,6 +7,8 @@
 #include "display/resolution.h"
 #include "display/zoom.h"
 #include "overlay/overlay.h"
+#include "game/movie.h"
+#include "game/screenshot.h"
 #include "render/world_light.h"
 #include "render/world_map.h"
 #include "sacred/render.h"
@@ -41,7 +43,7 @@ namespace
     enum class At { Free, Doing, Resting, Picturing } g_at = At::Free;
     double g_time = 0.0, g_sent = 0.0, g_rest = 0.0;
     int g_times = 0;                    // sent
-    bool g_jumped = false, g_seen = false;
+    bool g_jumped = false, g_seen = false, g_showing = false;
     double g_x = 0.0, g_y = 0.0;        // the middle of the view at the last frame, the world's pixels
 
     void readMore(double seconds)
@@ -101,6 +103,10 @@ bool TourGuide::on()
 
 bool TourGuide::onFrame(bool world, double seconds)
 {
+    if (g_showing)
+    {
+        return true;        // a picture of the film
+    }
     readMore(seconds);
     double zoom = 1.0;
     if (double x = 0.0, y = 0.0; world && WorldLight::middle(x, y, zoom))
@@ -201,7 +207,7 @@ bool TourGuide::onFrame(bool world, double seconds)
         }
         else if (is(s, "key") || is(s, "shift"))
         {
-            done = g_time > 0.12;
+            done = g_time > 0.12 && g_times > 3;        // at fewer than eight pictures a second that is one alone, and the game misses it
             if (first || done)
             {
                 if (is(s, "shift"))
@@ -209,16 +215,26 @@ bool TourGuide::onFrame(bool world, double seconds)
                     Inject::hold(VK_SHIFT, !done);
                 }
                 Inject::key(static_cast<int>(s.a), !done);
-                ++g_times;
             }
+            ++g_times;
         }
         else if (is(s, "down") || is(s, "up"))
         {
             Inject::hold(static_cast<int>(s.a), is(s, "down"));
         }
+        else if (is(s, "film") || is(s, "whole"))
+        {
+            g_showing = true;
+            Movie::show(s.text.substr(std::min(s.text.size(), s.text.find(' ') + 1)).c_str(), is(s, "whole"));
+            g_showing = false;
+        }
         else if (is(s, "trace"))    // [Debug] UiTrace: the next frame of the interface, as with Scroll Lock
         {
             UiCanvas::traceNext();
+        }
+        else if (is(s, "series"))
+        {
+            Screenshot::series("series", static_cast<int>(s.a));
         }
         else if (is(s, "sky"))      // [Render] SkyShade from here on: the same spot with it and without
         {

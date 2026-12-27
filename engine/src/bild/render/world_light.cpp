@@ -40,6 +40,7 @@
 #include "render/snowfall.h"
 #include "render/rain_sound.h"
 #include "render/storm.h"
+#include "render/filter.h"
 #include "render/weather.h"
 #include "rhi/rhi.h"
 #include "engine/sacred_addr.h"
@@ -125,6 +126,9 @@ namespace
         float stillX = 0.0f, stillY = 0.0f;
         double since = 0.0;
         float melted = 0.0f;
+        float lit = 1.0f;           // it comes and goes within a few frames, not in one
+        float share = 0.0f;         // of its light, among the fires close by; 0: not known yet
+        bool taken = false;         // found again in this frame
     };
 
     // Where one of them has burned for long: a campfire, known again when the hero comes back.
@@ -163,6 +167,12 @@ namespace
         std::vector<int32_t> fromStatics;
         std::vector<std::string> tableLights;   // the others, for the log
         std::vector<Moving> moving, before;
+        struct
+        {
+            uint32_t id = 0;
+            bool under = false;
+            float times = 0.0f;         // how many times as wide as the least the game gives; 0: not seen yet
+        } hero;
         std::vector<Fire> fires;
         uint32_t phases = 0;
         double meltedAt = 0.0;
@@ -187,7 +197,7 @@ namespace
         bool blows = false;         // a wind bends the plants of this frame
         int day = 0;
         double minute = -1e9;       // of the game's calendar, in the last frame (calendarNow)
-        double slips = 0.0, drift = 0.0;            // Luce::View's
+        double slips = 0.0, drift = 0.0, fell = 0.0;        // Luce::View's
         float windBefore = 0.0f, clockBefore = 0.0f;
 
         bool logged = false, dungeonLogged = false, eyeLogged = false;
@@ -504,7 +514,8 @@ namespace
         w.stroll.shownY = w.stroll.cameraY - w.shiftY / art;
         w.stroll.drawnX += w.restX / art;       // on the screen: the followed one has the rest too
         w.stroll.drawnY += w.restY / art;
-        device->shiftWorld(w.shiftX, w.shiftY);
+        const double at[2] = {corner ? corner[0] * art - w.shiftX : 0.0, corner ? corner[1] * art - w.shiftY : 0.0};        // the picture's corner, as endFrame() has it
+        device->shiftWorld(w.shiftX, w.shiftY, corner ? at : nullptr);
     }
 
     DDrawRhi::Device* deviceNow()
@@ -605,6 +616,28 @@ namespace
             return false;
         }
         return g.light.cover * Snowfall::takes(static_cast<float>(48.0 * (column - row)), static_cast<float>(24.0 * (column + row))) > 0.55f;
+    }
+
+    // Where the hero stands, in the world's pixels from the middle of the picture: the place the game takes for the hero's light (0x41B200).
+    struct Feet
+    {
+        uint32_t id = 0;            // 0: no hero, or it is not known where the picture is
+        bool twice = false;         // one of the two heroes whose light is twice as wide under the sky
+        float x = 0.0f, y = 0.0f;
+    };
+
+    Feet heroFeet()
+    {
+        constexpr double kTile = 53.66563;
+        cObjectManager* objects = FrameHooks::engine() && Addr::g_pObjectManager.address ? cObjectManager::instance() : nullptr;
+        const cObject* hero = objects ? objects->hero() : nullptr;
+        double x = 0.0, y = 0.0, zoom = 1.0;
+        if (!hero || !WorldLight::middle(x, y, zoom))
+        {
+            return {};
+        }
+        const double column = hero->x / kTile, row = hero->y / kTile;
+        return {hero->id, hero->type == 5 || hero->type == 7, static_cast<float>(48.0 * (column - row) - x), static_cast<float>(24.0 * (column + row) - y - 24.5)};
     }
 
     // The game's camera on its models, as the frame's pixels: x and y of a point are eye[..] times (x, y, z, 1). It looks straight along one
@@ -722,6 +755,7 @@ namespace
                 const double column = object->x / 53.66563, row = object->y / 53.66563;
                 place.x = 48.0 * (column - row);
                 place.y = 24.0 * (column + row);
+                place.roofed = WorldLight::underRoof(place.x, place.y);
                 Smoke::Mouth mouth;
                 if (Smoke::alive(type) && Footprints::mouth(place, mouth))
                 {
@@ -748,8 +782,10 @@ namespace
     {
         const float w = Resolution::width() * g.scale, h = Resolution::height() * g.scale;
         const float y = lamp.row - lamp.height;
-        const float dx = std::max({-lamp.x, lamp.x - w, 0.0f}), dy = std::max({-lamp.row, y - h, 0.0f});
-        if (!(lamp.radius > 1.0f) || dx * dx + 4.0f * dy * dy > lamp.radius * lamp.radius)
+        // As far as luce.hlsl's Riquadri has it reach: over the ground half as far, but a wall above it is lit all the way up. Left out too soon, a lamp
+        // below the picture lit the house over it all at once (27/12/2026).
+        const float dx = std::max({-lamp.x, lamp.x - w, 0.0f}), dy = std::max({-y, y - h, 0.0f});
+        if (!(lamp.radius > 1.0f) || dx * dx + 0.857f * dy * dy > lamp.radius * lamp.radius)
         {
             return;         // it doesn't reach the picture
         }
@@ -760,11 +796,102 @@ namespace
     constexpr int32_t kSparkling = 400;     // the light the game has at a crystal's foot, under its sparkles
     constexpr float kSparkles = 0.95f;      // how far such a crystal shines, by the width of that light
 
+    // The candles of a room, under a roof or under the ground. Two are as bright as they are; from the third on they share: every one adds a little
+    // less than the last, or five of them turn a room to gold.
+    class Candles
+    {
+    public:
+        void begin(double now)
+        {
+            m_passed = static_cast<float>(std::clamp(now - m_now, 0.0, 0.25));
+            m_now = now;
+            m_all.clear();
+        }
+        // All there are, whether their light reaches the picture or not; two at one lantern are one. In the game's pixels.
+        void add(float x, float row, float height)
+        {
+            const One one = {x, row, height};
+            if (std::find_if(m_all.begin(), m_all.end(), [&](const One& o) { return beside(o, one); }) == m_all.end())
+            {
+                m_all.push_back(one);
+            }
+        }
+        float share(uint32_t id, float x, float row, float height)
+        {
+            const One one = {x, row, height};
+            float many = 1.0f;
+            for (const One& o : m_all)
+            {
+                const float t = beside(o, one) ? 0.0f : std::clamp((420.0f - std::hypot(o.x - x, 2.0f * (o.row - row))) / 240.0f, 0.0f, 1.0f);
+                many += t * t * (3.0f - 2.0f * t);
+            }
+            const float due = many > 2.0f ? std::pow(2.0f / many, 0.7f) : 1.0f;
+            // One that the picture takes in as it moves doesn't dim the others with a jump.
+            Shown& s = m_shown[id];
+            s.much = m_now - s.last < 1.0 ? s.much + std::clamp(due - s.much, -0.8f * m_passed, 0.8f * m_passed) : due;
+            s.last = m_now;
+            if (m_shown.size() > 2048)
+            {
+                std::erase_if(m_shown, [&](const auto& one) { return m_now - one.second.last > 1.0; });
+            }
+            return s.much;
+        }
+
+    private:
+        struct One
+        {
+            float x, row, height;
+        };
+        static bool beside(const One& a, const One& b)
+        {
+            return std::abs(a.x - b.x) < 40.0f && std::abs(a.row - b.row) < 40.0f && std::abs((a.row - a.height) - (b.row - b.height)) < 40.0f;
+        }
+        struct Shown
+        {
+            float much = 1.0f;
+            double last = -10.0;
+        };
+        std::vector<One> m_all;
+        std::unordered_map<uint32_t, Shown> m_shown;
+        double m_now = 0.0;
+        float m_passed = 0.0f;
+    } g_candles;
+
+    // Luce::Lamp::wall of the map's own lights, read once from every picture of it: a wall comes into the picture together with its torch, and until then
+    // the torch stood in it. Where on the map, in the game's pixels; below 0: none of them.
+    float wallOf(double x, double y)
+    {
+        struct Hung
+        {
+            int32_t x, y;
+            uint8_t wall;
+        };
+        static constexpr Hung kHung[] = {
+#include "render/lamp_walls.inc"
+        };
+        constexpr double kNear = 5.0;       // the game drawn smaller has them on whole pixels of the screen
+        double nearest = kNear;
+        float wall = -1.0f;
+        const Hung* h = std::lower_bound(std::begin(kHung), std::end(kHung), x - kNear, [](const Hung& a, double at) { return a.x < at; });
+        for (; h != std::end(kHung) && h->x <= x + kNear; ++h)
+        {
+            if (const double d = std::max(std::abs(h->x - x), std::abs(h->y - y)); d < nearest)
+            {
+                nearest = d;
+                wall = static_cast<float>(h->wall);
+            }
+        }
+        return wall;
+    }
+
     void gatherLamps(const uint8_t* light, Luce::View& v)
     {
         static std::vector<Candidate> s_all;
+        static std::vector<uint32_t> s_ids;     // of the first ones of s_all: whose light they are
         s_all.clear();
+        s_ids.clear();
         const float s = g.scale / g.zoom;       // target pixels per pixel of the game
+        g_candles.begin(secondsNow());
 
         // The game's lights at static objects. A flame (a miniature) shines where it is drawn, an invisible light from the
         // lantern drawn nearest to it; the lantern also tells where the ground under the light is.
@@ -812,6 +939,11 @@ namespace
                 lamp.green *= 0.5f;
                 lamp.blue *= 0.5f;
             }
+            const bool inside = v.dungeon || (g.haveOrigin && WorldLight::underRoof((lamp.x + v.originX) / v.art, (lamp.row + v.originY) / v.art));
+            if (inside)
+            {
+                g_candles.add(lamp.x / s, lamp.row / s, lamp.height / s);
+            }
             // Candles beside each other, two lights at one lantern: one light, as strong as the strongest.
             const auto same = std::find_if(s_all.begin(), s_all.end(), [&](const Candidate& c) {
                 return std::abs(c.lamp.x - lamp.x) < 40.0f * s && std::abs(c.lamp.row - lamp.row) < 40.0f * s &&
@@ -823,6 +955,18 @@ namespace
                 continue;
             }
             add(s_all, lamp, false);
+            if (s_all.size() > s_ids.size())
+            {
+                s_ids.push_back(inside ? f.id : 0);
+            }
+        }
+        for (size_t i = 0; i < s_ids.size(); ++i)
+        {
+            Luce::Lamp& lamp = s_all[i].lamp;
+            const float share = s_ids[i] ? g_candles.share(s_ids[i], lamp.x / s, lamp.row / s, lamp.height / s) : 1.0f;
+            lamp.red *= share;
+            lamp.green *= share;
+            lamp.blue *= share;
         }
 
         // What shines by itself lights what is around it, in its color. Where the game has a light for it, that one takes the
@@ -868,8 +1012,6 @@ namespace
         }
 
         // The rest of the game's table: the hero, the spells, the fires.
-        g.before.swap(g.moving);
-        g.moving.clear();
         if (g.offsetBad)
         {
             if (++g.wrongFrames == 120)
@@ -893,39 +1035,76 @@ namespace
             g.wrongFrames = 0;
         }
         g.tableLights.clear();
-        if (!g.tableWrong && !g.offsetBad && tableFilled(light))
+        if (!tableFilled(light))
         {
+            g.moving.clear();
+        }
+        else if (!g.tableWrong && !g.offsetBad)
+        {
+            g.before.swap(g.moving);
+            g.moving.clear();
             const float halfW = 0.5f * Resolution::width(), halfH = 0.5f * Resolution::height();
             const float level = light[0x9E0C] ? 1.0f : std::clamp(*reinterpret_cast<const int32_t*>(light + 0x12E54), 0, 255) / 255.0f;
             const int32_t count = std::min(tableCount(light), 1024);
-            // Whoever goes with the hero has a light half as wide as the hero's. Under the sky the hour tells the two widths, 2000 and
-            // 1000 at dusk, 600 and 300 in the night: so the hero is known whoever stands in the middle.
-            const int32_t along = light[0x9E0C] ? 0 : static_cast<int32_t>(1000.0f - 700.0f * level);
+            // The game gives a light to the hero and to whoever goes along, and says how wide (0x54A7B0): 200 underground; under the sky the
+            // hour tells, 1000 at dusk and 300 in the night, twice that for two of the eight heroes; half as much again with a torch, and more
+            // with what widens the sight. The hero's is the one of that width at the hero's feet. The place alone doesn't tell: a spell that
+            // goes along (a battle mage's Purgatory) is at the feet too, a pixel nearer in one frame and a pixel farther in the next, and
+            // each time the hero's own light burnt for a frame like a bonfire three times as wide.
+            const bool under = light[0x9E0C] != 0;
+            const Feet feet = heroFeet();
+            const int32_t least = under ? 200 : static_cast<int32_t>(1000.0f - 700.0f * level), usual = feet.twice && !under ? 2 * least : least;
+            const auto about = [](int32_t a, int32_t b) { return std::abs(a - b) <= 4; };
+            if (g.hero.id != feet.id || g.hero.under != under)
+            {
+                g.hero = {feet.id, under, 0.0f};
+            }
+            const auto fits = [&](int32_t radius) {
+                const float r = static_cast<float>(radius);
+                return g.hero.times > 0.0f && std::abs(r - g.hero.times * static_cast<float>(least)) <= 4.0f + 0.01f * r ? 3
+                    : about(radius, usual) ? 2 : radius >= least - 4 ? 1 : 0;
+            };
             int32_t hero = -1;
-            float heroAt = 170.0f;
-            bool sure = false;
+            float heroX = 0.0f, heroY = 0.0f;
             const auto place = [&](int32_t i, float& x, float& y) {
                 const int32_t* e = tableEntry(light, i);
                 x = static_cast<float>(e[0]) - g.offsetX - halfW;      // from the middle of the view, in the game's pixels
                 y = static_cast<float>(e[1]) - g.offsetY - halfH;
             };
             const auto fromStatic = [&](int32_t i) { return std::binary_search(g.fromStatics.begin(), g.fromStatics.end(), i); };
-            for (int32_t i = 0; i < count; ++i)
+            // At the feet; where nothing is there, or it isn't known where they are, near the middle of the picture.
+            for (int by = feet.id ? 0 : 1, best = -1; by < 2 && hero < 0; ++by)
             {
-                float x, y;
-                place(i, x, y);
-                const float d = std::abs(x) + std::abs(y);
-                const int32_t radius = tableEntry(light, i)[2];
-                const bool heros = along && std::abs(radius - 2 * along) <= 24;
-                if (radius >= 150 && d < 170.0f && (heros > sure || (heros == sure && d < heroAt)) && !fromStatic(i))
+                float nearest = by ? 170.0f : 60.0f;
+                for (int32_t i = 0; i < count; ++i)
                 {
-                    heroAt = d;
+                    const int32_t radius = tableEntry(light, i)[2], how = fits(radius);
+                    float x, y;
+                    place(i, x, y);
+                    const float d = by ? std::abs(x) + std::abs(y) : std::abs(x - feet.x) + std::abs(y - feet.y);
+                    if (radius < 150 || d >= (by ? 170.0f : 60.0f) || (by && feet.id && how < 2) || how < best || (how == best && d >= nearest) || fromStatic(i))
+                    {
+                        continue;
+                    }
+                    best = how;
+                    nearest = d;
                     hero = i;
-                    sure = heros;
+                    heroX = x;
+                    heroY = y;
                 }
             }
-            const int32_t wide = hero >= 0 ? tableEntry(light, hero)[2] : along ? 2 * along : -100;
+            const int32_t wide = hero >= 0 ? tableEntry(light, hero)[2] : usual;
+            if (hero >= 0 && wide >= least - 4)
+            {
+                g.hero.times = static_cast<float>(wide) / static_cast<float>(least);
+            }
             const double now = secondsNow();
+            const float passed = static_cast<float>(std::clamp(now - g.meltedAt, 0.0, 1.0));
+            // Towards the edges of the picture a crystal's is no wider than its own: none grows all at once as the game takes it in.
+            const auto inside = [&](const Luce::Lamp& l) {
+                const float edge = std::min({l.x, 2.0f * halfW * g.scale - l.x, l.row - 170.0f * s, 2.0f * halfH * g.scale - l.row});
+                return std::clamp(edge / (200.0f * s), 0.0f, 1.0f);
+            };
             for (int32_t i = 0; i < count; ++i)
             {
                 const int32_t radius = tableEntry(light, i)[2];
@@ -939,8 +1118,7 @@ namespace
                 lamp.x = (x / g.zoom + halfW) * g.scale;
                 lamp.row = (y / g.zoom + halfH) * g.scale;
                 const float art = g.scale / g.zoom, wx = (lamp.x + v.originX) / art, wy = (lamp.row + v.originY) / art;
-                const int32_t slack = hero >= 0 && !sure ? 2 : 24;
-                const bool follows = i != hero && (std::abs(2 * radius - wide) <= slack || std::abs(radius - wide) <= slack);
+                const bool follows = i != hero && (about(radius, least) || about(radius, wide) || (under && about(2 * radius, wide)));
                 // A crystal that sparkles has a light of the game too, 400 wide, at its foot; no fire is there. It shines already, in its own
                 // color, and the two together burnt the floor white: one light. The same where the crystal is not in the picture yet.
                 const auto crystal = i == hero || follows ? g.own.end() : std::find_if(g.own.begin(), g.own.end(), [&](const Own& o) {
@@ -952,7 +1130,7 @@ namespace
                     sprintf_s(text, "%s%d at %.0f,%.0f", i == hero ? "the hero's " : follows ? "a companion's " : crystal != g.own.end() ? "a crystal's " : "", radius, wx, wy);
                     g.tableLights.push_back(text);
                 }
-                if (follows && !light[0x9E0C])
+                if (follows && !under)
                 {
                     continue;       // the game lights the way with it; here only the hero does, and who goes along is no lamp
                 }
@@ -961,7 +1139,7 @@ namespace
                     // The hero's own light: it doesn't come from a flame, so it is still and nearly white, in front of the hero
                     // and over the head, wide and soft: it lights the way, it doesn't burn the hero. It grows as the night
                     // falls; underground, where there is no moon, it is stronger, and a companion has a faint one.
-                    const float strength = (light[0x9E0C] ? 0.26f : 0.20f) * level * (i == hero ? 1.0f : 0.35f);
+                    const float strength = (under ? 0.26f : 0.20f) * level * (i == hero ? 1.0f : 0.35f);
                     lamp.row += 46.0f * s;
                     lamp.height = 190.0f * s;
                     lamp.radius = static_cast<float>(radius) * s * 1.35f;
@@ -972,9 +1150,6 @@ namespace
                     add(s_all, lamp, i == hero);
                     continue;
                 }
-                // Towards the edges of the picture it is no wider than the crystal's own: none grows all at once as the game takes it in.
-                const float edge = std::min({lamp.x, 2.0f * halfW * g.scale - lamp.x, lamp.row - 170.0f * s, 2.0f * halfH * g.scale - lamp.row});
-                const float within = std::clamp(edge / (200.0f * s), 0.0f, 1.0f);
                 if (crystal != g.own.end())
                 {
                     const auto its = std::find_if(s_all.begin(), s_all.end(), [&](const Candidate& c) {
@@ -983,21 +1158,35 @@ namespace
                     if (its != s_all.end())
                     {
                         const float wider = static_cast<float>(radius) * s * kSparkles - its->lamp.radius;
-                        its->lamp.radius += std::max(wider, 0.0f) * within;
+                        its->lamp.radius += std::max(wider, 0.0f) * inside(lamp);
                     }
                     continue;
                 }
                 Moving at = {wx, wy, radius};
-                for (const Moving& m : g.before)
+                Moving* was = nullptr;
+                float nearest = 60.0f;
+                for (Moving& m : g.before)
                 {
-                    if (m.radius == radius && std::abs(m.x - wx) + std::abs(m.y - wy) < 60.0f)
+                    const float d = std::abs(m.x - wx) + std::abs(m.y - wy);
+                    if (!m.taken && m.radius == radius && d < nearest)
                     {
-                        at = m;
-                        at.x = wx;
-                        at.y = wy;
-                        break;
+                        was = &m;
+                        nearest = d;
                     }
                 }
+                if (was)
+                {
+                    was->taken = true;
+                    at = *was;
+                    at.taken = false;
+                    at.x = wx;
+                    at.y = wy;
+                }
+                else
+                {
+                    at.lit = passed > 0.0f && passed < 0.25f ? 0.0f : 1.0f;
+                }
+                at.lit = std::min(at.lit + passed / 0.08f, 1.0f);
                 if (at.phase == 0.0f)
                 {
                     at.phase = Luce::Lamp::Glow + static_cast<float>(1 + g.phases++ % 89u) * 7.31f;
@@ -1009,7 +1198,7 @@ namespace
                     at.since = now;
                 }
                 // One that stays where it is, away from the hero, is a fire on the ground: the snow melts around it.
-                const bool wideEnough = radius >= 150 && radius <= 700 && (hero < 0 || std::abs(x) + std::abs(y) > 90.0f);
+                const bool wideEnough = radius >= 150 && radius <= 700 && (hero < 0 || std::abs(x - heroX) + std::abs(y - heroY) > 90.0f);
                 const auto known = std::find_if(g.fires.begin(), g.fires.end(),
                     [&](const Fire& f) { return std::abs(f.x - wx) + std::abs(f.y - wy) < 40.0f; });
                 if (known == g.fires.end() && wideEnough && now - at.since > 4.0)
@@ -1022,14 +1211,40 @@ namespace
                 }
                 const bool burns = known != g.fires.end() || (wideEnough && now - at.since > 0.8);
                 at.melted = known != g.fires.end() && at.since == now ? 1.0f
-                    : std::clamp(at.melted + static_cast<float>(std::min(now - g.meltedAt, 0.1)) * (burns ? 0.8f : -0.5f), 0.0f, 1.0f);
-                lamp.burns = at.melted * std::clamp(0.31f * static_cast<float>(radius), 40.0f, 100.0f) * art;
-                lamp.fire = at.melted;
+                    : std::clamp(at.melted + std::min(passed, 0.1f) * (burns ? 0.8f : -0.5f), 0.0f, 1.0f);
                 g.moving.push_back(at);
+            }
+            // Those that are gone burn down in a quarter of a second.
+            for (Moving& m : g.before)
+            {
+                m.lit -= passed / 0.25f;
+                if (!m.taken && m.lit > 0.0f && passed < 0.25f)
+                {
+                    g.moving.push_back(m);
+                }
+            }
+            for (Moving& at : g.moving)
+            {
+                // Two fires beside each other are as bright as they are; from the third on they share, as the candles of a room do: the flames
+                // a mage leaves behind at every step burnt the sand white and dyed red whoever stood by.
+                float many = 0.0f;
+                for (const Moving& m : g.moving)
+                {
+                    const float t = std::clamp((200.0f - std::hypot(m.x - at.x, 2.0f * (m.y - at.y))) / 100.0f, 0.0f, 1.0f);
+                    many += m.lit * t * t * (3.0f - 2.0f * t);
+                }
+                const float due = many > 2.0f ? std::pow(2.0f / many, 0.85f) : 1.0f;
+                at.share = at.share > 0.0f ? at.share + std::clamp(due - at.share, -2.0f * passed, 2.0f * passed) : due;
+                const float art = g.scale / g.zoom, radius = static_cast<float>(at.radius);
+                Luce::Lamp lamp = {};
+                lamp.x = at.x * art - v.originX;
+                lamp.row = at.y * art - v.originY;
+                lamp.burns = at.melted * std::clamp(0.31f * radius, 40.0f, 100.0f) * art;
+                lamp.fire = at.melted;
                 // The wider, the softer: a glow over a whole square is no bonfire. Sparkles without their crystal are fainter still.
-                const float strength = std::min(1.0f, 320.0f / static_cast<float>(radius)) * (radius == kSparkling ? 0.4f * within : 1.0f);
+                const float strength = std::min(1.0f, 320.0f / radius) * (at.radius == kSparkling ? 0.4f * inside(lamp) : 1.0f) * at.lit * at.share;
                 lamp.height = 40.0f * s;
-                lamp.radius = static_cast<float>(radius) * s * 1.6f;
+                lamp.radius = radius * s * 1.6f;
                 lamp.red = 1.0f * strength;
                 lamp.green = 0.42f * strength;
                 lamp.blue = 0.11f * strength;
@@ -1068,6 +1283,7 @@ namespace
         {
             v.lamp[i] = s_all[i].lamp;
             v.lamp[i].casts = i < Luce::casters() ? stays(i, Luce::casters(), 0.2f) : 0.0f;
+            v.lamp[i].wall = g.haveOrigin ? wallOf((v.lamp[i].x + v.originX) / v.art, (v.lamp[i].row + v.originY) / v.art) : -1.0f;
             const float k = stays(i, Luce::kLamps, 0.1f);
             v.lamp[i].red *= k;
             v.lamp[i].green *= k;
@@ -1231,7 +1447,8 @@ namespace
         s_off = !on;
     }
 
-    // [Render] LuceKey: each press turns the light off and on again, the picture before and after; with Shift the weather goes on to the next (weather.h).
+    // [Render] LuceKey: each press turns the light off and on again, the picture before and after; with Shift the weather goes on to the next (weather.h),
+    // with Ctrl the look the world is given (filter.h), which there is without the light too.
     bool offByKey()
     {
         static bool s_down = false;
@@ -1261,11 +1478,15 @@ namespace
         const bool down = Focus::window() && Focus::foreground() && (held || (tapped && fresh));
         if (down && !s_down)
         {
-            if (Focus::keyDown(VK_SHIFT))
+            if (Focus::keyDown(VK_CONTROL))
+            {
+                Filter::next(Language::ofOurs(Language::code()));
+            }
+            else if (g.on && Focus::keyDown(VK_SHIFT))
             {
                 Weather::next(!s_off, Language::ofOurs(Language::code()));
             }
-            else
+            else if (g.on)
             {
                 choose(s_off);
                 LOG("Luce: {} by its key", s_off ? "off" : "on");
@@ -1381,12 +1602,19 @@ bool WorldLight::weather()
     return g.shown;
 }
 
+bool WorldLight::underRoof(double x, double y)
+{
+    const Tile* const tile = g.view ? g.view->tileAt(static_cast<int>(std::floor(0.5 * (x / 48.0 + y / 24.0))), static_cast<int>(std::floor(0.5 * (y / 24.0 - x / 48.0)))) : nullptr;
+    return tile && (tile->marks & 1) != 0;
+}
+
 float WorldLight::beginFrame(cWorldView* view, IDirect3DDevice7* device, float worldScale)
 {
     g.asked = g.active = g.shown = false;
     WorldLabels::beside(0.0f, 0.0f);
     DeviceProxy* proxy = DeviceProxy::instance();
-    if (!g.on || offByKey() || !Config::render.luce || !view || !proxy || device != proxy || !GroundMesh::enabled() || !(view->zoom > 0.05f) || !lightObject() ||
+    const bool off = offByKey();
+    if (!g.on || off || !Config::render.luce || !view || !proxy || device != proxy || !GroundMesh::enabled() || !(view->zoom > 0.05f) || !lightObject() ||
         (g_again > 0.0 && secondsNow() < g_again))
     {
         g_unlit = true;
@@ -1435,8 +1663,9 @@ void WorldLight::began(bool lit, bool starved)
     g_failed = 0;
     const auto size = [](int x) { return g.scale < 1.0f ? Luce::inner(x, g.scale) : static_cast<int>(std::lround(static_cast<float>(x) * g.scale)); };
     const Luce::Box picture = {0, 0, size(Resolution::width()), size(Resolution::height())}, all = Luce::drawn(picture, g.scale / g.zoom, std::min(g.scale, 1.0f));
-    g.edges = {static_cast<float>(-all.left) / g.scale, static_cast<float>(-all.top) / g.scale,
-        static_cast<float>(all.right - picture.right) / g.scale, static_cast<float>(all.bottom - picture.bottom) / g.scale};
+    constexpr int kMore = Luce::kSettle - 1;        // the picture may begin that much further in its target
+    g.edges = {static_cast<float>(kMore - all.left) / g.scale, static_cast<float>(kMore - all.top) / g.scale,
+        static_cast<float>(all.right - picture.right + kMore) / g.scale, static_cast<float>(all.bottom - picture.bottom + kMore) / g.scale};
     g.haveOrigin = false;
     g.placed = false;
     g.eyeKnown = false;
@@ -1483,7 +1712,21 @@ int WorldLight::rowsAbove()
 
 int WorldLight::tilesLeft()
 {
-    return g.active ? std::max(0, static_cast<int>(std::ceil(g.edges.left * g.zoom / 96.0f)) + 1 - 6) : 0;
+    // The game's own begin 6 of them to the left. The biggest trees reach over five to the right of theirs: with one more only, their shadows lay in
+    // the picture still when they were no longer drawn, and went out at once (27/12/2026).
+    return g.active ? std::max(0, static_cast<int>(std::ceil(g.edges.left * g.zoom / 96.0f)) + 6 - 6) : 0;
+}
+
+int WorldLight::liquidRight()
+{
+    return g.active ? static_cast<int>(std::ceil(g.edges.right * g.zoom / 96.0f)) : 0;
+}
+
+int WorldLight::detailed(float y, int detail)
+{
+    // A lamp asks how bright the ground around it is, below the view as well: where nobody had walked yet it was black, then there at once, and the lamp
+    // dimmed (27/12/2026). Hills rise up to 128 of the game's pixels.
+    return detail || (g.active && y < (static_cast<float>(Resolution::height()) + g.edges.bottom) * g.zoom + 128.0f) ? 1 : 0;
 }
 
 void WorldLight::beforeRow(const cWorldView* view, const RowPos& pos)
@@ -1493,10 +1736,19 @@ void WorldLight::beforeRow(const cWorldView* view, const RowPos& pos)
         return;
     }
     g.rowY = (pos.y + g.shiftY) / g.zoom;
-    const Sector* sector = pos.sector >= 0 && pos.sector <= 8 && pos.tile >= 0 && pos.tile <= 0xFFF ? view->sectors[pos.sector] : nullptr;
+    // Where the world ends the row begins beside it, in a sector that isn't there: any other of the nine says where that is. Without an origin the waves
+    // of the sea went along with the picture (27/12/2026).
+    const Sector* sector = nullptr;
+    int slot = pos.sector;
+    for (int i = 0; i < 9 && !sector && pos.sector >= 0 && pos.sector <= 8 && pos.tile >= 0 && pos.tile <= 0xFFF; ++i)
+    {
+        slot = (pos.sector + i) % 9;
+        sector = view->sectors[slot];
+    }
     if (sector && !g.haveOrigin)
     {
-        const int column = sector->originX + pos.tile % Sector::size, row = sector->originY + pos.tile / Sector::size;
+        const int column = sector->originX + (pos.sector % 3 - slot % 3) * Sector::size + pos.tile % Sector::size;
+        const int row = sector->originY + (pos.sector / 3 - slot / 3) * Sector::size + pos.tile / Sector::size;
         g.worldX = 48.0 * (column - row) - pos.x - g.shiftX;
         g.worldY = 24.0 * (column + row) - pos.y - g.shiftY;
     }
@@ -1526,6 +1778,14 @@ bool WorldLight::middle(double& x, double& y, double& zoom)
 {
     x = g.worldX + 0.5 * Resolution::width() * static_cast<double>(g.zoom);
     y = g.worldY + 0.5 * Resolution::height() * static_cast<double>(g.zoom);
+    zoom = g.zoom;
+    return g.haveOrigin;
+}
+
+bool WorldLight::corner(double& x, double& y, double& zoom)
+{
+    x = g.worldX;
+    y = g.worldY;
     zoom = g.zoom;
     return g.haveOrigin;
 }
@@ -1590,8 +1850,13 @@ void WorldLight::entriesOf(size_t list, int sum, uint32_t& first, uint32_t& end)
 {
     const float y = static_cast<float>((24.0 * sum - g.worldY) / g.zoom);
     const auto row = std::lower_bound(g.rows.begin(), g.rows.end(), y - 6.0f / g.zoom, [](const Row& r, float at) { return r.y < at; });
+    auto last = row;                    // a row of its own for every tile that is drawn beside the walk (FarTiles)
+    while (last != g.rows.end() && last->y < y + 6.0f / g.zoom)
+    {
+        ++last;
+    }
     first = row != g.rows.begin() ? row[-1].count[list] : 0;
-    end = row != g.rows.end() && row->y < y + 6.0f / g.zoom ? row->count[list] : first;
+    end = last != row ? last[-1].count[list] : first;
 }
 
 void WorldLight::somebody(uint32_t id, float moves, float ground)
@@ -1794,13 +2059,30 @@ void WorldLight::drawn(const Drawing& what, float left, float top, float right, 
     if (what.what & Drawing::Trunk && g.light.roots < Luce::kRoots &&
         Luce::root(root, what.trunk, left * g.scale, top * g.scale, 0.5f * g.scale / g.zoom, row * g.scale) &&
         root.x + root.halfWidth > 0.0f && root.x - root.halfWidth < Resolution::width() * g.scale &&
-        root.row + root.depth > 0.0f && root.row < Resolution::height() * g.scale)
+        root.row + root.depth > 0.0f && root.row < Resolution::height() * g.scale + 68.0f * g.scale / g.zoom)     // snow keeps clear of roots that far below it (luce.hlsl)
     {
         g.light.root[g.light.roots++] = root;
     }
 }
 
-void WorldLight::casts(IDirectDrawSurface7* sheet, float x, float y, float size, uint32_t cell)
+namespace
+{
+    std::vector<uint16_t> g_tall;       // by the number of the drawing, the game's pixels; 0: not seen yet
+}
+
+void WorldLight::stood(uint32_t number, float height)
+{
+    if (number < 0x10000 && height > 1.0f && height < 4096.0f)
+    {
+        if (number >= g_tall.size())
+        {
+            g_tall.resize(size_t(number) + 1024);
+        }
+        g_tall[number] = static_cast<uint16_t>(height);
+    }
+}
+
+void WorldLight::casts(IDirectDrawSurface7* sheet, float x, float y, float size, uint32_t cell, uint32_t number)
 {
     static int s_tries = 0;
     if (!Luce::outlined() && sheet && s_tries < 8)
@@ -1840,6 +2122,11 @@ void WorldLight::casts(IDirectDrawSurface7* sheet, float x, float y, float size,
     }
     if (g.casts.size() < Luce::kCasts && cell < Luce::kOutlines)
     {
+        const float drawn = 2.0f * size * g.zoom * Luce::outlineHeight(cell);
+        if (number < g_tall.size() && g_tall[number] && drawn > 1.0f)
+        {
+            size *= std::clamp(g_tall[number] / drawn, 0.6f, 1.6f);
+        }
         g.casts.push_back({x * g.scale, y * g.scale, size * g.scale, static_cast<float>(cell)});
     }
 }
@@ -1950,7 +2237,7 @@ namespace
     }
 
     // What the sky does. The game moves its numbers slowly (a rain takes half a minute to fall in full); the ground gets wet in
-    // about as long and takes some two minutes to dry. `anew`: the calendar has leapt (a game loaded, the light off for long): what lies on the ground
+    // about as long and takes a little more than a minute to dry. `anew`: the calendar has leapt (a game loaded, the light off for long): what lies on the ground
     // is what this weather would have left there by now.
     void weatherNow(const uint8_t* light, Luce::View& v, float passed, bool anew)
     {
@@ -1975,7 +2262,7 @@ namespace
         // Ancaria's own snowfalls. Where one comes down the game's rain is snow too.
         const Weather::Kind asked = Weather::asked();
         const Snowfall::Wish wish = asked == Weather::Natural ? Snowfall::Wish::Calendar : asked == Weather::Snow ? Snowfall::Wish::Snow
-            : asked == Weather::Blizzard ? Snowfall::Wish::Blizzard : Snowfall::Wish::None;
+            : asked == Weather::Blizzard ? Snowfall::Wish::Blizzard : asked == Weather::Fog ? Snowfall::Wish::Lies : Snowfall::Wish::None;
         const float step = std::clamp(passed, 0.0f, 5.0f);      // the world stood still for the rest of it
         const Snowfall::Sky& snow = Snowfall::now(static_cast<Snowfall::Mode>(Config::render.snow), g.minute, step, anew, wish, v.snow);
         const float snows = snow.falls * here;
@@ -1988,22 +2275,30 @@ namespace
         v.snow = std::max({v.snow, snows, v.rain * turned});
         v.rain *= 1.0f - turned;
         v.overcast = std::max(std::min(v.rain * 2.5f, 1.0f), 0.8f * std::min(v.snow * 2.5f, 1.0f));
+        // A downpour, the kind that brings lightning (storm.cpp), comes out of black clouds.
+        const float pours = std::clamp((v.rain - 0.62f) / 0.30f, 0.0f, 1.0f);
+        v.gloom = pours * pours * (3.0f - 2.0f * pours);
         // Under the ground it goes on raining, or drying, up there.
         const float drops = v.dungeon ? sky.rain : v.rain;
         const bool falls = drops > 0.02f;
-        g.wet = anew ? (falls ? 1.0f : 0.0f) : std::clamp(g.wet + step * (falls ? (0.4f + drops) / 25.0f : -1.0f / 120.0f), 0.0f, 1.0f);
+        g.wet = anew ? (falls ? 1.0f : 0.0f) : std::clamp(g.wet + step * (falls ? (0.4f + drops) / 25.0f : -1.0f / 75.0f), 0.0f, 1.0f);
         v.wet = v.dungeon ? 0.0f : g.wetHeld >= 0.0 ? static_cast<float>(g.wetHeld) : g.wet;
         // The drops lean from the world's origin on, thousands of pixels from here, and the flakes drift as long as their clock goes (luce.hlsl): with a
         // wind that changes all of them would fly off to the side. What it changes is made up for in the middle of the picture; and harder than the
-        // game ever has it, it carries the flakes along.
+        // game ever has it, it carries the flakes along, and hurls them down.
         const float clock = std::fmod(v.seconds, 1021.0f);
         g.slips = anew || v.rain <= 0.0f ? 0.0 : g.slips + (v.originY + 0.5 * h) / (0.5 * v.art) * (v.wind - g.windBefore);
-        g.drift = anew || v.snow <= 0.0f || clock < g.clockBefore ? static_cast<double>(v.wind) * clock
-            : g.drift + std::clamp(passed, 0.0f, 0.25f) * v.wind * (1.0f + 10.0f * std::max(std::abs(v.wind) - 0.26f, 0.0f));
+        const float harder = std::max(std::abs(v.wind) - 0.26f, 0.0f), moment = std::clamp(passed, 0.0f, 0.25f);
+        const bool begins = anew || v.snow <= 0.0f || clock < g.clockBefore;
+        v.driftPace = v.wind * (1.0f + 10.0f * harder);
+        v.fallPace = 5.0f * harder;
+        g.drift = begins ? static_cast<double>(v.wind) * clock : g.drift + moment * v.driftPace;
+        g.fell = begins ? 0.0 : g.fell + moment * v.fallPace;
         g.windBefore = v.wind;
         g.clockBefore = clock;
         v.slips = static_cast<float>(g.slips);
         v.drift = static_cast<float>(g.drift);
+        v.fell = static_cast<float>(g.fell);
         RainSound::now(v.rain);
         const Storm::Flash flash = Storm::now(v.rain, passed, asked == Weather::Thunder && !v.dungeon);
         v.flash = v.dungeon ? 0.0f : flash.bright;
@@ -2119,7 +2414,9 @@ const Luce::View* WorldLight::endFrame()
             {
                 others += (others.empty() ? "; the game's: " : ", ") + one;
             }
-            LOG("Luce: {:.2f} h, {} lamps, {} roots, {} prints in the snow, {} smokes, {:.3f} ms on the graphics card{}", v.hour, v.lamps, v.roots, v.prints, v.puffs, Luce::milliseconds(), others);
+            const auto known = std::count_if(v.lamp, v.lamp + v.lamps, [](const Luce::Lamp& l) { return l.wall >= 0.0f; });
+            LOG("Luce: {:.2f} h, {} lamps ({} of the map's list), {} roots, {} prints in the snow, {} smokes, {:.3f} ms on the graphics card{}", v.hour, v.lamps, known, v.roots,
+                v.prints, v.puffs, Luce::milliseconds(), others);
         }
     }
     return &v;

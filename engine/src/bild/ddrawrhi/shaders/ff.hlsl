@@ -69,6 +69,7 @@ DrawConstants unpackDraw(uint4 a, uint4 b, uint c)
 #define DRAW draw
 #endif
 
+#define EXTRA_ADDITIVE (1u << 13)       // one of alphaArgs' spare bits (device.cpp): the draw adds to the target
 #define vsBase DRAW.vsBase
 #define boneBase DRAW.boneBase
 
@@ -257,7 +258,7 @@ struct VSOut
     // A plant in the wind: the row it stands on (target pixels), how far the wind bends it now, where the wave in its leaves is, and how
     // far that goes (the game's pixels; below zero a bush). 0: it doesn't move.
     nointerpolation float4 wind : WIND;
-    float2 went : WENT;         // a model whose last pose is known (ground.w): how far this point of it went since then, in target pixels
+    float2 went : WENT;         // a model whose last pose is known (ground.w): how far this point of it went since then, in target pixels; a plant: when its leaves stir
 #endif
 };
 
@@ -307,7 +308,6 @@ float2 texCoord(uint stage, VSIn v)
 #define KIND_CLIFF 12       // as KIND_FLAT, but it shows something upright: a cave's mouth in a cliff (render/cliffs.h)
 #define LOWER 100000.0      // on ground.x: not the tile's row, but how much lower the line of the relief lies
 #define KIND_MODEL 9
-#define MODEL_BIAS -0.8
 #endif
 
 #ifdef GROUND_WALL
@@ -514,7 +514,8 @@ VSOut vsMain(VSIn v)
             o.ground.x = (what & 0x40) != 0 ? LOWER + (float)(v.specular & 0x1FFF) * depthMap.z
                 : ((float)(v.specular & 0xFFFF) - 16384.0) * 0.5 * (kind == KIND_WATER ? 1.0 : depthMap.z) + (kind == KIND_WATER ? 0.0 : frameAt.y);
             o.ground.z = (float)kind + (inside ? 0.25 : 0.0);
-            still = kind != KIND_WATER && kind != KIND_LAVA;
+            // Of the lava's kind the lava, no flame (world_statics.cpp). What only adds its light goes over the newest picture as it is (luce.hlsl's Aria).
+            still = kind != KIND_WATER && (kind != KIND_LAVA || (v.specular & 0xFFFF) < 0x3000) && (DRAW.alphaArgs & EXTRA_ADDITIVE) == 0;
             if (still && (what & 0x40) == 0)
                 o.ground.x += frameAt.w;
             o.glow = cliff ? 1.0 : 0.0;
@@ -544,7 +545,8 @@ VSOut vsMain(VSIn v)
                 const float gust = 0.62 + 0.38 * sin(vento.w - when), sways = 0.62 * sin(vento.y + 3.0 * when) + 0.38 * sin(vento.z + 5.0 * when);
                 o.wind.x = ((float)(code & 8191) * 0.5 - 1024.0) * depthMap.z + frameAt.y + frameAt.w;
                 o.wind.y = vento.x * gust * (0.35 + sways) * (plant == 1 ? 1.5 : plant == 4 ? 1.2 : 0.8);
-                o.wind.z = 2.0 * vento.z + 7.0 * when - (v.position.z * depthMap.z + frameAt.x + frameAt.z) * (0.165 / depthMap.w);
+                o.went.x = 2.0 * vento.z + 7.0 * when;
+                o.wind.z = o.went.x - (v.position.z * depthMap.z + frameAt.x + frameAt.z) * (0.165 / depthMap.w);
                 o.wind.w = abs(vento.x) * (0.5 + 0.5 * gust) * (plant == 1 ? 0.35 : plant == 2 ? 0.10 : -0.35) - (plant == 4 ? 8.0 : 0.0);     // over 4 below zero: a flower, see bends()
             }
         }
@@ -576,8 +578,8 @@ VSOut vsMain(VSIn v)
 #ifdef GROUND_WALL
     const bool still = true;
 #endif
-    // What stands still in the world goes a part of a pixel beside its place, another one every frame (luce.hlsl's Accumula).
-    // So does a character whose last pose is known, by a part of its own.
+    // In a world drawn smaller than it is shown, what stands still in it and the characters whose last pose is known go a part of a pixel beside
+    // their places, another one every frame (luce.hlsl's faiRiporta).
 #ifdef LUCE
     const float2 beside = o.ground.z == KIND_MODEL ? posed.zw : still ? frameAt.zw : 0.0;
 #else
@@ -748,13 +750,26 @@ bool alphaPasses(float alpha)
     }
 }
 
-// alphaArgs' highest bit (device.cpp): the picture is put together from several frames (luce.hlsl's Accumula), each a part of a pixel beside
-// the others: what they take from the art may be half a size sharper, together they still see all of it.
+// alphaArgs' highest bit (device.cpp): the picture is put together from several frames, each a part of a pixel beside the others (a world drawn
+// smaller than it is shown; luce.hlsl's faiRiporta): what they take from the art may be half a size sharper, together they still see all of it.
 #define EXTRA_SHARP (1u << 31)
 // How wide a pixel of the shown picture is, in those drawn here: 1, or less where the world is drawn smaller than it is shown and Accumula
 // brings it back to size. Each of the frames then looks at the art as closely as the finished picture does, and half a pixel is half of one shown.
 // (Always times a gradient, before anything else is made of it: where it is 1 the result is the same to the last bit.)
 #define FINE (1.0 - float((DRAW.alpha >> 16) & 255) / 256.0)
+#if defined(LUCE) && !defined(GROUND_ARRAY)
+// A character's own picture is several times finer than the pixels that show it. Four looks at it in four places of the pixel, each as fine as
+// half of one: all of it that the pixel has room for, and nothing that glitters when they move.
+float4 closely(float2 at)
+{
+    const float2 x = ddx(at) * FINE, y = ddy(at) * FINE;
+    static const float2 kFour[4] = {float2(0.125, 0.375), float2(-0.375, 0.125), float2(0.375, -0.125), float2(-0.125, -0.375)};
+    float4 seen = 0;
+    [unroll] for (uint k = 0; k < 4; ++k)
+        seen += 0.25 * tex0.SampleGrad(samp0, at + kFour[k].x * x + kFour[k].y * y, 0.5 * x, 0.5 * y);
+    return seen;
+}
+#endif
 // At the closest zoom a pixel shows one texel, and there a smaller one takes the texel it falls in, not a mix of two: the frames together then
 // show the texels as they are. `texels`: how many a pixel drawn here is wide; `at` in texels.
 float2 oneTexel(float2 at, float texels)
@@ -1001,6 +1016,7 @@ float4 groundOnePass(VSOut i)
 #ifdef LUCE
 static bool ownSheet = false;       // psLuce has sampled stage 0's texture itself
 static float4 ownTexel;
+static bool stirs = false;          // the wind moves it, or it is drawn between two of its pictures (psMain, at its end)
 #endif
 
 #if !defined(LUCE) && !defined(GROUND_ARRAY)
@@ -1049,8 +1065,7 @@ float4 psMain(VSOut i) : SV_Target
             texel0.a = bilinearAlpha0(i.uv0);
 #else
 #ifdef LUCE
-            // A character put together from several frames: each may look at its texture more closely than one alone could without glittering.
-            : i.ground.z == KIND_MODEL && i.ground.w > 0.5 ? tex0.SampleBias(samp0, i.uv0, MODEL_BIAS + log2(FINE))
+            : i.ground.z == KIND_MODEL && i.ground.w > 0.5 ? closely(i.uv0)
 #endif
             : (psFlags & FLAG_FILTER2D) != 0 ? filter2D(i.uv0) : SAMPLE0(i.uv0);
         // SpriteMips: the color through the levels, the coverage from level 0 as without them. A level's alpha is the
@@ -1079,6 +1094,17 @@ float4 psMain(VSOut i) : SV_Target
     }
     if ((psFlags & FLAG_SPECULARON) != 0)
         current.rgb = saturate(current.rgb + i.specular.rgb);
+#ifdef LUCE
+    // What stirs covers the pixels of its edge a little more or a little less in every frame. By the game's test, nothing up to a quarter of a
+    // pixel and from there on all of it, the tips of the leaves went on and off.
+    if (stirs && alphaFunc == 5)
+    {
+        current.a *= smoothstep(0.08, 0.42, current.a);
+        if (current.a < 1.0 / 255.0)
+            discard;
+        return current;
+    }
+#endif
     if (!alphaPasses(current.a))
         discard;
     return current;
@@ -1090,8 +1116,7 @@ float4 psMain(VSOut i) : SV_Target
 // fraction is how far back the middle of that thickness lies: houseVolume) and
 // the light it gives off itself. The alpha of each output is its blend factor: relief and shape change only where the
 // piece is solid, so a painted shadow leaves them to what lies below; the own light of what is behind goes with coverage.
-#define EXTRA_ADDITIVE (1u << 13)       // alphaArgs' spare bits (device.cpp): the draw adds to the target
-#define EXTRA_SRCALPHA (1u << 14)       // ... scaled by its alpha
+#define EXTRA_SRCALPHA (1u << 14)       // alphaArgs' spare bits (device.cpp), with EXTRA_ADDITIVE: ... scaled by its alpha
 #define EXTRA_RELIEF (1u << 15)         // stage 1 is the relief texture of stage 0
 #define EXTRA_OPAQUE (1u << 29)         // no blending: the pixel replaces what was there
 #define EXTRA_TINT (1u << 30)           // multiplied with the target: a shadow or a tint, nothing of its own
@@ -1118,7 +1143,7 @@ float2 bends(VSOut i)
     const float art = 2.0 * i.ground.y, high = max(i.wind.x - i.position.y, 0.0) / art;     // the game's pixels over the spot it stands on
     const float u = min(high * (tree ? 1.0 / 400.0 : flower ? 1.0 / 16.0 : 1.0 / 90.0), flower ? 1.2 : 1.6);
     const float leaves = (abs(i.wind.w) - (flower ? 8.0 : 0.0)) * saturate((high - (tree ? 80.0 : 6.0)) * (tree ? 1.0 / 110.0 : 1.0 / 30.0));
-    const float wave = sin(i.position.x * (0.165 / art) + high * 0.11 + i.wind.z) * (0.65 + 0.35 * sin(high * 0.23 - i.wind.z));
+    const float wave = sin(i.position.x * (0.165 / art) + high * 0.11 + i.wind.z) * (0.65 + 0.35 * sin(high * 0.23 - i.went.x));      // both by the plant, not by the view: the leaves jumped as it scrolled
     return float2(-(i.wind.y * u * sqrt(u) + leaves * wave) / 256.0, 0.0);
 }
 
@@ -1455,6 +1480,7 @@ LuceOut psLuce(VSOut i)
     {
         // The quad is wider than its piece (world_statics.cpp): the pixel is this piece's only where what it shows is.
         blown = bends(i);
+        stirs = true;
         const float x = i.uv0.x + blown.x;
         if (x < i.piece.x - 1e-5 || x >= i.piece.z + 1e-5)
             discard;
@@ -1463,6 +1489,7 @@ LuceOut psLuce(VSOut i)
     float sheetLod = 0;
 #ifdef MOVES
     ownSheet = data[MOVES_AT].y != 0;
+    stirs = stirs || ownSheet;
     if (ownSheet)
         ownTexel = between(i);
 #else
@@ -1549,7 +1576,7 @@ LuceOut psLuce(VSOut i)
 #else
         const bool upright = false, small = false;
 #endif
-        o.relief = float4(shape, kind == KIND_FLAT ? i.glow : 0.0, cover);  // ground, whatever it lies on: a pier isn't the water under it
+        o.relief = float4(shape, own, cover);   // ground, whatever it lies on: a pier isn't the water under it
         // The ground's thickness: something is painted on it. Less for what has no relief of its own, the flowers, mushrooms and pebbles
         // strewn about: snow lies between them, not on all of them (luce.hlsl, imbiancaTerra).
         o.shape = float4(0, kind == KIND_FLAT && !upright ? (small ? 0.4 : 1.0) : 0, kind == KIND_FLAT ? 0 : kind == KIND_DECK ? -1 : -2, cover);
@@ -1620,6 +1647,8 @@ LuceOut psLuce(VSOut i)
         float glass = kind == KIND_HOUSE ? saturate((r.y * 255.0 - 128.0) / 127.0) * (1.0 - i.glow) : house ? 0.0 : own;    // embers in a thing: the snow stays away
         if (rocks && glass < 0.01)
             glass = -1.0;
+        else if (kind == KIND_HOUSE_SHINES)
+            glass = -0.45 * own;    // no window: what it gives off itself (luce.hlsl, suaLuce)
         o.relief = float4(n * (255.0 / 127.0) - 128.0 / 127.0, glass, solid);
         o.shape = float4(max(row - y, 0.0), (house ? 140.0 : r.y > 0.5 ? 24.0 : r.y * 510.0) * unit, house ? 3.0 : i.ground.w > 8190.5 ? 2.0957 : i.ground.w > 8000.0 ? 2.0918 : 2.0 + min(i.ground.w * 0.0004, 0.085), solid);
         if (house && i.ground.w > 0.5)
@@ -1650,7 +1679,8 @@ LuceOut psLuce(VSOut i)
 
 #ifdef GROUND_WALL
 // The ground under Ancaria's light: the game paints its cliffs on flat tiles, so beside the color what shape that shows (shapeOf) and, in
-// the relief's third channel, how steep it is or how much it shines when it is wet (surface()), blended as the color is.
+// the relief's third channel, below 0, how much it shines when it is wet (surface()), blended as the color is. Above 0 is the light of its own
+// of what is painted on the ground (psLuce).
 struct GroundOut
 {
     float4 color : SV_Target0;
@@ -1663,10 +1693,10 @@ GroundOut psGround(VSOut i)
 #ifdef GROUND_ONEPASS
     steep = i.wall;
     o.color = groundOnePass(i);
-    o.relief = float4(shown, steep, 1);
+    o.relief = float4(shown, min(steep, 0), 1);
 #else
     o.color = psMain(i);        // a layer more than the quad of its tile holds
-    o.relief = float4(shapeOf(0, i.uv0, ddx(i.uv0), ddy(i.uv0)), i.wall, o.color.a);
+    o.relief = float4(shapeOf(0, i.uv0, ddx(i.uv0), ddy(i.uv0)), min(i.wall, 0), o.color.a);
 #endif
     return o;
 }

@@ -63,11 +63,17 @@ namespace
     struct Light
     {
         float below, bright;        // lit while the hour's share is above it
+        float least = 0.0f;         // what stays when it is out
     };
 
-    // Who sleeps does so in the whole house, its open door as dark as its windows. `where`: tells rooms apart that have the same number.
+    // Who sleeps does so in the whole house, its open door as dark as its windows; but for one window: the lamps the game has in there burn all night,
+    // and whoever steps in finds them so. A house without any is dark. `where`: tells rooms apart that have the same number.
     Light tonight(const Behind& b, uint32_t where)
     {
+        if (!where && std::binary_search(std::begin(kUnlit), std::end(kUnlit), b.house))
+        {
+            return {1.5f, 0.6f};        // only under the ground, where all of them are lit
+        }
         const uint32_t house = b.house, room = where + house * 256u + b.room;
         // The night that begins on a day ends on the next one. It is another one from around noon on, for each house from a time of its own.
         const uint32_t night = g_day - (g_hour < 10.0f + 5.0f * chance(house, 0, 1) ? 1u : 0u);
@@ -93,7 +99,7 @@ namespace
         }
         const uint32_t place = (b.room * step + (order >> 8) % b.rooms) % b.rooms;
         const float last = (static_cast<float>(place) + chance(room, night, 6)) / static_cast<float>(b.rooms) / kRooms;
-        return {std::max(up, last), bright * (0.62f + 0.38f * chance(room, night, 7))};
+        return {std::max(up, last), bright * (0.62f + 0.38f * chance(room, night, 7)), place ? 0.0f : 0.34f + 0.12f * chance(house, night, 8)};
     }
 }
 
@@ -132,7 +138,7 @@ size_t Panes::of(uint32_t number, int32_t x, int32_t y, Pane (&panes)[kMost])
             : Behind{static_cast<uint16_t>(house), static_cast<uint8_t>(i), static_cast<uint8_t>(door ? 0 : count)}, where);
         const float lit = std::clamp((g_share - light.below) * 64.0f + 0.5f, 0.0f, 1.0f);       // it goes out within some minutes of the game
         const float rim = door ? 0.0f : 1.0f;                                                   // its soft edge
-        panes[i] = {0.5f * glass.x0 - rim, 0.5f * glass.y0 - rim, 0.5f * glass.x1 + rim, 0.5f * glass.y1 + rim, 1.0f - lit * light.bright};
+        panes[i] = {0.5f * glass.x0 - rim, 0.5f * glass.y0 - rim, 0.5f * glass.x1 + rim, 0.5f * glass.y1 + rim, 1.0f - std::max(lit * light.bright, light.least)};
     }
     return count;
 }

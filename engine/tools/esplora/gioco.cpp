@@ -10,6 +10,7 @@
 #include "display/resolution.h"
 #include "engine/sacred_addr.h"
 #include "render/device_proxy.h"
+#include "render/far_tiles.h"
 #include "render/ground_mesh.h"
 #include "render/world_light.h"
 #include "sacred/render.h"
@@ -18,6 +19,7 @@
 
 #include <algorithm>
 #include <array>
+#include <climits>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -293,7 +295,13 @@ namespace
         g_lastY = settings.y;
         // The hero's own light, the first of a frame; those of --luci (without a width a companion's, half the hero's).
         const int radius = dungeon ? 200 : level ? 1000 - level * 700 / 255 : 700;
-        addLight(static_cast<int32_t>(settings.x), static_cast<int32_t>(settings.y) + 24, 2 * radius);
+        static double s_x = 0.0, s_y = 0.0;
+        if (!settings.heroWaits || std::abs(settings.x - s_x) + std::abs(settings.y - s_y) > 160.0)
+        {
+            s_x = settings.x;
+            s_y = settings.y;
+        }
+        addLight(static_cast<int32_t>(s_x), static_cast<int32_t>(s_y) + 24, 2 * radius);
         for (const auto& l : settings.tableLights)
         {
             addLight(static_cast<int32_t>(settings.x) + l[0], static_cast<int32_t>(settings.y) + l[1] + 24, l[2] ? l[2] : radius);
@@ -501,8 +509,10 @@ namespace
         }
     }
 
+    std::vector<std::remove_reference_t<decltype(std::declval<cWorldView>().waterTiles[0])>> g_waterAside;     // those that didn't fit
+
     // ENG 0x62AE90: a row of tiles, from left to right: its ground (GroundMesh's here), its liquid cells, its objects.
-    void __fastcall tileRow(cWorldView* self, void*, IDirect3DDevice7* device, RowPos* pos, int detail)
+    void __fastcall tileRow(cWorldView* self, void*, IDirect3DDevice7*, RowPos* pos, int detail)
     {
         ++counts.rows;
         const int r0 = pos->sector / 3 * Sector::size + pos->tile / Sector::size;
@@ -528,13 +538,13 @@ namespace
             const uint8_t nature = raw[0x1F] & 0xF0;
             const bool liquid = nature == 0x90 || nature == 0xA0;
             const float x = pos->x + 96.0f * j;
-            if (liquid && detail && x > -96.0f && x < viewWidth + 96.0f)
+            if (liquid && detail && x > -96.0f * (1 + WorldLight::tilesLeft()) && x < viewWidth + 96.0f * (1 + WorldLight::liquidRight()))     // Resolution's hook
             {
                 if (self->waterTileCount >= cWorldView::waterTileCapacity)
                 {
+                    // As the module does (resolution.cpp's WaterList): all of it after the rows, or what lies on its ground shows dry in the first part.
                     ++counts.waterFlushes;
-                    self->drawTileLayers(device);
-                    Statics::water();
+                    g_waterAside.insert(g_waterAside.end(), self->waterTiles, self->waterTiles + self->waterTileCount);
                     self->waterTileCount = 0;
                 }
                 uint8_t* cell = self->waterTiles[self->waterTileCount++]._00;
@@ -590,10 +600,12 @@ namespace
 
     // Row `d` (column + row of its tiles) as initRowWalk places it, clipped to the loaded sectors as Resolution's hook does; false:
     // none of it is loaded.
-    bool place(int d, RowPos& pos, int& length)
+    bool place(int first, int n, RowPos& pos, int& length)
     {
+        // The even rows begin on the last tile that lies 6 to the left, the odd ones a tile column further (RowPos).
+        const int d = first + n;
         int e = static_cast<int>(std::floor((g_corner.left - 6 * 96) / 48.0));
-        e -= (e + d) & 1;
+        e += (n & 1) - ((e + first) & 1);
         int column = (d + e) / 2, row = (d - e) / 2;
         const int skip = std::max({-WorldLight::tilesLeft(), g_columns - column, row - (g_rowsBase + 3 * Sector::size - 1)});
         column += skip;
@@ -627,18 +639,49 @@ namespace
         const float viewHeight = settings.height * settings.zoom;
         const int first = static_cast<int>(std::ceil((g_corner.top - 24.0 - 5 * 48) / 24.0));
         const int steps = static_cast<int>(viewHeight / 48.0f) + 24;
-        for (int n = -2 * WorldLight::rowsAbove(); n < steps * 2; ++n)       // Resolution's rowsAbove
+        // Resolution's beginFar and farTiles.
+        FarTiles::Walk walk;
+        const int e = static_cast<int>(std::floor((g_corner.left - 6 * 96) / 48.0)), e0 = e - ((e + first) & 1);
+        walk.row = (first - e0) / 2 - g_rowsBase;
+        walk.column = (first + e0) / 2 - g_columns;
+        walk.x = static_cast<float>(48.0 * e0 - g_corner.left);
+        walk.y = static_cast<float>(24.0 * first + 24.0 - g_corner.top);
+        walk.first = -2 * WorldLight::rowsAbove();
+        walk.last = steps * 2 - 1;
+        walk.left = WorldLight::tilesLeft();
+        walk.length = full;
+        walk.width = settings.width * settings.zoom;
+        walk.height = viewHeight;
+        static const std::vector<FarTiles::Place> s_none;
+        const std::vector<FarTiles::Place>& places = settings.alone ? s_none : FarTiles::find(self, walk);
+        size_t next = 0;
+        const auto farTiles = [&](int n, int j) {
+            for (; next < places.size() && (places[next].n < n || (places[next].n == n && places[next].j < j)); ++next)
+            {
+                RowPos pos = {};
+                pos.x = places[next].x;
+                pos.y = places[next].y;
+                pos.sector = places[next].sector;
+                pos.tile = places[next].tile;
+                self->rowLength = 1;
+                ++counts.beside;
+                Addr::cWorldView_renderTileRow(self, device, &pos, 0);
+            }
+        };
+        for (int n = walk.first; n <= walk.last; ++n)       // Resolution's rowsAbove
         {
+            farTiles(n, -walk.left);
             RowPos pos = {};
             int length = full;
-            if (!place(first + n, pos, length))
+            if (!place(first, n, pos, length))
             {
                 continue;
             }
             setRenderFlag(0x800, settings.zoom > 1.2f);
             self->rowLength = length;
-            Addr::cWorldView_renderTileRow(self, device, &pos, pos.y < viewHeight + 160.0f ? 1 : 0);
+            Addr::cWorldView_renderTileRow(self, device, &pos, WorldLight::detailed(pos.y, pos.y < viewHeight + 160.0f ? 1 : 0));
         }
+        farTiles(INT_MAX, 0);
         self->rowLength = full;
         self->drawTileLayers(device);
         for (const Entry& e : g_liquid)
@@ -646,7 +689,21 @@ namespace
             ++counts.liquid;
             Statics::miniature(e, true);
         }
-        Statics::water();
+        if (!g_waterAside.empty())
+        {
+            g_waterAside.insert(g_waterAside.end(), self->waterTiles, self->waterTiles + self->waterTileCount);
+            for (size_t at = 0; at < g_waterAside.size(); at += cWorldView::waterTileCapacity)
+            {
+                self->waterTileCount = static_cast<uint32_t>(std::min<size_t>(g_waterAside.size() - at, cWorldView::waterTileCapacity));
+                std::copy_n(g_waterAside.data() + at, self->waterTileCount, self->waterTiles);
+                Statics::water();
+            }
+            g_waterAside.clear();
+        }
+        else
+        {
+            Statics::water();
+        }
         setRenderFlag(0x1, true);
         for (const auto& list : g_lists)
         {
@@ -802,10 +859,7 @@ void Gioco::frame()
     DeviceProxy* proxy = DeviceProxy::instance();
     if (Frame::worldDrawn() && proxy)
     {
-        if (Config::render.smaa > 0)
-        {
-            DDrawRhi::Smaa::apply(proxy->real(), Config::render.smaa - 1);
-        }
+        Frame::smooth();
         DDrawRhi::Hdr::world(proxy->real());
     }
     g_device->EndScene();

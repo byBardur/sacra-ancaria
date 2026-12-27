@@ -239,10 +239,20 @@ namespace Rhi::Detail
                 if (settings.validation)
                 {
                     Com<ID3D12Debug> debug;
-                    if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(debug.put()))))
+                    if (ownRuntime(debug) || SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(debug.put()))))
                     {
                         debug->EnableDebugLayer();
-                        factoryFlags |= DXGI_CREATE_FACTORY_DEBUG;
+                        // 2: every descriptor and every state is looked at while the card draws, many times slower.
+                        if (Com<ID3D12Debug1> more; settings.validation > 1 && SUCCEEDED(debug->QueryInterface(IID_PPV_ARGS(more.put()))))
+                        {
+                            more->SetEnableGPUBasedValidation(TRUE);
+                            more->SetEnableSynchronizedCommandQueueValidation(TRUE);
+                        }
+                        LOG("RHI: Direct3D 12: debug layer on{}{}", m_runtime ? ", of the runtime in ANCARIA_D3D12" : "", settings.validation > 1 ? ", on the card as well" : "");
+                        if (!m_runtime)
+                        {
+                            factoryFlags |= DXGI_CREATE_FACTORY_DEBUG;
+                        }
                     }
                     else
                     {
@@ -301,7 +311,8 @@ namespace Rhi::Detail
                 deviceDesc.enableEnhancedBarriers = deviceDesc.queuedResidency = !settings.careful;
                 if (settings.careful)
                 {
-                    LOG("RHI: Direct3D 12: carefully ([DDraw] Careful): plain barriers, no memory shared or waited for by the card");
+                    LOG("RHI: Direct3D 12: carefully, step {} ([DDraw] Careful): plain barriers, no memory shared or waited for by the card, targets painted "
+                        "instead of cleared, one piece of work at a time{}", settings.careful, settings.careful > 1 ? ", 60 frames a second at most and no long rests" : "");
                 }
                 if (!m_unified && (settings.uploadsOnCard > 0 || (settings.uploadsOnCard < 0 && settings.careful)))
                 {
@@ -326,6 +337,10 @@ namespace Rhi::Detail
                 {
                     LOG("RHI: Direct3D 12: NVRHI device creation failed");
                     return false;
+                }
+                if (settings.dred)
+                {
+                    createNotes();
                 }
                 if (m_identity.vendor == 0x10DE)
                 {
@@ -555,6 +570,27 @@ namespace Rhi::Detail
                 return SUCCEEDED(hr);
             }
 
+            void settle() override { flushQueue(); }
+
+            void note(nvrhi::ICommandList* list, const char* what) override
+            {
+                auto* native = m_notes ? static_cast<ID3D12GraphicsCommandList*>(list->getNativeObject(nvrhi::ObjectTypes::D3D12_GraphicsCommandList).pointer) : nullptr;
+                Com<ID3D12GraphicsCommandList2> list2;
+                if (!native || FAILED(native->QueryInterface(IID_PPV_ARGS(list2.put()))))
+                {
+                    return;
+                }
+                if (what)
+                {
+                    Noted& n = m_noted[++m_noteNumber % std::size(m_noted)];
+                    n.number = m_noteNumber;
+                    strncpy_s(n.what, what, _TRUNCATE);
+                }
+                const D3D12_WRITEBUFFERIMMEDIATE_PARAMETER number = {m_noteBuffer->GetGPUVirtualAddress() + (what ? 0 : 4), m_noteNumber};
+                const D3D12_WRITEBUFFERIMMEDIATE_MODE mode = what ? D3D12_WRITEBUFFERIMMEDIATE_MODE_MARKER_IN : D3D12_WRITEBUFFERIMMEDIATE_MODE_MARKER_OUT;
+                list2->WriteBufferImmediate(1, &number, &mode);
+            }
+
             bool resize(uint32_t width, uint32_t height) override
             {
                 // NVRHI's waitForIdle waits for its own command lists, not for the presents queued after them, which
@@ -765,6 +801,53 @@ namespace Rhi::Detail
                 m_lost = true;
             }
 
+            // Memory of this process, which stays when the device goes, that the card writes two numbers to: the last thing it began and the last
+            // it ended (note). DRED's own record only has the last one it is through with.
+            void createNotes()
+            {
+                constexpr size_t kBytes = 64 * 1024;
+                Com<ID3D12Device3> device3;
+                void* memory = VirtualAlloc(nullptr, kBytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+                D3D12_RESOURCE_DESC desc = {};
+                desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+                desc.Width = kBytes;
+                desc.Height = desc.DepthOrArraySize = desc.MipLevels = 1;
+                desc.SampleDesc.Count = 1;
+                desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+                desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_CROSS_ADAPTER;
+                if (memory && SUCCEEDED(m_d3d->QueryInterface(IID_PPV_ARGS(device3.put()))) &&
+                    SUCCEEDED(device3->OpenExistingHeapFromAddress(memory, IID_PPV_ARGS(m_noteHeap.put()))) &&
+                    SUCCEEDED(m_d3d->CreatePlacedResource(m_noteHeap.p, 0, &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(m_noteBuffer.put()))))
+                {
+                    m_notes = static_cast<const volatile uint32_t*>(memory);
+                    return;
+                }
+                LOG("RHI: Direct3D 12: the card cannot note what it begins and ends");
+                m_noteHeap.reset();
+                if (memory)
+                {
+                    VirtualFree(memory, 0, MEM_RELEASE);
+                }
+            }
+
+            void logNotes()
+            {
+                if (!m_notes)
+                {
+                    return;
+                }
+                const auto name = [this](uint32_t number) {
+                    const Noted& n = m_noted[number % std::size(m_noted)];
+                    return n.number == number && number ? n.what : "?";
+                };
+                const uint32_t begun = m_notes[0], ended = m_notes[1];
+                LOG("RHI: the last thing the card began: {} ({}); the last it ended: {} ({}); {} were asked of it", begun, name(begun), ended, name(ended), m_noteNumber);
+                for (uint32_t i = ended + 1; i <= begun && i < ended + 9; ++i)
+                {
+                    LOG("RHI:   begun, not ended: {} ({})", i, name(i));
+                }
+            }
+
             void logDoings()
             {
                 if (!m_dred)
@@ -772,6 +855,7 @@ namespace Rhi::Detail
                     LOG("RHI: Direct3D 12: [Debug] RhiDred=1 logs what the GPU was doing");
                     return;
                 }
+                logNotes();
                 Com<ID3D12DeviceRemovedExtendedData1> dred;
                 if (FAILED(m_d3d->QueryInterface(IID_PPV_ARGS(dred.put()))))
                 {
@@ -857,6 +941,37 @@ namespace Rhi::Detail
                 }
             }
 
+            // Tests: ANCARIA_D3D12 = a folder with Microsoft's D3D12Core.dll and d3d12SDKLayers.dll (the package Microsoft.Direct3D.D3D12): the
+            // debug layer without Windows' optional feature, and that runtime for this device alone.
+            bool ownRuntime(Com<ID3D12Debug>& debug)
+            {
+                char folder[MAX_PATH] = {}, version[16] = {};
+                if (!GetEnvironmentVariableA("ANCARIA_D3D12", folder, MAX_PATH))
+                {
+                    return false;
+                }
+                const UINT number = GetEnvironmentVariableA("ANCARIA_D3D12_VERSION", version, 16) ? static_cast<UINT>(std::atoi(version)) : 621u;
+                Com<ID3D12SDKConfiguration1> configuration;
+                const char* what = "Windows' part for it";
+                HRESULT hr = D3D12GetInterface(CLSID_D3D12SDKConfiguration, IID_PPV_ARGS(configuration.put()));
+                if (SUCCEEDED(hr))
+                {
+                    what = "it";
+                    hr = configuration->CreateDeviceFactory(number, folder, IID_PPV_ARGS(m_runtime.put()));
+                }
+                if (SUCCEEDED(hr))
+                {
+                    what = "its debug layer";
+                    hr = m_runtime->GetConfigurationInterface(CLSID_D3D12Debug, IID_PPV_ARGS(debug.put()));
+                }
+                if (FAILED(hr))
+                {
+                    LOG("RHI: Direct3D 12: the runtime {} in {}: {} could not be had ({:08x})", number, folder, what, static_cast<uint32_t>(hr));
+                    m_runtime.reset();
+                }
+                return SUCCEEDED(hr);
+            }
+
             bool pickAdapter()
             {
                 Com<IDXGIFactory6> factory6;
@@ -887,7 +1002,8 @@ namespace Rhi::Detail
                     {
                         continue;
                     }
-                    if (SUCCEEDED(D3D12CreateDevice(adapter.p, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(m_d3d.put()))))
+                    if (SUCCEEDED(m_runtime ? m_runtime->CreateDevice(adapter.p, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(m_d3d.put()))
+                        : D3D12CreateDevice(adapter.p, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(m_d3d.put()))))
                     {
                         adapter->QueryInterface(IID_PPV_ARGS(m_adapter.put()));
                         m_identity.api = static_cast<uint32_t>(Api::D3D12);
@@ -947,8 +1063,20 @@ namespace Rhi::Detail
 
             Com<IDXGIFactory2> m_factory;
             Com<IDXGIAdapter> m_adapter;        // the device's: D3D12 Memory Allocator asks it for the memory budget
+            Com<ID3D12DeviceFactory> m_runtime;     // ownRuntime
             Com<ID3D12Device> m_d3d;
             bool m_dred = false;
+            // note(): what it noted, the newest numbers.
+            struct Noted
+            {
+                uint32_t number = 0;
+                char what[92] = {};
+            };
+            Noted m_noted[256];
+            uint32_t m_noteNumber = 0;
+            const volatile uint32_t* m_notes = nullptr;     // begun, ended; never freed: the card may still write
+            Com<ID3D12Heap> m_noteHeap;
+            Com<ID3D12Resource> m_noteBuffer;
             // Before m_device: NVRHI's device uses the library until it is gone.
             bool m_unified = false;
             uint32_t m_bindless = 0;      // bindlessTextureLimit()

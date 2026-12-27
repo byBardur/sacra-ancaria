@@ -19,6 +19,7 @@ namespace
     std::wstring g_prefix;
     volatile LONG g_crashed = 0;
     volatile bool g_leaving = false;
+    void (*volatile g_then)() = nullptr;        // CrashDump::then
 
     struct Crash
     {
@@ -193,6 +194,10 @@ namespace
             {
                 writeDump(&crash);
             }
+            if (void (*fn)() = g_then)
+            {
+                fn();
+            }
         }
         return g_next ? g_next(info) : EXCEPTION_CONTINUE_SEARCH;
     }
@@ -203,6 +208,11 @@ namespace
         return reinterpret_cast<LPTOP_LEVEL_EXCEPTION_FILTER>(
             InterlockedExchangePointer(reinterpret_cast<void* volatile*>(&g_next), reinterpret_cast<void*>(filter)));
     }
+}
+
+void CrashDump::then(void (*fn)())
+{
+    g_then = fn;
 }
 
 void CrashDump::leaving()

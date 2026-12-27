@@ -391,7 +391,8 @@ bool Pointer::show(const cMouse& mouse)
         g_over = *image;
     }
     POINT controller;
-    if (!Config::ui.hardwareCursor || !Config::ddraw.nvrhi || g_drawn != Drawn::No || !image || image->flags & CursorImage::Item || mouse.heldItem ||
+    // Without the game's window nobody would tell Windows which one to show, nor notice that there is none.
+    if (!Config::ui.hardwareCursor || !Config::ddraw.nvrhi || !Focus::window() || g_drawn != Drawn::No || !image || image->flags & CursorImage::Item || mouse.heldItem ||
         Controller::cursor(controller) || (Overlay::isOpen() && !Overlay::gamePointer()))
     {
         return false;

@@ -4,12 +4,14 @@
 #include "ddrawrhi/texture_stream.h"
 #include "ddrawrhi/directdraw.h"
 #include "ddraw9/format.h"
+#include "rhi/rhi.h"
 #include "settings/config/debug.h"
 #include "settings/config/render.h"
 #include "log.h"
 #include "room.h"
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cstring>
 #include <mutex>
@@ -528,8 +530,12 @@ namespace DDrawRhi
         }
         if (!m_gpu)
         {
-            LOG("NVRHI backend: creating a {}x{} {} {} failed", w, h, Format::name(m_format),
-                m_kind == Kind::RenderTarget ? "render target" : m_kind == Kind::Depth ? "depth buffer" : "texture");
+            static std::atomic<int> s_told{0};
+            if (!Rhi::lost() || s_told++ < 3)       // without a card every one of them fails
+            {
+                LOG("NVRHI backend: creating a {}x{} {} {} failed", w, h, Format::name(m_format),
+                    m_kind == Kind::RenderTarget ? "render target" : m_kind == Kind::Depth ? "depth buffer" : "texture");
+            }
             return DDERR_OUTOFVIDEOMEMORY;
         }
         if (m_kind == Kind::Texture && !m_gpuOnly)

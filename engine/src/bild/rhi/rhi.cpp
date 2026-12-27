@@ -356,6 +356,22 @@ namespace Rhi
         ++g_frames;
     }
 
+    void settle()
+    {
+        if (g_backend)
+        {
+            g_backend->settle();
+        }
+    }
+
+    void note(nvrhi::ICommandList* list, const char* what)
+    {
+        if (g_backend && g_settings.dred)
+        {
+            g_backend->note(list, what);
+        }
+    }
+
     bool setVsync(int refreshes)
     {
         return g_backend && g_backend->setVsync(refreshes);

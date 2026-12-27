@@ -21,13 +21,15 @@ namespace Rhi
     struct Settings
     {
         Api api = Api::D3D12;
-        // The API's own validation (D3D12 debug layer, VK_LAYER_KHRONOS_validation) and NVRHI's validation layer; slow.
-        bool validation = false;
+        // The API's own validation (D3D12 debug layer, VK_LAYER_KHRONOS_validation) and NVRHI's validation layer; slow. 2: D3D12 on the card too.
+        int validation = 0;
         // D3D12: Device Removed Extended Data (breadcrumbs, page faults), logged when the device is removed.
         bool dred = false;
         // D3D12, for a card that has given up once: the barriers all drivers have known for ten years instead of the enhanced ones, every
-        // texture in memory of its own (no placedResources) that is there before anything is asked of it, and an NVIDIA card kept awake.
-        bool careful = false;
+        // texture in memory of its own (no placedResources) that is there before anything is asked of it, an NVIDIA card kept awake, targets
+        // painted instead of cleared (Context::paint) and one piece of work on the card at a time (settle). 2, where it gave up again: 60
+        // frames a second at most, and small things to do between them, so that it never rests for long (nudge).
+        int careful = 0;
         // D3D12: what is written for the card (the upload ring, uploads, constants) goes straight into its own memory, so that it never reads
         // the PC's in the middle of its work: 0 never, 1 always, -1 only when `careful`. For a card of its own whose memory Windows, driver and
         // mainboard show the CPU whole (Resizable BAR); elsewhere nothing changes.
@@ -108,6 +110,11 @@ namespace Rhi
     nvrhi::Format backBufferFormat();
     // Presents the back buffer; every command list of the frame must have been executed.
     void present();
+    // Waits until the card is through with all it was given, presents included.
+    void settle();
+    // [Debug] RhiDred: the card notes in memory of ours when it begins the thing `what` and, with nullptr, that it has ended it; the log's report
+    // about a lost card says which two they were. Nothing without it.
+    void note(nvrhi::ICommandList* list, const char* what);
 
     // Whether presents wait for the display's refresh, from the next one on; false: not while it runs (Vulkan).
     bool setVsync(int refreshes);

@@ -445,7 +445,9 @@ namespace nvrhi::d3d12
             m_ActiveCommandList->commandList->OMSetStencilRef(effectiveStencilRefValue);
         }
 
-        if (pso->requiresBlendFactor && updateBlendFactor)
+        // sacred-bild: blend factor. A pipeline that has no use for it doesn't set it, so the first one that has must, though the
+        // state asks for no other value than the last one's (the Vulkan backend does it that way).
+        if (pso->requiresBlendFactor && (updatePipeline || updateBlendFactor))
         {
             m_ActiveCommandList->commandList->OMSetBlendFactor(&state.blendConstantColor.r);
         }

@@ -16,7 +16,10 @@ namespace DDrawRhi::AncariaPack
         char name[32];              // upper case, zeros after it
         uint16_t width, height;
         uint8_t levels;             // each half the size of the one before
-        uint8_t kind;               // 1: color, 2: color and relief, 3: the relief of a sheet of the ground (reliefOfGround), nothing else
+        // 1: color, 2: color and relief, 3: the relief of a sheet of the ground (reliefOfGround), nothing else. 4: what an update changes of
+        // an earlier pack's picture of this name, size and `blocks`, and nothing else of it (motore/pacchetto/cambi.py): the pack of a few
+        // hundred MB instead of the world over again. Such a one is never handed out: it goes into the earlier one's `changes`.
+        uint8_t kind;
         uint16_t none;              // in memory: which of the packs
         uint64_t offset;            // the color's levels zlib-packed, then the relief's
         uint32_t colorPacked, reliefPacked;
@@ -25,7 +28,8 @@ namespace DDrawRhi::AncariaPack
         // The color is in the graphics card's own blocks, BC7: a quarter of the memory there and here, a third of the download
         // (motore/pacchetto/comprimi.py; a sheet that would show it stays as it was). 0: BGRA8.
         uint8_t blocks;
-        uint8_t pad[7];
+        uint8_t pad[3];
+        uint32_t changes;           // in memory: which of the changes go over it, one more than the place; 0: none
     };
     static_assert(sizeof(Picture) == 72);
 

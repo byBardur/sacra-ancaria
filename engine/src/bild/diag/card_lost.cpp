@@ -1,5 +1,7 @@
 #include "diag/card_lost.h"
+#include "crash_dump.h"
 #include "diag/power.h"
+#include "diag/rescue.h"
 #include "ddrawrhi/context.h"
 #include "game/language.h"
 #include "instance.h"
@@ -13,6 +15,8 @@
 #include <psapi.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cstdlib>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -53,6 +57,64 @@ namespace
         L"\u753B\u9762\u304C\u6B62\u307E\u308A\u307E\u3057\u305F\u3002\u30B2\u30FC\u30E0\u3092\u7D42\u4E86\u3059\u308B"
         L"\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059\u3002\u6B21\u306F\u6700\u5F8C\u306E\u30BB\u30FC\u30D6\u304B\u3089"
         L"\u7D9A\u3051\u3089\u308C\u307E\u3059\u3002",
+    };
+    // The same, when the game could still save.
+    constexpr const wchar_t* kSaved[] = {
+        L"The graphics card stopped responding and the picture froze. The game has to close, but it could still save: "
+        L"next time load \u201CSacra Ancaria\u201D, the newest of your saves.",
+        L"La scheda video ha smesso di rispondere e l'immagine si \u00E8 fermata. Il gioco deve chiudersi, ma ha fatto in "
+        L"tempo a salvare: la prossima volta carica \u00ABSacra Ancaria\u00BB, il pi\u00F9 recente dei tuoi salvataggi.",
+        L"Die Grafikkarte antwortet nicht mehr, und das Bild ist stehen geblieben. Das Spiel muss beendet werden, konnte "
+        L"aber noch speichern: Beim n\u00E4chsten Mal geht es mit \u201ESacra Ancaria\u201C weiter, dem neuesten "
+        L"Speicherstand.",
+        L"La carte graphique ne r\u00E9pond plus et l'image s'est fig\u00E9e. Le jeu doit se fermer, mais il a eu le "
+        L"temps de sauvegarder : la prochaine fois, chargez \u00AB Sacra Ancaria \u00BB, la plus r\u00E9cente de vos "
+        L"sauvegardes.",
+        L"La tarjeta gr\u00E1fica ha dejado de responder y la imagen se ha quedado parada. El juego tiene que cerrarse, "
+        L"pero ha tenido tiempo de guardar: la pr\u00F3xima vez carga \u00ABSacra Ancaria\u00BB, la m\u00E1s reciente de "
+        L"tus partidas guardadas.",
+        L"Karta graficzna przesta\u0142a odpowiada\u0107 i obraz si\u0119 zatrzyma\u0142. Gra musi si\u0119 "
+        L"zamkn\u0105\u0107, ale zd\u0105\u017Cy\u0142a jeszcze zapisa\u0107 stan: nast\u0119pnym razem wczytaj "
+        L"\u201ESacra Ancaria\u201D, najnowszy z twoich zapis\u00F3w.",
+        L"A videok\u00E1rtya nem v\u00E1laszol, \u00E9s a k\u00E9p meg\u00E1llt. A j\u00E1t\u00E9knak be kell "
+        L"z\u00E1rulnia, de m\u00E9g siker\u00FClt mentenie: legk\u00F6zelebb t\u00F6ltsd be a \u201ESacra Ancaria\u201D "
+        L"nev\u0171 ment\u00E9st, ez a leg\u00FAjabb.",
+        L"\u0412\u0438\u0434\u0435\u043E\u043A\u0430\u0440\u0442\u0430 "
+        L"\u043F\u0435\u0440\u0435\u0441\u0442\u0430\u043B\u0430 \u043E\u0442\u0432\u0435\u0447\u0430\u0442\u044C, \u0438 "
+        L"\u0438\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435 \u0437\u0430\u0441\u0442\u044B\u043B\u043E. "
+        L"\u0418\u0433\u0440\u0430 \u0434\u043E\u043B\u0436\u043D\u0430 "
+        L"\u0437\u0430\u043A\u0440\u044B\u0442\u044C\u0441\u044F, \u043D\u043E \u043E\u043D\u0430 "
+        L"\u0443\u0441\u043F\u0435\u043B\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C\u0441\u044F: \u0432 "
+        L"\u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0439 \u0440\u0430\u0437 "
+        L"\u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u00ABSacra Ancaria\u00BB, "
+        L"\u0441\u0430\u043C\u043E\u0435 \u043D\u043E\u0432\u043E\u0435 \u0438\u0437 \u0432\u0430\u0448\u0438\u0445 "
+        L"\u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u0439.",
+        L"Grafick\u00E1 karta p\u0159estala odpov\u00EDdat a obraz zamrzl. Hra se mus\u00ED ukon\u010Dit, ale "
+        L"je\u0161t\u011B stihla ulo\u017Eit pozici: p\u0159\u00ED\u0161t\u011B na\u010Dt\u011Bte \u201ESacra "
+        L"Ancaria\u201C, nejnov\u011Bj\u0161\u00ED z va\u0161ich ulo\u017Een\u00FDch pozic.",
+        L"A placa de v\u00EDdeo parou de responder e a imagem congelou. O jogo precisa fechar, mas ainda conseguiu "
+        L"salvar: da pr\u00F3xima vez carregue \u201CSacra Ancaria\u201D, o mais recente dos seus jogos salvos.",
+        L"\u30B0\u30E9\u30D5\u30A3\u30C3\u30AF\u30AB\u30FC\u30C9\u304C\u5FDC\u7B54\u3057\u306A\u304F\u306A\u308A\u3001"
+        L"\u753B\u9762\u304C\u6B62\u307E\u308A\u307E\u3057\u305F\u3002\u30B2\u30FC\u30E0\u3092\u7D42\u4E86\u3059\u308B"
+        L"\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059\u304C\u3001\u305D\u306E\u524D\u306B\u30BB\u30FC\u30D6\u3067\u304D"
+        L"\u307E\u3057\u305F\u3002\u6B21\u56DE\u306F\u4E00\u756A\u65B0\u3057\u3044\u30BB\u30FC\u30D6\u300CSacra "
+        L"Ancaria\u300D\u3092\u30ED\u30FC\u30C9\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+    };
+    constexpr const wchar_t* kDriver[] = {
+        L"A newer driver for the graphics card can help.",
+        L"Pu\u00F2 aiutare un driver pi\u00F9 recente della scheda video.",
+        L"Ein neuerer Treiber f\u00FCr die Grafikkarte kann helfen.",
+        L"Un pilote plus r\u00E9cent pour la carte graphique peut aider.",
+        L"Puede ayudar un controlador m\u00E1s reciente de la tarjeta gr\u00E1fica.",
+        L"Pom\u00F3c mo\u017Ce nowszy sterownik karty graficznej.",
+        L"Egy \u00FAjabb videok\u00E1rtya-illeszt\u0151program seg\u00EDthet.",
+        L"\u041C\u043E\u0436\u0435\u0442 \u043F\u043E\u043C\u043E\u0447\u044C \u0431\u043E\u043B\u0435\u0435 "
+        L"\u043D\u043E\u0432\u044B\u0439 \u0434\u0440\u0430\u0439\u0432\u0435\u0440 "
+        L"\u0432\u0438\u0434\u0435\u043E\u043A\u0430\u0440\u0442\u044B.",
+        L"Pomoci m\u016F\u017Ee nov\u011Bj\u0161\u00ED ovlada\u010D grafick\u00E9 karty.",
+        L"Um driver mais recente da placa de v\u00EDdeo pode ajudar.",
+        L"\u30B0\u30E9\u30D5\u30A3\u30C3\u30AF\u30AB\u30FC\u30C9\u306E\u30C9\u30E9\u30A4\u30D0\u30FC\u3092\u65B0\u3057"
+        L"\u304F\u3059\u308B\u3068\u76F4\u308B\u3053\u3068\u304C\u3042\u308A\u307E\u3059\u3002",
     };
     constexpr const wchar_t* kCareful[] = {
         L"From the next start on the game uses the card more carefully. If it happens again, this message will offer you "
@@ -188,19 +250,28 @@ namespace
         return result;
     }
 
-    // On the game's thread, which stands still meanwhile: nobody hurts a hero whose player sees nothing.
-    void end(HWND game)
+    // The second sentence only when it is true: the third time the box offers something, not the second.
+    std::wstring carefully(int language)
     {
-        LOG("Graphics card lost: the game ends. Other programs' modules in it: {}", guests());
-        Power::note("when the card was lost");
-        const bool again = Config::ddraw.careful;
+        const std::wstring all = kCareful[language];
+        const size_t full = all.find(L'\u3002'), end = full != std::wstring::npos ? full : all.find(L". ");
+        return Config::ddraw.careful > 0 || end == std::wstring::npos ? all : all.substr(0, end + 1);
+    }
+
+    // On the game's thread, which stands still meanwhile: nobody hurts a hero whose player sees nothing.
+    void end(HWND game, bool saved)
+    {
+        LOG("Graphics card lost: the game ends");
+        // From the second time on: carefully, more carefully, and then the way without the new light.
+        const bool again = Config::ddraw.careful > 1;
         bool direct3d9 = false;
         if (!Instance::automation())
         {
             g_monitor = MonitorFromWindow(game, MONITOR_DEFAULTTOPRIMARY);
             ClipCursor(nullptr);
             const int language = Language::ofOurs(Language::code());
-            const std::wstring text = std::wstring(kStopped[language]) + L"\n\n" + (again ? kAgain : kCareful)[language];
+            const std::wstring text = std::wstring((saved ? kSaved : kStopped)[language]) + L"\n\n" +
+                (again ? std::wstring(kDriver[language]) + L" " + kAgain[language] : carefully(language) + L"\n\n" + kDriver[language]);
             const auto ask = [&direct3d9, again, &text] {
                 const HHOOK hook = SetWindowsHookExW(WH_CBT, &placeBox, nullptr, GetCurrentThreadId());
                 direct3d9 = MessageBoxW(nullptr, text.c_str(), L"Sacra Ancaria",
@@ -231,6 +302,59 @@ namespace
         }
         // Not ExitProcess: the driver's own end can wait for the card that is gone.
         TerminateProcess(GetCurrentProcess(), 0);
+    }
+
+    // The loss is seen when a frame is to be shown, on the game's thread. What it still can do is save, to a new number (Rescue): that takes the
+    // game a frame or two, which nobody sees, and comes to `lost` again.
+    HWND g_game = nullptr;
+    ULONGLONG g_since = 0;
+    std::atomic<bool> g_ending{false};
+
+    void endOnce(bool saved)
+    {
+        if (!g_ending.exchange(true))
+        {
+            end(g_game, saved);
+        }
+        Sleep(INFINITE);        // another thread shows the box
+    }
+
+    // The game fell while it saved: the player hears of the card all the same.
+    void fell()
+    {
+        Rescue::giveUp();
+        endOnce(false);
+    }
+
+    void lost(HWND game)
+    {
+        constexpr ULONGLONG kPatience = 8000;
+        if (g_ending)
+        {
+            return;     // its own box draws nothing, but the game's window may be asked to
+        }
+        if (!g_since)
+        {
+            g_game = game;
+            g_since = GetTickCount64();
+            LOG("Graphics card lost. Other programs' modules in the game: {}", guests());
+            Power::note("when the card was lost");
+            CrashDump::then(&fell);
+            if (Rescue::ask())
+            {
+                return;
+            }
+        }
+        const Rescue::State state = Rescue::state();
+        if (state == Rescue::State::Writing && GetTickCount64() - g_since < kPatience)
+        {
+            return;
+        }
+        if (state == Rescue::State::Writing)
+        {
+            Rescue::giveUp();
+        }
+        endOnce(state == Rescue::State::Written);
     }
 
     // The beginning and the end of a log.
@@ -266,19 +390,23 @@ void CardLost::startAfter(const std::wstring& gameDir)
     {
         return;
     }
-    DDrawRhi::Context::whenLost(&end);
+    DDrawRhi::Context::whenLost(&lost);
     // A run that never got to drawing says nothing: Steam starts the exe twice, and the settings window can be closed.
     for (const wchar_t* name : {L"SacredBild.prev.log", L"SacredBild.prev2.log"})
     {
         const std::string log = read(Instance::logPath(gameDir, name));
         if (log.find("Direct3D 12: removed reason") != std::string::npos)
         {
-            LOG("The run before lost the graphics card: from now on it is used carefully; what it does is noted this time (as with [Debug] RhiDred), and its pipelines are made anew");
+            // One step further than the run that lost it. Until 0.9.5 there was one alone, which did less than the first does now.
+            const size_t at = log.find("carefully, step ");
+            const int before = at == std::string::npos ? 0 : std::atoi(log.c_str() + at + 16);
+            const int step = std::clamp(before + 1, 1, 2);
+            LOG("The run before lost the graphics card: from now on it is used carefully, step {}; what it does is noted this time (as with [Debug] RhiDred), and its pipelines are made anew", step);
             Config::debug.rhiDred = true;
-            if (!Config::ddraw.careful)
+            if (Config::ddraw.careful < step)
             {
-                Config::ddraw.careful = true;
-                WritePrivateProfileStringW(L"DDraw", L"Careful", L"1", ConfigFile::path().c_str());
+                Config::ddraw.careful = step;
+                WritePrivateProfileStringW(L"DDraw", L"Careful", std::to_wstring(step).c_str(), ConfigFile::path().c_str());
             }
             Rhi::PipelineCache::forget();
             return;

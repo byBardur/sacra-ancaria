@@ -208,6 +208,7 @@ SACRED = [
     # controller: walking by move orders (hero_move.cpp)
     ('cEngine_sendOrder', 0x00617030, 'func'),
     ('cOrder_vtable', 0x0089095C, 'data'),
+    ('cSaveEvent_vtable', 0x00890B38, 'data'),      # the savegame window's request (diag/rescue.cpp)
     ('g_worldInputFlags', 0x00AB73DC, 'data'),
 ]
 
@@ -220,8 +221,9 @@ GAMESERVER = [
 
 
 # Not found in ReBorn, whose cTextTable_load reads the language files itself (see Language::install), nor in
-# SacredClosedNet.exe, whose text loading is different code. Language stays off in those builds.
-OPTIONAL = {'cTextTable_load', 'textTableAllocCall'}
+# SacredClosedNet.exe, whose text loading is different code. Language stays off in those builds. cSaveEvent_vtable: a build without it
+# only does not save before a lost card ends it.
+OPTIONAL = {'cTextTable_load', 'textTableAllocCall', 'cSaveEvent_vtable'}
 OPTIONAL_SKIP = {SACRED_REBORN, SACRED_CLOSEDNET}
 
 

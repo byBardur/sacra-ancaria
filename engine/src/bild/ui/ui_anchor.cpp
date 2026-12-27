@@ -5,6 +5,7 @@
 #include "ui_canvas.h"
 #include "ui_state.h"
 #include "ui_windows.h"
+#include "ui/panels/panels.h"
 #include "settings/config/debug.h"
 #include "settings/config/ui.h"
 #include "log.h"
@@ -158,6 +159,15 @@ namespace
                                 reBornAnchor(window->y, window->height, Resolution::height() - 768));
     }
 
+    // Under Ancaria's shortened sheet of the hero what he wears stands higher (ui/panels).
+    void lift(const UiWindows::Owner& owner, Frame& out)
+    {
+        if (owner.is(W::equipment))
+        {
+            out.y -= Panels::lifted();
+        }
+    }
+
     // The frame an object of the manager's runs in (UiWindows::Handlers::frame).
     bool frameOf(const UiWindows::Owner& owner, Frame& out)
     {
@@ -172,6 +182,7 @@ namespace
                 if (moved.set)
                 {
                     out = {moved.x, moved.y, owner.index != static_cast<int>(W::taskbar) && !Sacred::reBorn()};
+                    lift(owner, out);
                     return true;
                 }
             }
@@ -180,6 +191,7 @@ namespace
                 if (owner.is(kAnchors[i].window))
                 {
                     out = Sacred::reBorn() && cUI_Manager::instance() && cUI_Manager::instance()->window(kAnchors[i].window) ? reBornFrame(cUI_Manager::instance()->window(kAnchors[i].window)) : g_frames[i];
+                    lift(owner, out);
                     return true;
                 }
             }
@@ -203,21 +215,22 @@ namespace
         return true;
     }
 
+    bool hasFrame(const cUI_Control2* popup)
+    {
+        bool found = false;
+        AcquireSRWLockShared(&g_popupLock);
+        for (size_t i = 0; i < g_popupCount && !found; ++i)
+        {
+            found = g_popups[i].popup == popup;
+        }
+        ReleaseSRWLockShared(&g_popupLock);
+        return found;
+    }
+
     // A popup whose text a window set (so it has a frame of its own): the tooltips and hints of that window.
     bool isWindowPopup(const UiWindows::Owner& owner)
     {
-        bool found = false;
-        const cUI_Control2* self = owner.object;
-        if (owner.kind == UiWindows::Kind::Popup)
-        {
-            AcquireSRWLockShared(&g_popupLock);
-            for (size_t i = 0; i < g_popupCount && !found; ++i)
-            {
-                found = g_popups[i].popup == self;
-            }
-            ReleaseSRWLockShared(&g_popupLock);
-        }
-        return found;
+        return owner.kind == UiWindows::Kind::Popup && hasFrame(owner.object);
     }
 
     // Coordinates of the calling thread's frame, seen from `to`.
@@ -363,12 +376,13 @@ namespace
         ReleaseSRWLockExclusive(&g_popupLock);
     }
 
-    void notePopup(const cUI_Popup* popup)
+    void notePopup(const cUI_Popup* popup, const void* text)
     {
         if (UiCanvas::tracingPopups())
         {
             UiCanvas::trace(Fmt::format("popup {} text set", static_cast<const void*>(popup)));
         }
+        Panels::label(popup, text);
         setPopupFrame(popup, UiCanvas::frame());
     }
 
@@ -399,13 +413,13 @@ namespace
 
     uint32_t __fastcall hookSetText(cUI_Popup* self, void* edx, uint32_t a, uint32_t b, uint32_t c)
     {
-        notePopup(self);
+        notePopup(self, reinterpret_cast<const void*>(b));
         return g_origSetText(self, edx, a, b, c);
     }
 
     uint32_t __fastcall hookSetTextId(cUI_Popup* self, void* edx, uint32_t a, uint32_t b, uint32_t c)
     {
-        notePopup(self);
+        notePopup(self, nullptr);
         return g_origSetTextId(self, edx, a, b, c);
     }
 
@@ -414,7 +428,7 @@ namespace
     // exist (menus) are still confined to the canvas and keep the game's layout.
     void __fastcall hookPopupLayout(cUI_Popup* popup)
     {
-        if (UiCanvas::frame().confine)
+        if (UiCanvas::frame().confine || (!g_anchored && !hasFrame(popup)))
         {
             g_origPopupLayout(popup);
             return;
@@ -498,10 +512,11 @@ void UiAnchor::install()
     if (g_anchored)
     {
         Patch::hook(g_origShowHelp, Addr::cUI_Manager_showHelp, &hookShowHelp, "cUI_Manager::showHelp");
-        Patch::hook(g_origSetText, Addr::cUI_Popup_setText, &hookSetText, "cUI_Popup::setText");
-        Patch::hook(g_origSetTextId, Addr::cUI_Popup_setTextId, &hookSetTextId, "cUI_Popup::setTextId");
-        Patch::hook(g_origPopupLayout, Addr::cUI_Popup_layout, &hookPopupLayout, "cUI_Popup::layout");
     }
+    // Without the anchoring too: Ancaria's windows listen to the labels and may move them (ui/panels).
+    Patch::hook(g_origSetText, Addr::cUI_Popup_setText, &hookSetText, "cUI_Popup::setText");
+    Patch::hook(g_origSetTextId, Addr::cUI_Popup_setTextId, &hookSetTextId, "cUI_Popup::setTextId");
+    Patch::hook(g_origPopupLayout, Addr::cUI_Popup_layout, &hookPopupLayout, "cUI_Popup::layout");
 }
 
 bool UiAnchor::frame(cUI_Window2* window, UiCanvas::Frame& out)

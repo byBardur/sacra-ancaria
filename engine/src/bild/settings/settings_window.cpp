@@ -424,7 +424,7 @@ namespace
                  L"less video memory on a busy save, slightly lossy colours (not visible in screenshots), about 0.1 s more "
                  L"when an area's ground first loads. Needs mipmaps for the ground and the NVRHI renderer.");
         ui.group(L"Diagnostics");
-        ui.check(L"GPU API validation", {L"Debug", L"RhiValidation"}, Config::debug.rhiValidation)
+        ui.check(L"GPU API validation", {L"Debug", L"RhiValidation"}, Config::debug.rhiValidation != 0)
             .tip(L"NVRHI renderer: the Direct3D 12 debug layer or Vulkan's validation layer and NVRHI's own checks, "
                  L"messages in SacredBild.log. Slow; for finding renderer bugs.");
         ui.check(L"Log what the GPU did when it fails", {L"Debug", L"RhiDred"}, Config::debug.rhiDred)

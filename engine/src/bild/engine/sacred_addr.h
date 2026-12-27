@@ -403,5 +403,6 @@ namespace Sacred::Addr
     // g_worldInputFlags bit 2 (like cEngine flags 0x4000) makes the world mouse handler ignore the mouse.
     inline Thiscall<void(cEngine* self, cCreature* creature, cOrder* order)> cEngine_sendOrder{}; // ENG 00617030
     inline uintptr_t cOrder_vtable{};                   // ENG 0089095C
+    inline uintptr_t cSaveEvent_vtable{};               // ENG 00890B38: the savegame window's request (diag/rescue.cpp)
     inline Global<uint8_t> g_worldInputFlags{};         // ENG 00AB73DC
 }

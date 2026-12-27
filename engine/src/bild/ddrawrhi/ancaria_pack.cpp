@@ -6,6 +6,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <iterator>
 #include <string>
@@ -28,6 +29,7 @@ namespace DDrawRhi::AncariaPack
             std::vector<Picture> pictures;      // by name; `none`: the file it is in
             std::vector<Drawing> drawings;      // by number
             std::vector<uint32_t> places;       // a drawing's place in `drawings` by its number, one more than it is; 0: there is none
+            std::vector<Picture> changes;       // kind 4, for the pictures whose `changes` name them
         };
 
         bool readAt(HANDLE file, uint64_t offset, void* into, uint32_t bytes)
@@ -59,6 +61,60 @@ namespace DDrawRhi::AncariaPack
                 p.offset <= end && uint64_t(p.colorPacked) + p.reliefPacked <= end - p.offset;
         }
 
+        // What a picture of kind 4 changes, for the color and for the relief, zlib-packed: the Adler-32 of what it was made for, how many runs
+        // follow, each `skip` and `take` in pieces of 16 bytes (one block, or four pixels), then the new pieces one after the other.
+        constexpr size_t kPiece = 16;
+        struct Run
+        {
+            uint16_t skip, take;
+        };
+
+        bool validChange(const Picture& p, uint64_t end)
+        {
+            return p.kind == 4 && p.offset <= end && uint64_t(p.colorPacked) + p.reliefPacked <= end - p.offset &&
+                std::max(p.colorBytes, p.reliefBytes) <= 160u << 20 && (p.colorPacked || !p.colorBytes) && (p.reliefPacked || !p.reliefBytes);
+        }
+
+        // Puts them into `whole`, all or none. `check`: the Adler-32 of what `whole` is.
+        bool change(std::vector<uint8_t>& whole, uint32_t check, const std::vector<uint8_t>& by)
+        {
+            uint32_t head[2];
+            if (by.size() < sizeof(head))
+            {
+                return false;
+            }
+            std::memcpy(head, by.data(), sizeof(head));
+            if (head[0] != check || head[1] > (by.size() - sizeof(head)) / sizeof(Run))
+            {
+                return false;
+            }
+            const uint8_t* const runs = by.data() + sizeof(head);
+            const uint8_t* const pieces = runs + head[1] * sizeof(Run);
+            const size_t there = static_cast<size_t>(by.data() + by.size() - pieces);
+            for (const bool doing : {false, true})
+            {
+                size_t to = 0, from = 0;
+                for (uint32_t i = 0; i < head[1]; ++i)
+                {
+                    Run run;
+                    std::memcpy(&run, runs + i * sizeof(run), sizeof(run));
+                    to += run.skip * kPiece;
+                    const size_t bytes = run.take * kPiece;
+                    if (!doing && (to + bytes > whole.size() || from + bytes > there))
+                    {
+                        return false;
+                    }
+                    if (doing)
+                    {
+                        std::memcpy(whole.data() + to, pieces + from, bytes);
+                    }
+                    to += bytes;
+                    from += bytes;
+                }
+            }
+            return true;
+        }
+
         // Puts `path`'s pictures and drawings among those there are, in the place of those of the same name or number.
         void add(Pack& into, const std::wstring& path)
         {
@@ -67,7 +123,7 @@ namespace DDrawRhi::AncariaPack
             {
                 return;
             }
-            std::vector<Picture> pictures;
+            std::vector<Picture> pictures, changes;
             std::vector<Drawing> drawings;
             const auto byName = [](const Picture& a, const Picture& b) { return std::memcmp(a.name, b.name, sizeof(a.name)) < 0; };
             const auto byNumber = [](const Drawing& a, const Drawing& b) { return a.number < b.number; };
@@ -85,10 +141,14 @@ namespace DDrawRhi::AncariaPack
                     (drawings.empty() || readAt(file, head.index + bytes, drawings.data(), head.drawings * uint32_t(sizeof(Drawing))));
                 for (Picture& x : pictures)
                 {
-                    ok = ok && valid(x, head.index);
+                    ok = ok && (valid(x, head.index) || validChange(x, head.index));
                     x.none = static_cast<uint16_t>(into.files.size());
+                    x.changes = 0;
                 }
                 ok = ok && std::is_sorted(pictures.begin(), pictures.end(), byName) && std::is_sorted(drawings.begin(), drawings.end(), byNumber);
+                const auto whole = std::stable_partition(pictures.begin(), pictures.end(), [](const Picture& x) { return x.kind != 4; });
+                changes.assign(whole, pictures.end());
+                pictures.erase(whole, pictures.end());
             }
             const std::string name = [&] {
                 std::string n;
@@ -105,7 +165,24 @@ namespace DDrawRhi::AncariaPack
                 return;
             }
             into.files.push_back(file);
+            size_t changed = 0;
+            for (const Picture& x : changes)
+            {
+                const auto it = std::lower_bound(into.pictures.begin(), into.pictures.end(), x, byName);
+                if (it != into.pictures.end() && std::memcmp(it->name, x.name, sizeof(x.name)) == 0 && it->width == x.width && it->height == x.height &&
+                    it->levels == x.levels && it->blocks == x.blocks)
+                {
+                    into.changes.push_back(x);
+                    it->changes = static_cast<uint32_t>(into.changes.size());
+                    ++changed;
+                }
+            }
             LOG("Ancaria's pictures: {} with {} sheets, {} drawings known to the light, {} MB", name, pictures.size(), drawings.size(), size.QuadPart >> 20);
+            if (!changes.empty())
+            {
+                LOG("Ancaria's pictures: {} changes {} sheets of the earlier packs{}", name, changed,
+                    changed == changes.size() ? "" : "; the others are not there, or of another size");
+            }
             // set_union takes the first range's of two that are equal: the later file's.
             std::vector<Picture> allPictures;
             std::vector<Drawing> allDrawings;
@@ -209,9 +286,33 @@ namespace DDrawRhi::AncariaPack
             libdeflate_decompressor* const it = libdeflate_alloc_decompressor();
             ~Inflate() { libdeflate_free_decompressor(it); }
         };
-        thread_local std::vector<uint8_t> packed;
+        thread_local std::vector<uint8_t> packed, packedChange, by;
         thread_local const Inflate own;
         libdeflate_decompressor* const inflate = own.it;
+        // What an update changes of `whole`, a zlib stream of `bytes` at `at` before it was opened: its last four bytes are the check. An update
+        // made for another version of this picture leaves it as it is.
+        const Picture* const later = picture.changes ? &pack().changes[picture.changes - 1] : nullptr;
+        const auto update = [&](std::vector<uint8_t>& whole, const uint8_t* at, uint32_t bytes, bool ofRelief) {
+            const uint32_t closed = !later ? 0 : ofRelief ? later->reliefPacked : later->colorPacked;
+            if (!closed || bytes < 4)
+            {
+                return;
+            }
+            packedChange.resize(closed);
+            by.resize(ofRelief ? later->reliefBytes : later->colorBytes);
+            const uint8_t* const last = at + bytes - 4;
+            const uint32_t check = uint32_t(last[0]) << 24 | uint32_t(last[1]) << 16 | uint32_t(last[2]) << 8 | last[3];
+            if (!readAt(pack().files[later->none], later->offset + (ofRelief ? later->colorPacked : 0), packedChange.data(), closed) ||
+                libdeflate_zlib_decompress(inflate, packedChange.data(), closed, by.data(), by.size(), nullptr) != LIBDEFLATE_SUCCESS || !change(whole, check, by))
+            {
+                static std::atomic_flag said;
+                if (!said.test_and_set())
+                {
+                    LOG("Ancaria's pictures: what the update changes of {} is for another version of it, or damaged; it stays as it was",
+                        std::string_view(picture.name, strnlen(picture.name, sizeof(picture.name))));
+                }
+            }
+        };
         const bool both = relief && picture.reliefBytes;
         packed.resize(size_t(picture.colorPacked) + (both ? picture.reliefPacked : 0));
         if (!inflate || picture.none >= pack().files.size() || !readAt(pack().files[picture.none], picture.offset, packed.data(), static_cast<uint32_t>(packed.size())))
@@ -224,12 +325,21 @@ namespace DDrawRhi::AncariaPack
         {
             return false;
         }
+        update(color, packed.data(), picture.colorPacked, false);
         if (relief)
         {
             relief->resize(both ? picture.reliefBytes : 0);
         }
-        return !both || libdeflate_zlib_decompress(inflate, packed.data() + picture.colorPacked, picture.reliefPacked, relief->data(),
-            relief->size(), nullptr) == LIBDEFLATE_SUCCESS;
+        if (both)
+        {
+            if (libdeflate_zlib_decompress(inflate, packed.data() + picture.colorPacked, picture.reliefPacked, relief->data(), relief->size(), nullptr) !=
+                LIBDEFLATE_SUCCESS)
+            {
+                return false;
+            }
+            update(*relief, packed.data() + picture.colorPacked, picture.reliefPacked, true);
+        }
+        return true;
     }
 
     void unblock(const Picture& picture, std::vector<uint8_t>& color)

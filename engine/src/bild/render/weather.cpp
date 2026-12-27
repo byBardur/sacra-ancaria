@@ -44,7 +44,7 @@ namespace
 
     // How fast it changes: so much of the whole in a second. The wind turns slowly, whatever it carries.
     constexpr float kComes = 0.12f, kTurns = 0.03f, kBack = 1.0f / 6.0f;
-    constexpr float kStormWind = 0.27f, kBlizzardWind = 0.42f;      // the game's own: 0.26 at midnight, hardly half of that by day
+    constexpr float kStormWind = 0.27f, kBlizzardWind = 0.56f;      // the game's own: 0.26 at midnight, hardly half of that by day
 
     struct
     {

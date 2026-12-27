@@ -16,6 +16,9 @@ Free, for anyone who owns the game. &nbsp; [Download](../../releases/latest) · 
 - **The world map** painted again, as large as your screen, with a zoom.
 - **Characters, monsters, armour and weapons** repainted at twice the resolution, and the game's own windows made sharper.
 - **New menus**: start page, hero selection, loading screens, options and mouse pointers, made for 4K and ultrawide too.
+- **New windows**, which you can turn off: backpack, hero's sheet, combat arts, combos, merchant, chest, smith, stable and book. A thing is shown beside the one you wear, with the differences in green and red; every skill and every art of the eight heroes is explained; the backpack can be sorted, filtered and searched.
+- **Six looks for the world**, if you want one: Nostalgia, Original 2004, Fairy tale, Epic, Grim and Parchment.
+- **Four gigabytes of memory** for a game of 2004 that could use two, without changing any of its files.
 - **The logos, the intro and the films** in 4K at 60 frames per second, with their original sound.
 - **A new 3D model for the wood elf** (optional, off unless you choose it: see the known problems).
 - **Nine languages**: English, Italian, German, French, Spanish, Polish, Czech, Japanese and Portuguese. One button in the launcher, *Language*, changes the whole game, our options and the launcher together.
@@ -45,6 +48,7 @@ Up to version 0.9.4.1 there were two ways, and Sacra Ancaria was called *Nuova A
 | ![Fog in the forest](docs/images/fog.jpg) | ![The new start page](docs/images/menu.jpg) |
 | ![The new options](docs/images/options.jpg) | ![The intro, original and remade](docs/images/film.jpg) |
 | ![The world map](docs/images/map.jpg) | ![The log book](docs/images/book.jpg) |
+| ![The new windows: backpack, skills, merchant, book](docs/images/windows.jpg) | ![The same place with the six looks](docs/images/looks.jpg) |
 
 The pictures are taken in the game, at 2560x1440.
 
@@ -75,11 +79,12 @@ Open the launcher, press **Help**, then **Remove**: the game goes back to exactl
 |---|---|
 | F10 | the new light off and on: the "before and after" |
 | Shift+F10 | changes the weather: snow, rain, thunderstorm, blizzard, fog, clear sky, and the game's own again |
+| Ctrl+F10 | the next look for the world: Nostalgia, Original 2004, Fairy tale, Epic, Grim, Parchment, and none again |
 | Alt+Enter | full screen or window |
 | Ctrl+B | a clean picture, in the folder `Capture` |
 | M | the world map: drag it with the right mouse button, zoom with the wheel, hold the left button on a place to see it from close |
 
-Everything else is in the options of the game, in the main menu or while playing: resolution, full screen, borderless or window, monitor, sharpness, light, snow, frame rate, films. Resolution, monitor and interface size change when the game starts again, the rest at once. Over the whole screen the world waits while you are in another program (not in network games). The launcher keeps your choices when you repair, update or install again.
+Everything else is in the options of the game, in the main menu or while playing: resolution, full screen, borderless or window, monitor, sharpness, light, snow, look, frame rate, films, windows. Resolution, monitor and interface size change when the game starts again, the rest at once. Over the whole screen the world waits while you are in another program (not in network games). The launcher keeps your choices when you repair, update or install again.
 
 ## Questions
 
@@ -111,6 +116,10 @@ Each of them is sold once in a game, so take care of it. The skill Trading lower
 
 **How do I play in my language?** In the launcher press **Language** and choose it: the game, our options and the launcher change together, and you can change back whenever you like. The game's texts belong to the game, so we do not hand them out. If your copy lacks the language you want, the launcher opens the page of the language pack for Sacred on ModDB (1.4 GB): download it, and the launcher finds it and takes only the language you chose. English, Italian, German and Spanish have voices of their own; in the other languages you hear those that your game has. **Remove** takes away what it added.
 
+**What is `Sacred_LAA.exe`?** A copy of your `Sacred.exe` that the launcher makes on your PC, the same but for one bit: the one that lets a program of 32 bits use four gigabytes instead of two. You start the game as ever, and it goes on in the copy; Steam counts your hours as before. If the copy does not start, or falls in its first minute, the game goes back to two gigabytes by itself, and *Help* says so; there is a button there for that too. Windows may ask once more whether it may use the network: that is only for playing with others. `Sacred.exe` itself is never changed.
+
+**I prefer the game's own windows.** *Options*, *Windows*, *As ever*: they are back at once.
+
 **Does it work online?** Not tested yet. For online games, for now, remove the mod or try it with friends who know, and always in Vanilla: whoever plays with you does not have the beasts of Sacra Ancaria.
 
 **Does it work with other mods?** Yes, in *Vanilla Modded* and in *Sacra Ancaria MOD*. The launcher has a page for them, **Other mods**: it recognizes those you already have and switches each of them on and off, and it adds the ones you download (a zip, rar or 7z file: drag it in). Sacred Gear, also by kirides, starts together with our engine, as it does with SacredBild; we have not tried each of its mods. The game's own files never change, and a skin or a set of windows that you add is not covered by our pictures. Mods that bring graphics of their own (SacredBild, Ancaria Reforged, dgVoodoo2 and others) cannot run together with this one: the launcher puts them aside, and Remove puts them back. ReBorn is a game apart, with its own program: it stays as it is, without our graphics.
@@ -125,10 +134,11 @@ Each of them is sold once in a game, so take care of it. The skill Trading lower
 
 - **Wood elf:** some of the game's armours do not fit the new model yet, and the body shows through in places. So she stays as in the game unless you choose the new one, in the launcher under **Help**.
 - **Characters and monsters** have finer pictures, which shows only from very close: their shapes are still those of the original game.
-- **A graphics card that stops:** on a player's laptop (RTX 4050) the card stopped within a second after the game came back from a film or from the map, most likely while it went from rest to full power. Should yours stop, the game says so and closes. From the next start on it uses the card more carefully and, since 0.9.2, asks an NVIDIA card to stay awake while the game is open. If it stops again, please send me the report (*Help*): it says what the card was doing. On a laptop this can help too: NVIDIA Control Panel, *Manage 3D settings*, `Sacred.exe`, *Power management mode*, *Prefer maximum performance*.
+- **A graphics card that stops:** on a player's laptop (RTX 4050) the card stopped within a second after the game came back from a film or from the map, most likely while it went from rest to full power. Should yours stop, the game saves by itself under a free number, says so and closes. From the next start on it uses the card more carefully and asks an NVIDIA card to stay awake while the game is open; if it stops again, more carefully still, with 60 frames a second at most; only then it offers Direct3D 9, without the new light. Please send me the report (*Help*): it says what the card was doing. On a laptop this can help too: NVIDIA Control Panel, *Manage 3D settings*, `Sacred.exe`, *Power management mode*, *Prefer maximum performance*.
 - **Editions other than the English one** have a program file of their own. The German one is accepted, and since 0.9.5 the launcher recognises the others by their code: the French and the Russian ones from GOG should work. I do not have any of them, so I have not tried them; tell me how it goes. Old disc editions whose program is protected are still refused. This has nothing to do with the language you play in.
 - **Polish, Czech, Japanese and Portuguese:** I wrote the words that are ours (options, messages, the launcher) with an AI, and no native speaker has read them yet. If something sounds wrong, please tell me.
 - **The settings panel** (a small program, next to the game) is only in Italian for now, and is installed only if you choose Italian. The options inside the game are in all nine languages.
+- **The new windows with a controller:** the arts are not where the controller looks for them. For now choose the game's own in the options.
 - **Online play** has not been tested.
 
 Found something else? Open an [issue](../../issues), if you can with a picture (Ctrl+B) and the file that the launcher prepares for you (**Help**, *Do you want to ask us for a hand?*): it never contains your game keys. Please never attach `Settings.cfg` yourself: they are in there.
@@ -152,7 +162,7 @@ Sacred was created by Ascaron. This is an unofficial fan project; all rights to 
 
 ## In italiano
 
-**Sacra Ancaria è un remaster grafico di Sacred Gold, di Bardur.** Gratis, per chi possiede il gioco: mondo ridipinto al doppio della risoluzione, luce nuova con giorno e notte, un mondo più vivo (orme nella neve, camini, foglie, temporali), mappa del mondo a tutto schermo, menu e filmati rifatti.
+**Sacra Ancaria è un remaster grafico di Sacred Gold, di Bardur.** Gratis, per chi possiede il gioco: mondo ridipinto al doppio della risoluzione, luce nuova con giorno e notte, un mondo più vivo (orme nella neve, camini, foglie, temporali), mappa del mondo a tutto schermo, menu e filmati rifatti, finestre nuove per zaino, scheda, arti e mercanti (si possono spegnere), sei filtri per i colori del mondo e quattro gigabyte di memoria al posto di due.
 
 **Installare:** scarica **`SacraAncaria.exe`** dall'[ultima versione](../../releases/latest), aprilo e premi **Installa**. È l'unico file che ti serve: trova il gioco da solo, scarica il resto (circa 12 GB) e lo mette al suo posto. Poi premi **Gioca**. Sul desktop resta l'icona «Sacra Ancaria», per giocare, leggere le novità e aggiornare.
 
@@ -166,9 +176,11 @@ Sacred was created by Ascaron. This is an unofficial fan project; all rights to 
 
 **La lingua:** nel launcher premi **Lingua** e scegli: gioco, opzioni e launcher cambiano insieme. Sono nove: inglese, italiano, tedesco, francese, spagnolo, polacco, ceco, giapponese e portoghese; le voci sono tradotte in italiano, tedesco e spagnolo. I testi sono del gioco e non li distribuiamo noi: se al tuo manca la lingua che vuoi, il launcher ti apre la pagina del pacchetto lingue su ModDB (1,4 GB) e poi prende da lì solo quella.
 
-**Tasti:** F10 luce prima e dopo, Maiusc+F10 cambia il tempo (neve, pioggia, temporale, tormenta, nebbia, sereno), Alt+Invio schermo intero o finestra, Ctrl+B foto, M mappa del mondo (si trascina col tasto destro, la rotella avvicina). Il resto è nelle opzioni del gioco.
+**Tasti:** F10 luce prima e dopo, Maiusc+F10 cambia il tempo (neve, pioggia, temporale, tormenta, nebbia, sereno), Ctrl+F10 cambia filtro, Alt+Invio schermo intero o finestra, Ctrl+B foto, M mappa del mondo (si trascina col tasto destro, la rotella avvicina). Il resto è nelle opzioni del gioco.
 
 **È una beta:** sul mio PC funziona tutto, adesso serve provarla sui vostri. Se qualcosa non va, in **Aiuto** il launcher prepara il file da mandarmi, e **Togli** rimette sempre il gioco com'era. La 1.0 arriverà da sola, col bottone *Aggiorna*.
+
+**`Sacred_LAA.exe`** è una copia del tuo `Sacred.exe` che il launcher fa sul tuo PC, uguale ma per un bit: quello che permette al gioco di usare quattro gigabyte. Il gioco si apre come sempre. Se la copia non va, torna da solo a due e **Aiuto** lo dice. `Sacred.exe` non cambia mai.
 
 **Altre mod:** il launcher riconosce quelle che hai già, le accende e le spegne, e aggiunge quelle che scarichi; valgono in Vanilla Modded e in Sacra Ancaria MOD. Non cambia mai i file del gioco.
 

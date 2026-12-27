@@ -49,6 +49,12 @@ namespace Rhi::Detail
         virtual bool acquire(uint32_t& index) = 0;
         // After the frame's last command list.
         virtual bool present() = 0;
+        virtual void settle() {}
+        virtual void note(nvrhi::ICommandList* list, const char* what)
+        {
+            (void)list;
+            (void)what;
+        }
         // From the next present on, each frame stays for that many refreshes (0: presenting doesn't wait); false: only as it was created.
         virtual bool setVsync(int refreshes)
         {

@@ -613,6 +613,10 @@ namespace
             box[2] = p[-3] > box[2] ? p[-3] : box[2];
             box[3] = p[-2] > box[3] ? p[-2] : box[3];
         }
+        if (what && count && desc[0x63])
+        {
+            WorldLight::stood(firstPicture, static_cast<float>(*reinterpret_cast<const int16_t*>(desc + 0x5F)) * 2.0f - box[1]);
+        }
         float lowest = what && what->bottom && count ? cy + (box[1] + static_cast<float>(what->bottom)) / z : 1e9f;
         float lower = what ? static_cast<float>(what->lower) / z : 0.0f;
         if (moving)
@@ -1333,7 +1337,8 @@ namespace
             // of trees (the 47th is a gate), and the light lays them where the sun throws them.
             if (desc[0x63] && cellIndex < 50 && cellIndex != 46)
             {
-                WorldLight::casts(lookup(*reinterpret_cast<const uint32_t*>(view + 0x97070)), ox / z + cx, oy / z + cy, size / z, cellIndex);
+                WorldLight::casts(lookup(*reinterpret_cast<const uint32_t*>(view + 0x97070)), ox / z + cx, oy / z + cy, size / z, cellIndex,
+                    *reinterpret_cast<const uint32_t*>(desc + 0x10));
             }
             return;
         }
@@ -1949,6 +1954,60 @@ void WorldStatics::installWater()
 const uint8_t* WorldStatics::record(const void* view, uint32_t id)
 {
     return g.staticObject ? static_cast<const uint8_t*>(g.staticObject(*reinterpret_cast<void* const*>(static_cast<const uint8_t*>(view) + 4), id)) : nullptr;
+}
+
+void WorldStatics::reach(const void* view, uint32_t first, int32_t x, int32_t y, int32_t (&box)[4], int32_t (&shade)[4])
+{
+    box[0] = box[1] = shade[0] = shade[1] = INT32_MAX;
+    box[2] = box[3] = shade[2] = shade[3] = INT32_MIN;
+    const auto grow = [](int32_t (&b)[4], int32_t left, int32_t top, int32_t right, int32_t bottom) {
+        b[0] = std::min(b[0], left);
+        b[1] = std::min(b[1], top);
+        b[2] = std::max(b[2], right);
+        b[3] = std::max(b[3], bottom);
+    };
+    const auto take = [&](int32_t left, int32_t top, int32_t right, int32_t bottom) { grow(box, left, top, right, bottom); };
+    void* objects = *reinterpret_cast<void* const*>(static_cast<const uint8_t*>(view) + 4);
+    void* frames = g.frames();
+    for (int k = 0; first && k < 256; ++k)
+    {
+        const uint8_t* r = static_cast<const uint8_t*>(g.staticObject(objects, first));
+        if (!r)
+        {
+            break;
+        }
+        // All of it before the next one is asked for: that may take this one's place.
+        const int32_t kind = *reinterpret_cast<const int32_t*>(r + 4), px = *reinterpret_cast<const int32_t*>(r + 0xE) - x, py = *reinterpret_cast<const int32_t*>(r + 0x12) - y;
+        const uint32_t flags = *reinterpret_cast<const uint32_t*>(r + 8);
+        first = *reinterpret_cast<const uint32_t*>(r + 0x1F);
+        const uint8_t* desc = kind && !(flags & 0x290) ? g.sprite(*g.sprites, kind) : nullptr;
+        if (!desc)
+        {
+            continue;
+        }
+        if (*reinterpret_cast<const uint32_t*>(desc) & 0x20000)
+        {
+            // World_light.cpp's gatherLamps: 2.1 times as far as the game's, and it may hang at a lantern beside. A wall over it is lit all the way up.
+            const int32_t light = *reinterpret_cast<const uint16_t*>(desc + 0x32) * 21 / 10 + 110;
+            take(px - light, py - light * 108 / 100 - 90, px + light, py + light * 65 / 100 + 90);
+        }
+        if (desc[0x63] && !(flags & 0x20) && *reinterpret_cast<const uint16_t*>(desc + 0x5B) < 50)
+        {
+            // A tree's (footprint): to the right, for sun and moon stand at the left, 34 degrees behind the picture's row to 14 before it (ore.h).
+            constexpr int32_t kLong = static_cast<int32_t>(DDrawRhi::Luce::kShadow);
+            const int32_t foot[2] = {px + *reinterpret_cast<const int16_t*>(desc + 0x5D) * 2, py + *reinterpret_cast<const int16_t*>(desc + 0x5F) * 2};
+            const int32_t side = *reinterpret_cast<const uint16_t*>(desc + 0x64) * 2;
+            grow(shade, foot[0] - side, foot[1] - kLong / 8 - side, foot[0] + kLong + side, foot[1] + kLong * 3 / 10 + side);
+        }
+        const uint32_t picture = *reinterpret_cast<const uint32_t*>(desc + 0x10);
+        const uint32_t* count = flags & 0x20 || !picture ? nullptr : g.frame(frames, picture);      // 0x20: a miniature, never bigger than a tile
+        const float* quads = count ? g.frameQuads(frames, picture) : nullptr;
+        for (uint32_t i = 0; quads && i < *count; ++i)
+        {
+            const float* q = quads + i * 9;     // texture, right, bottom, left, top
+            take(px + static_cast<int32_t>(std::floor(q[3])), py + static_cast<int32_t>(std::floor(q[4])), px + static_cast<int32_t>(std::ceil(q[1])), py + static_cast<int32_t>(std::ceil(q[2])));
+        }
+    }
 }
 
 void WorldStatics::flush(const void* view, IDirect3DDevice7* device)

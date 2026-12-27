@@ -260,6 +260,11 @@ procedure with `0x811A20` through the delay-loaded `SetWindowLongA` (`[0xA23FB4]
   per part of up to 1750 entries copied back. It costs little (a 2560x1440 frame with lots of water: ~0.13 ms):
   its own batcher (`0x628D50` add, FVF `0x1C4` indexed quads, flushes every 99 quads
   and at texture changes `0x628F90`, end `0x629050`) feeds the proxy's TL merging, ~50 draws -> 2.
+  Both leave out what isn't in the view: `renderTileRow` against `0.0`, the view's width, `-100.0` and its height + 50
+  (`0x62B2BD`..`0x62B2FF`, four `fcomp`), `0x628D50` against `0.0`, the width, `0.0` and the height (`0x628E70`..`0x628EB7`).
+  With Ancaria's light SacredBild points the eight operands at bounds of its own, as wide as the margins the light draws
+  beside the view: a lava lake there glows into the picture before its first tile comes in. Without that light they hold
+  the game's numbers. The ambience is taken from the tiles the game itself would have listed.
   The ambience: `0x6770E0` returns the sound system, `0x690690` (thiscall: count as 16 bit, x, y; ret 0xC) stores
   them (calls at +0x378, +0x393, +0x6FD into `drawWaterTiles`, the same in the German build). The count is the
   whole list's, x/y the transformed (`0x622620`) sum of the drawn tiles' world positions divided by that count,

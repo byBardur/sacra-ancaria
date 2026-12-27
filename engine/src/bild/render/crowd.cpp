@@ -1204,6 +1204,7 @@ namespace
                 place.ground = 0.0f;
                 place.x = s.now.x;
                 place.y = s.now.y;
+                place.roofed = WorldLight::underRoof(s.now.x, s.now.y);
                 Smoke::Mouth mouth;
                 if (Footprints::mouth(place, mouth))
                 {

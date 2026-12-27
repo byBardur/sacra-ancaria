@@ -31,6 +31,9 @@ namespace Config
         // SMAA antialiasing of the world view, before the UI is drawn (Direct3D 9 backend only): 0 off, 1 low,
         // 2 medium, 3 high (SMAA's presets).
         int smaa = 0;
+        // [Render] Filter: the look the player chose for the world, a render/filter.h Kind (0 none). FilterStrength: how much of it, 0-100.
+        int filter = 0;
+        int filterStrength = 100;
         // [DDraw] Backend=nvrhi: the world view drawn into a target of its own this many times the frame's size, then
         // scaled down into the frame before the interface (supersampling: smoother edges, sharper textures at a cost).
         // 1 = straight into the frame, as the other backends.

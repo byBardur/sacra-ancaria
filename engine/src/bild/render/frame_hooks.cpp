@@ -3,6 +3,7 @@
 #include "crowd.h"
 #include "diag/d3d_stats.h"
 #include "device_proxy.h"
+#include "filter.h"
 #include "frame_pace.h"
 #include "display/focus.h"
 #include "display/monitor.h"
@@ -28,6 +29,7 @@
 #include "ui/ui_canvas.h"
 #include "ui/ui_state.h"
 #include "ui/ui_windows.h"
+#include "ui/panels/panels.h"
 #include "settings/config/ddraw.h"
 #include "settings/config/debug.h"
 #include "settings/config/display.h"
@@ -199,6 +201,10 @@ namespace
         {
             limit = Config::display.fpsLimitInactive;
             background = true;
+        }
+        if (Config::ddraw.careful > 1)
+        {
+            limit = limit > 0 ? std::min(limit, 60) : 60;
         }
         return limit;
     }
@@ -464,7 +470,26 @@ namespace
         }
     }
 
-    bool g_worldDrawn = false;      // the world view was drawn since the last UI render (SMAA)
+    bool g_worldDrawn = false;      // the world view was drawn since the last UI render
+    bool g_worldSmooth = false;     // ... and antialiased already
+
+    // The world view antialiased before anything goes on top of it.
+    void smoothWorld(DeviceProxy* proxy)
+    {
+        g_worldSmooth = true;
+        if (Config::render.smaa <= 0)
+        {
+            return;
+        }
+        if (Config::ddraw.nvrhi)
+        {
+            DDrawRhi::Smaa::apply(proxy->real(), Config::render.smaa - 1);
+        }
+        else
+        {
+            DDraw9::Smaa::apply(proxy->real(), static_cast<DDraw9::Smaa::Preset>(Config::render.smaa - 1));
+        }
+    }
 
     void __fastcall hookWorldRender(cWorldView* self, void* edx, IDirect3DDevice7* device)
     {
@@ -532,6 +557,13 @@ namespace
             proxy->syncBatch();
             DDrawRhi::World::end(proxy->real(), WorldLight::endFrame());
         }
+        // [Render] Filter: under the names, whose colours tell what a thing is worth.
+        g_worldSmooth = false;
+        if (Filter::chosen() != Filter::None && Config::ddraw.nvrhi && proxy && device == proxy)
+        {
+            smoothWorld(proxy);
+            Filter::apply(proxy->real(), self);
+        }
         WorldLabels::draw();
         D3DStats::addTime(D3DStats::TWorldProxy, D3DStats::total(D3DStats::TProxy) - proxyTime);
         D3DStats::mark(D3DStats::TGameAfterWorld);
@@ -544,21 +576,13 @@ namespace
         UiWindows::sync();
         UiCanvas::updateCursorFilter();
         const bool inWorld = g_worldDrawn;
-        // The world view antialiased before the interface goes on top of it.
         if (g_worldDrawn)
         {
             g_worldDrawn = false;
             DeviceProxy* proxy = DeviceProxy::instance();
-            if (Config::render.smaa > 0 && proxy && device == proxy)
+            if (!g_worldSmooth && proxy && device == proxy)
             {
-                if (Config::ddraw.nvrhi)
-                {
-                    DDrawRhi::Smaa::apply(proxy->real(), Config::render.smaa - 1);
-                }
-                else
-                {
-                    DDraw9::Smaa::apply(proxy->real(), static_cast<DDraw9::Smaa::Preset>(Config::render.smaa - 1));
-                }
+                smoothWorld(proxy);
             }
             if (Config::ddraw.nvrhi && proxy && device == proxy)
             {
@@ -589,7 +613,9 @@ namespace
         }
         {
             UiCanvas::Scope ui;
+            Panels::begin(device);
             g_origUiRender(self, edx, device);
+            Panels::end();
         }
         UiWindows::publishDrawn();
         // The interface draws models too (the hero's portrait, 0x6E3D10): the next advance starts after it.

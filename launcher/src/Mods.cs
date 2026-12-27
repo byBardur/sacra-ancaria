@@ -259,7 +259,7 @@ namespace SacraAncaria
         }
 
         // Another program made from the game's: it calls the same library for the models.
-        static readonly HashSet<string> Given = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Sacred.exe", "Testapp.exe", "GameServer.exe", "Config.exe", "wmfdist.exe" };
+        static readonly HashSet<string> Given = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Sacred.exe", Engine.Copy, "Testapp.exe", "GameServer.exe", "Config.exe", "wmfdist.exe" };
         static IEnumerable<Mod> Programs(string game)
         {
             foreach (var f in Directory.GetFiles(game, "*.exe").Where(f => !Given.Contains(Path.GetFileName(f)) && new FileInfo(f).Length > 4 << 20))

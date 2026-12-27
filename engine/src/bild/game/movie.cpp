@@ -5,6 +5,9 @@
 #include "diag/silence.h"
 #include "render/device_proxy.h"
 #include "render/frame_hooks.h"
+#include "render/menu_tour.h"
+#include "sacred/render.h"
+#include "display/focus.h"
 #include "engine/sacred_addr.h"
 #include "ui/ui_canvas.h"
 #include "settings/config/ddraw.h"
@@ -661,10 +664,12 @@ namespace
         double m_time = 0.0;
     };
 
+    bool g_whole = false;       // show()'s
+
     // Nobody is at the mouse: the tours look at a film for four seconds and go on.
     DWORD tourPatience()
     {
-        return Config::debug.tourClicks.empty() && Config::debug.guide.empty() ? INFINITE : 4000;
+        return g_whole || (Config::debug.tourClicks.empty() && Config::debug.guide.empty()) ? INFINITE : 4000;
     }
 
     // Shows a Source's frames on the game's device until it ends or the player skips; of the opening logos Ancaria's own pictures
@@ -1075,6 +1080,10 @@ namespace
         if (static bool s_first = true; std::exchange(s_first, false) && !Config::debug.film.empty())
         {
             path = Config::debug.film.c_str();
+            if (Config::debug.eat < 0)
+            {
+                MenuTour::eat();
+            }
         }
         // playVideo plays the file itself (Media Foundation, or the DirectShow fallback).
         char full[MAX_PATH] = {};
@@ -1099,6 +1108,27 @@ namespace
         UiCanvas::Scope ui;     // the game's 1024x768 quad goes into the UI canvas
         return g_origPlayVideo(self, edx, ddraw, primary, stream, w, h);
     }
+}
+
+void Movie::show(const char* path, bool whole)
+{
+    struct
+    {
+        uint32_t first = 0;
+        int skips = 0;
+        HWND window = Focus::window();
+    } player;       // what playVideo reads of the game's own
+    dxDriver7* driver = Addr::g_pDxDriver ? *Addr::g_pDxDriver : nullptr;
+    IUnknown* stream = nullptr;
+    if (!driver || FAILED(Addr::openMovieStream(path, reinterpret_cast<IUnknown*>(driver->ddraw), &stream)) || !stream)
+    {
+        LOG("Movie: {} cannot be shown", path);
+        return;
+    }
+    g_whole = whole;
+    Addr::playVideo(&player, reinterpret_cast<IDirectDraw*>(driver->ddraw), reinterpret_cast<IDirectDrawSurface*>(driver->back), stream, 640, 480);
+    g_whole = false;
+    stream->Release();
 }
 
 void Movie::install()

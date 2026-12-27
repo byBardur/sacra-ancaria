@@ -3,6 +3,7 @@
 #include "monitor.h"
 #include "engine/build.h"
 #include "focus.h"
+#include "render/far_tiles.h"
 #include "render/menu_pages.h"
 #include "render/title_page.h"
 #include "render/world_light.h"
@@ -22,6 +23,8 @@
 #include <intrin.h>
 #include <algorithm>
 #include <bit>
+#include <cfloat>
+#include <climits>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -258,9 +261,16 @@ namespace
         // dxDriver7::init's fullscreen branch sizes the window screen width x screen width (GetSystemMetrics(SM_CXSCREEN)
         // for both), which an exclusive mode never showed. The Direct3D 9 backend emulates fullscreen in the window and
         // presents into its client area: the mode's size centered on the screen, as when windowed.
+        // Wherever that is: Ancaria's version.dll may have taken it over to another monitor before.
         const int screenW = GetSystemMetrics(SM_CXSCREEN);
-        if (Config::ddraw.own() && x == 0 && y == 0 && cx == screenW && cy == screenW && flags == SWP_SHOWWINDOW)
+        if (Config::ddraw.own() && cx == screenW && cy == screenW && flags == SWP_SHOWWINDOW)
         {
+            if (window && Focus::window() != window)
+            {
+                LOG("Main window: not seen when it was made, taken now");
+                Focus::windowCreated(window);
+                WindowMode::created(window);
+            }
             const RECT& screen = Monitor::chosen().area;
             cx = g_width;
             cy = g_height;
@@ -279,20 +289,31 @@ namespace
         return g_origSetWindowPos(window, after, x, y, cx, cy, flags);
     }
 
+    // Whether the game is making its main window. The one that calls the hook may be another module that has hooked the same import after this one:
+    // Ancaria's own version.dll does where the exe isn't wrapped (GOG's; under Steam this one comes last), Sacred Gear in an automation run. The
+    // game's own call then stands a few slots up the stack.
+    bool madeByTheGame(const uintptr_t* slot)
+    {
+        if (!Addr::mainWindowCreateReturn)
+        {
+            return false;
+        }
+        const auto* const top = static_cast<const uintptr_t*>(reinterpret_cast<const NT_TIB*>(NtCurrentTeb())->StackBase);
+        for (int i = 0; i <= 192 && slot + i < top; ++i)
+        {
+            if (slot[i] == Addr::mainWindowCreateReturn)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     HWND WINAPI hookCreateWindowExA(DWORD exStyle, LPCSTR cls, LPCSTR name, DWORD style, int x, int y, int w, int h,
         HWND parent, HMENU menu, HINSTANCE inst, LPVOID param)
     {
-        bool mainWindow = reinterpret_cast<uintptr_t>(_ReturnAddress()) == Addr::mainWindowCreateReturn;
-        if (!mainWindow && Config::display.automationWindow)
-        {
-            // Sacred Gear's CreateWindowExA hook sits between the game and this one in an automation run, so the
-            // return address is Gear's: look for the game's return address a few slots up the stack.
-            const uintptr_t* slot = static_cast<const uintptr_t*>(_AddressOfReturnAddress());
-            for (int i = 1; i <= 128 && !mainWindow; ++i)
-            {
-                mainWindow = slot[i] == Addr::mainWindowCreateReturn;
-            }
-        }
+        const bool mainWindow = reinterpret_cast<uintptr_t>(_ReturnAddress()) == Addr::mainWindowCreateReturn ||
+            (!parent && !(style & WS_CHILD) && !Focus::window() && madeByTheGame(static_cast<const uintptr_t*>(_AddressOfReturnAddress())));
         if (mainWindow)
         {
             style = WindowMode::style(style);
@@ -390,6 +411,82 @@ namespace
         return reinterpret_cast<WaterTile*>(reinterpret_cast<uint8_t*>(view) + g_waterOffset);
     }
 
+    // The game leaves out the water and the lava that isn't in the view, twice: where a row lists it (renderTileRow) and where its quad is added to be
+    // drawn (0x628D50). For Ancaria's light it lies beside the view too, or the glow of a lava lake went on at once when its first tile came in
+    // (27/12/2026). What the two test against; without that light, the game's own numbers.
+    struct Bounds
+    {
+        float left = 0.0f, right = 1024.0f, top = 0.0f, bottom = 768.0f;
+    };
+    Bounds g_rowBounds, g_waterBounds;
+    bool g_waterBeside = false;         // the tests are pointed at these
+
+    bool ownWaterBounds()
+    {
+        uintptr_t row = 0, add = 0;
+        const Sig::Entry sigs[] = {
+            // ENG 0062B2B0: right > 0, left < width, bottom > -100, top < height + 50
+            {"water row bounds", "D8 1D ?? ?? ?? ?? DF E0 F6 C4 41 DD D8 0F 85 ?? ?? ?? ?? D9 84 24 A8 00 00 00 D8 1D ?? ?? ?? ?? DF E0 F6 C4 01 0F 84 "
+                "?? ?? ?? ?? D9 44 24 44 D8 1D ?? ?? ?? ?? DF E0 F6 C4 41 0F 85 ?? ?? ?? ?? D9 44 24 20 D8 1D", 0, Sig::Take::Match, &row},
+            // ENG 00628E70: right > 0, left < width, bottom > 0, top < height
+            {"water quad bounds", "D8 1D ?? ?? ?? ?? DF E0 F6 C4 41 0F 85 ?? ?? ?? ?? D9 44 24 14 D8 1D ?? ?? ?? ?? DF E0 F6 C4 01 0F 84 ?? ?? ?? ?? "
+                "D9 44 24 18 D8 1D ?? ?? ?? ?? DF E0 F6 C4 41 0F 85 ?? ?? ?? ?? D9 44 24 0C D8 1D", 0, Sig::Take::Match, &add},
+        };
+        Sig::resolve(sigs);
+        if (!row || !add)
+        {
+            return false;
+        }
+        const struct
+        {
+            uintptr_t operand;
+            float holds;
+            const float* ours;
+        } tests[] = {
+            {row + 0x02, 0.0f, &g_rowBounds.left}, {row + 0x1C, g_widthF, &g_rowBounds.right}, {row + 0x31, -100.0f, &g_rowBounds.top},
+            {row + 0x46, g_cullHF, &g_rowBounds.bottom}, {add + 0x02, 0.0f, &g_waterBounds.left}, {add + 0x17, g_widthF, &g_waterBounds.right},
+            {add + 0x2C, 0.0f, &g_waterBounds.top}, {add + 0x41, g_heightF, &g_waterBounds.bottom},
+        };
+        for (const auto& t : tests)
+        {
+            const float* held;
+            std::memcpy(&held, reinterpret_cast<const void*>(t.operand), sizeof(held));
+            if (*held != t.holds)
+            {
+                LOG("Resolution: water bound at {:08x} holds {}, not {}", t.operand, *held, t.holds);
+                return false;
+            }
+        }
+        g_rowBounds = {0.0f, g_widthF, -100.0f, g_cullHF};
+        g_waterBounds = {0.0f, g_widthF, 0.0f, g_heightF};
+        bool all = true;
+        for (const auto& t : tests)
+        {
+            all &= Patch::value(t.operand, reinterpret_cast<uint32_t>(t.ours));
+        }
+        return all;
+    }
+
+    void waterBoundsFor(bool worldView)
+    {
+        const WorldLight::Edges e = worldView && g_waterBeside ? WorldLight::edges() : WorldLight::Edges();
+        g_rowBounds = {-e.left, g_widthF + e.right, -100.0f - e.top, g_cullHF + e.bottom};
+        g_waterBounds = {-e.left, g_widthF + e.right, -e.top, g_heightF + e.bottom};
+    }
+
+    // Whether the game would have listed this one itself.
+    bool listedByTheGame(const WaterTile& tile)
+    {
+        Bounds b = {FLT_MAX, -FLT_MAX, FLT_MAX, -FLT_MAX};
+        for (int i = 0; i < 4; ++i)
+        {
+            float at[2];
+            std::memcpy(at, tile._00 + 0x18 + i * 32, sizeof(at));
+            b = {std::min(b.left, at[0]), std::max(b.right, at[0]), std::min(b.top, at[1]), std::max(b.bottom, at[1])};
+        }
+        return b.right > 0.0f && b.left < g_widthF && b.bottom > -100.0f && b.top < g_cullHF;
+    }
+
     // The ambience calls of the parts while they are drawn.
     struct AmbienceSum
     {
@@ -420,7 +517,9 @@ namespace
 
     void __fastcall hookDrawWaterTiles(cWorldView* self, void* edx, IDirect3DDevice7* device)
     {
-        if (self != g_water.view || g_water.entries.empty())
+        const bool beside = self == g_water.view && g_waterBeside && WorldLight::active();
+        waterBoundsFor(beside);
+        if (self != g_water.view || (g_water.entries.empty() && !beside))
         {
             g_origDrawWaterTiles(self, edx, device);
             return;
@@ -442,19 +541,48 @@ namespace
             }
         }
 
+        const auto draw = [&](bool listed) {
+            uint32_t n = 0;
+            const auto part = [&] {
+                count = n;
+                g_ambience.part = n;
+                g_ambience.tiles += n;
+                g_origDrawWaterTiles(self, edx, device);
+                n = 0;
+            };
+            for (const WaterTile& tile : entries)
+            {
+                if (beside && listedByTheGame(tile) != listed)
+                {
+                    continue;
+                }
+                waterArray(self)[n++] = tile;
+                if (n == cWorldView::waterTileCapacity)
+                {
+                    part();
+                }
+            }
+            if (n)
+            {
+                part();
+            }
+        };
         g_ambience = {};
         g_ambience.capturing = true;
-        for (uint32_t first = 0; first < total; first += cWorldView::waterTileCapacity)
+        if (beside)
         {
-            const uint32_t n = std::min(cWorldView::waterTileCapacity, total - first);
-            std::copy_n(entries.data() + first, n, waterArray(self));
-            count = n;
-            g_ambience.part = n;
-            g_ambience.tiles += n;
-            g_origDrawWaterTiles(self, edx, device);
+            draw(false);
+            g_ambience = {};        // only what the game would show sounds
+            g_ambience.capturing = true;
         }
+        draw(true);
         g_ambience.capturing = false;
         entries.clear();
+        if (!g_ambience.tiles)
+        {
+            count = 0;              // the game's call for no water at all
+            g_origDrawWaterTiles(self, edx, device);
+        }
         if (g_ambience.sound)
         {
             const AmbienceSum& a = g_ambience;
@@ -550,6 +678,17 @@ namespace
     uint32_t g_walkStateLogs = 0;       // logged changes into an outside corner
     uint32_t g_walkMismatchLogs = 0;    // logged disagreements with the game's walk (would be bugs here)
 
+    // The tiles beside the walk that reach into the picture all the same (render/far_tiles.h), each a row of its own, where the walk would have come
+    // by them: those before tile j of half row n. Their ground is out of the picture: objects only.
+    struct Beside
+    {
+        const std::vector<FarTiles::Place>* places = nullptr;
+        size_t next = 0;
+        int last = 0;               // the walk's last half row
+        bool below = true;          // the game walks as many as it is taken to
+    };
+    Beside g_beside;
+
     decltype(Addr::cWorldView_initRowWalk)::Ptr g_origInitRowWalk = nullptr;
 
     bool loadedTile(const RowPos& p, int& row, int& col)
@@ -573,6 +712,12 @@ namespace
         g_origInitRowWalk(self, edx, pos, map);
         RowPos* even = &self->rowEven;
         RowPos* odd = &self->rowOdd;
+        if (g_beside.places && g_beside.below && g_walk.view == self && g_walk.rows[0] + g_walk.rows[1] != g_beside.last + 1)
+        {
+            g_beside.below = false;    // or the tiles below the walk would come twice
+            LOG("Row walk: {} half rows, {} expected: nothing more is drawn below them", g_walk.rows[0] + g_walk.rows[1], g_beside.last + 1);
+        }
+        g_beside.places = nullptr;
         g_walk.view = self;
         g_walk.rows[0] = 0;
         g_walk.rows[1] = 0;
@@ -645,7 +790,8 @@ namespace
         const int c = col + first;
         clipped.sector = static_cast<int16_t>(r / 64 * 3 + c / 64);
         clipped.tile = static_cast<int16_t>(r % 64 * 64 + c % 64);
-        if (first == 0 && last == n0 - 1)
+        const int beside = WorldLight::liquidRight();
+        if (first == 0 && last == n0 - 1 && beside == 0)
         {
             if (clipped.sector == pos->sector && clipped.tile == pos->tile)
             {
@@ -666,15 +812,16 @@ namespace
             }
         }
         // Ground is drawn for columns edgeLeft - 1 .. length - edgeRight + 1 (the rest are off-screen margins);
-        // keep those columns where they were in the full row.
+        // keep those columns where they were in the full row. For Ancaria's light it goes on beside the view: GroundMesh has the ground there
+        // already, here its water and lava are listed.
         int32_t& edgeLeft = self->rowEdgeLeft;
         int32_t& edgeRight = self->rowEdgeRight;
         const int32_t left0 = edgeLeft;
         const int32_t right0 = edgeRight;
         const int32_t n = last - first + 1;
         length = n;
-        edgeLeft = left0 - first;
-        edgeRight = right0 + n + first - n0;
+        edgeLeft = std::max(left0 - first - WorldLight::tilesLeft(), 1);
+        edgeRight = std::max(right0 + n + first - n0 - beside, 1);
         g_origTileRow(self, edx, device, &clipped, detail);
         length = n0;
         edgeLeft = left0;
@@ -705,6 +852,51 @@ namespace
         }
     }
 
+    void beginFar(cWorldView* self, const RowPos& first)
+    {
+        FarTiles::Walk walk;
+        walk.row = g_walk.row;
+        walk.column = g_walk.col;
+        walk.x = first.x;
+        walk.y = first.y;
+        walk.width = static_cast<float>(Resolution::width()) * self->zoom;
+        walk.height = static_cast<float>(Resolution::height()) * self->zoom;
+        walk.first = -2 * WorldLight::rowsAbove();
+        walk.last = 2 * (static_cast<int>(walk.height / 48.0f) + 24) - 1;     // cWorldView0_render's
+        walk.left = WorldLight::tilesLeft();
+        walk.length = self->rowLength;
+        g_beside.places = &FarTiles::find(self, walk);
+        g_beside.next = 0;
+        g_beside.last = walk.last;
+    }
+
+    void farTiles(cWorldView* self, void* edx, IDirect3DDevice7* device, int n, int j)
+    {
+        if (!g_beside.places || g_beside.next >= g_beside.places->size())
+        {
+            return;
+        }
+        int32_t& length = self->rowLength;
+        const int32_t whole = length;
+        length = 1;
+        for (; g_beside.next < g_beside.places->size(); ++g_beside.next)
+        {
+            const FarTiles::Place& p = (*g_beside.places)[g_beside.next];
+            if (p.n > n || (p.n == n && p.j >= j))
+            {
+                break;
+            }
+            RowPos pos = {};
+            pos.x = p.x;
+            pos.y = p.y;
+            pos.sector = p.sector;
+            pos.tile = p.tile;
+            beforeTileRow(self, device);
+            g_origTileRow(self, edx, device, &pos, 0);
+        }
+        length = whole;
+    }
+
     // Ancaria's light needs what stands above the view, farther than the game walks: it throws its shadow into it.
     void rowsAbove(cWorldView* self, void* edx, IDirect3DDevice7* device, const RowPos& first, int detail)
     {
@@ -718,6 +910,7 @@ namespace
             const bool loaded = row >= 0 && row < 192 && col >= 0 && col < 192;
             pos.sector = static_cast<int16_t>(loaded ? row / 64 * 3 + col / 64 : -1);
             pos.tile = static_cast<int16_t>(loaded ? row % 64 * 64 + col % 64 : 0);
+            farTiles(self, edx, device, k, -WorldLight::tilesLeft());
             beforeTileRow(self, device);
             renderRowClipped(self, edx, device, &pos, detail, odd, down);
         }
@@ -725,8 +918,14 @@ namespace
 
     void __fastcall hookTileRow(cWorldView* self, void* edx, IDirect3DDevice7* device, RowPos* pos, int detail)
     {
+        waterBoundsFor(self == g_walk.view);
+        if (self == g_walk.view)
+        {
+            detail = WorldLight::detailed(pos->y, detail);
+        }
         if (self == g_walk.view && g_walk.mode == Walk::Clip && pos == &self->rowEven && !g_walk.rows[0] && !g_walk.rows[1])
         {
+            beginFar(self, *pos);
             rowsAbove(self, edx, device, *pos, detail);
         }
         beforeTileRow(self, device);
@@ -736,7 +935,13 @@ namespace
             const int k = g_walk.rows[odd]++;
             if (g_walk.mode == Walk::Clip)
             {
+                farTiles(self, edx, device, 2 * k + odd, -WorldLight::tilesLeft());
+                beforeTileRow(self, device);
                 renderRowClipped(self, edx, device, pos, detail, odd, k);
+                if (g_beside.below && 2 * k + odd == g_beside.last)
+                {
+                    farTiles(self, edx, device, INT_MAX, 0);
+                }
             }
             return;
         }
@@ -1119,6 +1324,11 @@ void Resolution::install()
     if (!g_waterReady)
     {
         LOG("Resolution: water ambience call or water list not found, water tiles drawn early when their list fills up");
+    }
+    g_waterBeside = g_waterReady && ownWaterBounds();
+    if (!g_waterBeside)
+    {
+        LOG("Resolution: the game's own bounds for water and lava stay: none of it beside the view");
     }
     Patch::hook(g_origPixelsToWorld, Addr::pixelsToWorld, &hookPixelsToWorld, "pixelsToWorld");
     Patch::hook(g_origWorldToPixels, Addr::worldToPixels, &hookWorldToPixels, "worldToPixels");

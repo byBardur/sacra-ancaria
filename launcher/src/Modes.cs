@@ -191,13 +191,18 @@ namespace SacraAncaria
 
         // Until the program with this number is over Windows lets us sleep: nobody looks again and again while somebody plays. Then: when it had begun (UTC), null if
         // Windows does not say. One that belongs to the administrator may not let us wait for it: then this comes back after five seconds, and who asked looks again.
-        public static async Task<DateTime?> Over(int id)
+        // `left`: what it left behind as it went, 0 if all was well.
+        public static async Task<DateTime?> Over(int id, Action<uint> left = null)
         {
             if (id == 0) return null; var h = new SafeWaitHandle(OpenProcess(0x101000, false, id), true); if (h.IsInvalid) { await Task.Delay(5000); return null; }      // only to wait for it and to ask when it began
             long began, a, b, c; bool known = GetProcessTimes(h, out began, out a, out b, out c); var over = new TaskCompletionSource<bool>();
-            using (var w = new ManualResetEvent(false) { SafeWaitHandle = h }) { var asked = ThreadPool.RegisterWaitForSingleObject(w, (o, late) => over.TrySetResult(true), null, Timeout.Infinite, true); await over.Task; asked.Unregister(null); }
+            using (var w = new ManualResetEvent(false) { SafeWaitHandle = h }) { var asked = ThreadPool.RegisterWaitForSingleObject(w, (o, late) => over.TrySetResult(true), null, Timeout.Infinite, true); await over.Task; asked.Unregister(null); uint x; if (left != null && GetExitCodeProcess(h, out x)) left(x); }
             return known ? DateTime.FromFileTimeUtc(began) : (DateTime?)null;
         }
+        // Windows ends a program that falls with the reason: 0xC0000005 and its kind, 0xC0000135 when a library is missing, 0xE06D7363 a mistake nobody caught, 0x80000003 a stop put there.
+        public static bool Fell(uint code) { return code >> 28 == 0xC || code == 0xE06D7363 || code == 0x80000003; }
+        // It wrote in one of its two diaries after that moment: it was there, even if it was over before anybody looked.
+        public static bool Came(string game, DateTime since) { return new[] { @"remaster\sacred_motore.log", "SacredBild.log" }.Any(f => File.GetLastWriteTimeUtc(Path.Combine(game, f)) > since); }
         public static bool Alive(int id) { try { using (Process.GetProcessById(id)) return true; } catch (Exception) { return false; } }
         // The window of this program comes to the front, if it has one already. Windows lets only the program that is in front do that.
         public static bool Forward(int id)
@@ -206,6 +211,7 @@ namespace SacraAncaria
         }
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
         [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(int access, bool inherit, int id);
+        [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(SafeWaitHandle h, out uint code);
         [DllImport("kernel32.dll")] static extern bool GetProcessTimes(SafeWaitHandle h, out long began, out long ended, out long inside, out long own);
         public static Action<string> Page = u => Open(new ProcessStartInfo(u) { UseShellExecute = true });
         public static void Web(string url) { Uri u; if (Uri.TryCreate(url, UriKind.Absolute, out u) && u.Scheme == "https") Page(u.AbsoluteUri); }
@@ -233,7 +239,9 @@ namespace SacraAncaria
                 add("facts.txt", facts);
                 string card; try { card = Card(); } catch (Exception e) { card = "not readable: " + e.Message; }
                 string power; try { power = Power(); } catch (Exception e) { power = "not readable: " + e.Message; }
-                add("windows.txt", card.TrimEnd() + "\r\n\r\n" + power);
+                string falls; try { falls = Falls(); } catch (Exception e) { falls = "not readable: " + e.Message; }
+                string guard; try { guard = Guard(); } catch (Exception e) { guard = "not readable: " + e.Message; }
+                add("windows.txt", string.Join("\r\n\r\n", new[] { card, power, falls, guard }.Select(x => x.TrimEnd())) + "\r\n");
                 if (File.Exists(log)) add("launcher.log", Tail(log));
                 if (game != null) foreach (var n in Files) if (File.Exists(Path.Combine(game, n))) add(Path.GetFileName(n), Tail(Path.Combine(game, n)));
             }
@@ -249,15 +257,26 @@ namespace SacraAncaria
         {
             return Noted("((Provider[@Name='Microsoft-Windows-Kernel-Power'] and (EventID=41 or EventID=86 or EventID=88 or EventID=105 or EventID=524)) or (Provider[@Name='Microsoft-Windows-WHEA-Logger'] and Level > 0 and Level < 4))", 60, "nothing about power and hardware in the last two weeks");
         }
-        static string Noted(string which, int most, string nothing)
+        // ... about the programs of the game that fell: which library, which reason, where. When it closes before the engine has written a word there is nothing else.
+        static readonly Regex Ours = new Regex("sacred|ancaria", RegexOptions.IgnoreCase);
+        static string Falls()
+        {
+            return Noted("Provider[@Name='Application Error' or @Name='Application Hang' or @Name='Windows Error Reporting' or @Name='SideBySide']", 30, "nothing about the game's programs in the last two weeks", "Application", Ours);
+        }
+        // ... and about what the antivirus of Windows took away, or did not let a program write, where the game is.
+        static string Guard()
+        {
+            return Noted("(" + string.Join(" or ", new[] { 1006, 1007, 1008, 1015, 1116, 1117, 1118, 1119, 1121, 1123, 1127, 1160 }.Select(i => "EventID=" + i)) + ")", 30, "nothing of the antivirus about the game in the last two weeks", "Microsoft-Windows-Windows Defender/Operational", Ours);
+        }
+        static string Noted(string which, int most, string nothing, string log = "System", Regex about = null)
         {
             string q = "*[System[" + which + " and TimeCreated[timediff(@SystemTime) < 1209600000]]]";
-            var o = new StringBuilder(); int n = 0;
-            using (var r = new EventLogReader(new EventLogQuery("System", PathType.LogName, q) { ReverseDirection = true }))
-                for (EventRecord e; n < most && (e = r.ReadEvent()) != null; n++) using (e)
+            var o = new StringBuilder(); int n = 0, seen = 0;
+            using (var r = new EventLogReader(new EventLogQuery(log, PathType.LogName, q) { ReverseDirection = true }))
+                for (EventRecord e; n < most && seen++ < 5000 && (e = r.ReadEvent()) != null;) using (e)
                 {
-                    string what = string.Join(" ", e.Properties.Where(p => !(p.Value is byte[])).Select(p => Convert.ToString(p.Value, CultureInfo.InvariantCulture))).Trim();
-                    o.Append(e.TimeCreated.HasValue ? e.TimeCreated.Value.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture) : "?").Append(' ').Append(e.ProviderName).Append(' ').Append(e.Id).Append(": ").AppendLine(what.Length > 300 ? what.Substring(0, 300) : what);
+                    string what = Regex.Replace(string.Join(" ", e.Properties.Where(p => !(p.Value is byte[])).Select(p => Convert.ToString(p.Value, CultureInfo.InvariantCulture))), @"\s+", " ").Trim(); if (about != null && (!about.IsMatch(what) || what.Contains("RADAR_PRE_LEAK"))) continue; n++;      // that one is only Windows counting memory
+                    o.Append(e.TimeCreated.HasValue ? e.TimeCreated.Value.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture) : "?").Append(' ').Append(e.ProviderName).Append(' ').Append(e.Id).Append(": ").AppendLine(what.Length > 500 ? what.Substring(0, 500) : what);
                 }
             return n == 0 ? nothing : o.ToString();
         }

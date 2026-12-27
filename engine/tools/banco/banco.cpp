@@ -13,6 +13,7 @@
 #include "settings/config/ddraw.h"
 #include "settings/config/render.h"
 #include "settings/config/debug.h"
+#include "display/window_fit.h"
 #include "log.h"
 
 #include <windows.h>
@@ -27,6 +28,12 @@
 #include <memory>
 #include <string>
 #include <vector>
+
+// The window's own files are not linked here: the picture has all of it.
+RECT WindowFit::picture(int clientWidth, int clientHeight, int, int)
+{
+    return {0, 0, clientWidth, clientHeight};
+}
 
 namespace
 {

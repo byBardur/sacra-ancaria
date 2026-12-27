@@ -8,4 +8,7 @@ namespace Movie
 {
     // Hooks the game's movie functions; call inside a Patch transaction.
     void install();
+    // [Debug] Guide, "film movie\act1.wmv": one of the game's in the middle of the world, through the two functions the game calls between two acts;
+    // four seconds of it, or to its end.
+    void show(const char* path, bool whole);
 }

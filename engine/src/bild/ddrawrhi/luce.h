@@ -15,7 +15,7 @@
 namespace DDrawRhi::Luce
 {
     constexpr uint32_t kLamps = 64;         // the first casters() cast shadows
-    constexpr uint32_t kRoots = 160;
+    constexpr uint32_t kRoots = 512;
     constexpr uint32_t kPrints = 2048;
     constexpr uint32_t kPuffs = 120;
     constexpr uint32_t kFish = 24, kRings = 6;
@@ -33,6 +33,9 @@ namespace DDrawRhi::Luce
         float burns = 0.0f;                 // how far the snow has melted around it: a fire on the ground (target pixels)
         float fire = 0.0f;                  // Glow: how sure it is one, 0..1. Then it keeps its color, whatever its embers show just now
         float casts = 1.0f;                 // how dark its shadows are, 0..1
+        // How far in front of its foot it stands, not to be in the wall it hangs on, in the game's pixels, and 128 more in a house. Below 0 the picture
+        // tells (luce.hlsl's Posa): only once that wall is in it.
+        float wall = -1.0f;
         static constexpr float Torch = 7000.0f, Drawn = 10000.0f, Glow = 20000.0f, Still = 30000.0f, Own = 40000.0f;
     };
 
@@ -44,7 +47,7 @@ namespace DDrawRhi::Luce
         float x0, row0, x1, row1;
         float height, sill, wall;
         float lit;
-        static constexpr float kReach = 3.0f;       // its light ends that many heights away
+        static constexpr float kReach = 3.5f;       // its light ends that many heights away, as they are drawn (luce.hlsl, daVano)
     };
 
     // The game cuts a tree straight off above its roots, which are painted on the ground: there the ground follows the
@@ -80,10 +83,14 @@ namespace DDrawRhi::Luce
         float cell;                         // which outline of the sheet
     };
     static_assert(sizeof(Cast) == 16);
-    constexpr uint32_t kCasts = 1024, kOutlines = 64;
+    constexpr uint32_t kCasts = 2048, kOutlines = 64;
+    // How long a tree's shadow gets, in the game's pixels; the last fifth fades. With the sun low that of a big one reached into the picture from
+    // farther out than the world is walked: it went out and came back every few steps, as the tree went and came (27/12/2026).
+    constexpr float kShadow = 1500.0f;
     // The game's sheet of outlines, 16 in a row: how dark every pixel is. Once; until then (outlined()) nothing casts them.
     void outlines(const std::vector<uint8_t>& dark, uint32_t width, uint32_t height);
     bool outlined();
+    float outlineHeight(uint32_t cell);     // how much of its cell an outline fills, from the foot up (0..1)
 
     // Smoke over a chimney or a fire, a breath in the cold, what a foot throws up, or a leaf that falls (render/smoke.h). Target pixels.
     struct Puff
@@ -126,9 +133,11 @@ namespace DDrawRhi::Luce
         bool wildlife = true;               // on a fine day: butterflies over the grass, the shadow of a bird of prey; fish in the water
         // The game's weather, 0..1: the rain that falls, how wet the world is (it dries slowly), how covered the sky, the fog;
         // `wind`: how far a drop goes to the right for every pixel it falls. `slips`: how far to the left the drops were moved, in half pixels of
-        // the art, for a wind that has changed since they fall; `drift`: what the flakes went to the right, `wind` times the seconds it blew.
-        float rain = 0.0f, wet = 0.0f, overcast = 0.0f, fog = 0.0f, wind = 0.0f, snow = 0.0f;
-        float slips = 0.0f, drift = 0.0f;
+        // the art, for a wind that has changed since they fall; `drift`: what the flakes went to the right, `wind` times the seconds it blew;
+        // `fell`: how many seconds more than the clock's they have been falling, hurled down by a hard wind; `driftPace`, `fallPace`: what a second adds
+        // to both now. `gloom`: how black the clouds are, those of a downpour.
+        float rain = 0.0f, wet = 0.0f, overcast = 0.0f, fog = 0.0f, wind = 0.0f, snow = 0.0f, gloom = 0.0f;
+        float slips = 0.0f, drift = 0.0f, fell = 0.0f, driftPace = 0.0f, fallPace = 0.0f;
         // The snow that lies on the ground, the roofs and the branches; `climate`: how much of it the place takes, at the
         // corners of the picture (top left, top right, bottom left, bottom right).
         float cover = 0.0f, climate[4] = {1.0f, 1.0f, 1.0f, 1.0f};
@@ -175,6 +184,8 @@ namespace DDrawRhi::Luce
     };
     constexpr int kBlock = 64;
     Box drawn(const Box& picture, float art, float pixel);
+    // By how many pixels, less one, the picture can begin further to the right and down in its target than room() says (settle()).
+    constexpr int kSettle = 32;
     // How many lamps cast shadows.
     uint32_t casters();
 
@@ -190,10 +201,15 @@ namespace DDrawRhi::Luce
 
     // Makes what the light needs for a world target like `color`, where the picture is `picture`, and clears its targets. False: it can't run.
     bool begin(Context::Cmd* cmd, nvrhi::ITexture* color, const Box& picture, float art, const Shown& shown);
-    // Target pixels by which this frame draws what stands still in the world beside its place (right, down): never more than half a one.
+    // Between begin() and what is drawn first, once it is known where the view looks: the target pixel of the world the picture's corner lies on. The
+    // shadows are found in one pixel of every four, and while the view went by one those were others of the world: a gap between two leaves that let the
+    // sun through was there in one frame, and gone in the next. So the picture begins as many pixels further in the target as keep all that lies in
+    // squares of kSettle of them where it was in the world: that many, for the snow asks how bright the ground is all around in pictures of a 16th of its
+    // size, and its edges went to and fro when they fell on others (27/12/2026). A smaller world is drawn at other places in every frame anyway, and stays. Where it is now.
+    const Box& settle(double x, double y, float art);
+    // Target pixels by which this frame draws the world, and the characters whose last pose is known, beside their places (right, down): never more
+    // than half a one, and none where the world is drawn as large as it is shown.
     const float* jitter();
-    // The same for the characters whose last pose is known: they are put together from the last frames at every zoom.
-    const float* figureJitter();
     // How much of Ancaria's snow lies in the land, 0..1, for the interface's pictures of it (Surface::snows): on the map in the corner it lies too. 0
     // under the ground and while the light is off.
     void snowLies(float cover);
@@ -202,15 +218,18 @@ namespace DDrawRhi::Luce
     // How free this frame's drawings are of whole target pixels: 0 where one is a texel of the art (the closest zoom), 1 where they are
     // put together from the last frames anyway.
     float free();
-    // The still world is put together from the last frames, each drawn a part of a pixel beside the others, so its drawings don't glitter
-    // while the view moves; the models, spells and water are the newest frame's. On unless `on` is false.
+    // The still world is put together from the last frames, so nothing in it trembles, neither the grain of the light nor a leaf in the wind; the
+    // spells and the water are the newest frame's. On unless `on` is false.
     void steady(bool on);
     bool steady();
+    // How much a drawing between two of its pictures (moves.h) counts as something that moves by itself, in the shape's alpha: one seventh, the least
+    // luce.hlsl's Accumula tells from nothing. What it leaves behind is gone at once; where all is quiet but for the wind it fades.
+    constexpr float kStirs = 0.15f;
     // The last begin() could not make its textures: for want of video memory, most of the time.
     bool starved();
     // The world's target goes: another one may come to stand at its address.
     void forget(nvrhi::ITexture* color);
-    // Where the last picture shows the newest frame alone (1), of its size: there its edges still need smoothing. Null: nowhere else is steady.
+    // Where the last picture shows somebody, or the newest frame alone (1), of its size: there its edges need smoothing. Null: they do everywhere.
     nvrhi::ITexture* moving();
     // For a monitor that goes `most` times brighter than plain white (HDR; 0: none): beside the picture, the light in it that is brighter than white.
     void reach(float most);

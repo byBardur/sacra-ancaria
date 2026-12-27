@@ -95,6 +95,7 @@ set(DDRAWRHI_SOURCES
   src/bild/ddrawrhi/bindless.cpp
   src/bild/ddrawrhi/texture_stream.cpp
   src/bild/room.cpp
+  src/bild/four_gb.cpp
   src/bild/game/files.cpp
   src/bild/game/beasts.cpp
   src/bild/ddrawrhi/ancaria_pack.cpp
@@ -118,6 +119,7 @@ set(DDRAWRHI_SOURCES
   src/bild/ddrawrhi/titolo.cpp
   src/bild/ddrawrhi/skin.cpp
   src/bild/ddrawrhi/smaa.cpp
+  src/bild/ddrawrhi/filtri.cpp
   src/bild/ddrawrhi/surface.cpp
   src/bild/ddrawrhi/texture_binding.cpp
   src/bild/ddrawrhi/vertex_buffer.cpp
@@ -159,6 +161,7 @@ set(DDRAW_SOURCES
   src/bild/settings/config.cpp
   src/bild/crash_dump.cpp
   src/bild/diag/card_lost.cpp
+  src/bild/diag/rescue.cpp
   src/bild/diag/power.cpp
   src/bild/diag/profiler.cpp
   src/bild/diag/silence.cpp
@@ -193,6 +196,7 @@ set(DDRAW_SOURCES
   src/bild/render/smoke.cpp
   src/bild/render/storm.cpp
   src/bild/render/weather.cpp
+  src/bild/render/filter.cpp
   src/bild/render/rain_sound.cpp
   src/bild/render/sounds.cpp
   src/bild/render/mounts.cpp
@@ -204,6 +208,7 @@ set(DDRAW_SOURCES
   src/bild/render/opened.cpp
   src/bild/render/panes.cpp
   src/bild/render/cliffs.cpp
+  src/bild/render/far_tiles.cpp
   src/bild/render/world_light.cpp
   src/bild/render/menu_pages.cpp
   src/bild/render/world_map.cpp
@@ -244,6 +249,22 @@ set(DDRAW_SOURCES
   src/bild/ui/ui_canvas.cpp
   src/bild/ui/pointer.cpp
   src/bild/ui/options_page.cpp
+  src/bild/ui/panels/letters.cpp
+  src/bild/ui/panels/brush.cpp
+  src/bild/ui/panels/curves.cpp
+  src/bild/ui/panels/facts.cpp
+  src/bild/ui/panels/facts_game.cpp
+  src/bild/ui/panels/growth.cpp
+  src/bild/ui/panels/lore.cpp
+  src/bild/ui/panels/words.cpp
+  src/bild/ui/panels/windows.cpp
+  src/bild/ui/panels/cards.cpp
+  src/bild/ui/panels/pack.cpp
+  src/bild/ui/panels/trades.cpp
+  src/bild/ui/panels/arts.cpp
+  src/bild/ui/panels/sheet.cpp
+  src/bild/ui/panels/book.cpp
+  src/bild/ui/panels/panels.cpp
   src/bild/controller/bindings.cpp
   src/bild/controller/gamepad.cpp
   src/bild/controller/inject.cpp
@@ -505,11 +526,14 @@ add_executable(esplora
   tools/esplora/dati.cpp
   tools/esplora/statici.cpp
   tools/esplora/eroe.cpp
+  tools/esplora/finestre.cpp
   tools/esplora/fotogramma.cpp
   tools/esplora/luce_mondo.cpp
   tools/esplora/mappa.cpp
+  tools/esplora/memoria.cpp
   tools/esplora/nomi.cpp
-  "$<FILTER:$<TARGET_OBJECTS:ddraw>,EXCLUDE,[/\\\\](main|resolution|world_statics|frame_hooks|world_light|layout_check)[.]obj$|[.]res$>"
+  tools/esplora/regia.cpp
+  "$<FILTER:$<TARGET_OBJECTS:ddraw>,EXCLUDE,[/\\\\](main|resolution|world_statics|frame_hooks|world_light|layout_check|facts_game)[.]obj$|[.]res$>"
   $<TARGET_OBJECTS:bild_rhi>
   $<TARGET_OBJECTS:bild_gfx>)
 add_dependencies(esplora ddraw version_info)

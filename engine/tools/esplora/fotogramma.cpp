@@ -13,3 +13,11 @@ bool Gioco::Frame::worldDrawn()
 {
     return std::exchange(g_worldDrawn, false);
 }
+
+void Gioco::Frame::smooth()
+{
+    if (!g_worldSmooth)
+    {
+        smoothWorld(DeviceProxy::instance());
+    }
+}
