@@ -1852,6 +1852,7 @@ int main(int argc, char** argv)
         else if (value("--passaggi=")) Config::render.groundHeights = std::atoi(v) != 0;
         else if (value("--lustri=")) Config::render.groundGloss = std::atoi(v) != 0;
         else if (value("--colori=")) Config::render.dayColours = std::clamp(std::atoi(v), 0, 100);
+        else if (value("--notte=")) Config::render.night = std::clamp(std::atoi(v), 0, 100);
         else if (value("--rimbalzo=")) Config::render.bounce = std::clamp(std::atoi(v), 0, 1000);
         else if (value("--volta=")) Config::render.skyShade = std::clamp(std::atoi(v), 0, 100);
         else if (const char* f = a.starts_with("--shader=") ? a.c_str() + 9 : nullptr) Rhi::shadersFrom(std::wstring(f, f + std::strlen(f)));     // <entry>.dxil, instead of those built in

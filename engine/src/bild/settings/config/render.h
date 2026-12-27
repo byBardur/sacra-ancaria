@@ -96,6 +96,8 @@ namespace Config
         int skyShade = 80;
         // [Render] DayColours, with the light: how much of its colour what is bright by day keeps, sand above all (faiFinale in luce.hlsl), 0-100.
         int dayColours = 100;
+        // How light the nights are, 0 to 100: the moon and the sky; lamps, windows and fires are the same (Luce::night). The options page has it.
+        int night = 25;
         // [Render] SmoothWalk, with the light: whoever walks and the camera that goes along are drawn between the game's whole steps
         // (render/glide.h). The game itself goes on as it does.
         bool smoothWalk = true;

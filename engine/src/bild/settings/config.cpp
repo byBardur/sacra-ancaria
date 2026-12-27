@@ -325,6 +325,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.bounce = std::clamp(readInt(ini, L"Render", L"Bounce", Config::render.bounce), 0, 200);
     Config::render.skyShade = std::clamp(readInt(ini, L"Render", L"SkyShade", Config::render.skyShade), 0, 100);
     Config::render.dayColours = std::clamp(readInt(ini, L"Render", L"DayColours", Config::render.dayColours), 0, 100);
+    Config::render.night = std::clamp(readInt(ini, L"Render", L"Night", Config::render.night), 0, 100);
     Config::render.smoothWalk = readInt(ini, L"Render", L"SmoothWalk", Config::render.smoothWalk) != 0;
     Config::render.groundHeights = readInt(ini, L"Render", L"GroundHeights", Config::render.groundHeights) != 0;
     Config::render.groundGloss = readInt(ini, L"Render", L"GroundGloss", Config::render.groundGloss) != 0;

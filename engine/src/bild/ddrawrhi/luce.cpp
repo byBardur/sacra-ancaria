@@ -212,7 +212,7 @@ namespace DDrawRhi::Luce
             };
             Rests rests;
             uint32_t frame = 0, turn = 0;
-            float jitter[2] = {}, loose = 0.0f, lies = 0.0f, sharpness = 0.0f, groundSharpness = 0.0f, bounce = 0.0f, skyShade = 0.0f, colours = 0.0f, wind[4] = {}, shore[3] = {}, varchi[kOpenings][4] = {};
+            float jitter[2] = {}, loose = 0.0f, lies = 0.0f, sharpness = 0.0f, groundSharpness = 0.0f, bounce = 0.0f, skyShade = 0.0f, colours = 0.0f, night = 1.0f, wind[4] = {}, shore[3] = {}, varchi[kOpenings][4] = {};
             uint32_t openings = 0;
             Box behind = {};                                // what of N and G holds what lies behind them, for the frame that is being drawn
             bool wet = false;                               // the last picture had snow, or wet ground
@@ -921,6 +921,12 @@ namespace DDrawRhi::Luce
         {
             Momento m = v.dungeon ? SOTTERRANEO : momento(v.hour);
             Ora o = {};
+            if (!v.dungeon && g.night < 1.0f)       // [Render] Night: comes with the dusk, goes with the dawn
+            {
+                const float t = std::clamp(v.hour > 12.0f ? (v.hour - 20.0f) / 2.33f : (4.7f - v.hour) / 1.37f, 0.0f, 1.0f);
+                const float k = 1.0f - (1.0f - g.night) * t * t * (3.0f - 2.0f * t);
+                for (Colore* c : {&m.cielo, &m.sole, &m.coloreNebbia, &m.riflesso, &m.acqua}) *c = {c->r * k, c->g * k, c->b * k};
+            }
             if (!v.dungeon && (v.overcast > 0.0f || v.fog > 0.0f))
             {
                 // Under clouds: a soft grey light from everywhere, hardly a shadow, the lamps and windows lit by day too, no
@@ -1619,6 +1625,7 @@ namespace DDrawRhi::Luce
     }
 
     void colours(float amount) { g.colours = std::clamp(amount, 0.0f, 1.0f); }
+    void night(float amount) { g.night = std::clamp(amount, 0.0f, 1.0f); }
 
     void wind(const float (&v)[4]) { std::copy(std::begin(v), std::end(v), g.wind); }
     const float* wind() { return g.wind; }

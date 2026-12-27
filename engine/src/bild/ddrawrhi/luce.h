@@ -243,6 +243,8 @@ namespace DDrawRhi::Luce
     void skyShade(float amount);
     // How much of its colour what is bright by day keeps in the finished picture, 0..1.
     void colours(float amount);
+    // How much of the night's own light there is, 1 as ore.h has it: the moon, the sky, what the water mirrors of them, the mist. Fires and lamps keep theirs.
+    void night(float amount);
     // The wind that bends the plants of this frame (ff.hlsl's `vento`): how hard it blows, below zero to the left, and where three slow
     // waves are (angles).
     void wind(const float (&v)[4]);

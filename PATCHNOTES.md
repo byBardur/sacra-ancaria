@@ -7,6 +7,40 @@ The whole list, in English: [CHANGELOG.md](CHANGELOG.md).
 
 ## 0.9.6 | 2026-12-27
 
+0.9.6.1
+
+it: Le finestre delle case dicono la verità | Di notte ogni finestra e ogni porta prende luce dalle lampade che la casa ha davvero lì vicino: piena se una è davanti, un filo se sono lontane, niente se la casa non ne ha. | Prima quali fossero accese lo decideva il caso, ogni notte altre.
+en: The windows of the houses tell the truth | At night every window and every door takes its light from the lamps the house really has near it: bright by a lamp, a thread of light far from all of them, dark in a house without any. | Until now chance decided which ones were lit, others every night.
+de: Die Fenster der Häuser sagen die Wahrheit | Nachts bekommt jedes Fenster und jede Tür das Licht der Lampen, die im Haus wirklich in der Nähe stehen: hell neben einer Lampe, ein Schimmer weit von allen, dunkel in einem Haus ohne Lampen. | Bisher entschied der Zufall, welche leuchten, jede Nacht andere.
+fr: Les fenêtres des maisons disent la vérité | La nuit, chaque fenêtre et chaque porte reçoit la lumière des lampes que la maison a vraiment à côté : vive près d'une lampe, un filet loin de toutes, aucune dans une maison sans lampe. | Jusqu'ici, le hasard décidait lesquelles étaient allumées, d'autres chaque nuit.
+es: Las ventanas de las casas dicen la verdad | De noche, cada ventana y cada puerta recibe la luz de las lámparas que la casa tiene de verdad al lado: plena junto a una lámpara, un hilo lejos de todas, ninguna en una casa sin lámparas. | Hasta ahora decidía el azar cuáles estaban encendidas, otras cada noche.
+pl: Okna domów mówią prawdę | W nocy każde okno i każde drzwi biorą światło od lamp, które w domu naprawdę stoją obok: jasno przy lampie, smużka daleko od wszystkich, ciemno w domu bez lamp. | Dotąd o tym, które się świecą, decydował przypadek, co noc inaczej.
+cs: Okna domů mluví pravdu | V noci má každé okno i každé dveře světlo z lamp, které v domě opravdu stojí poblíž: jasné u lampy, slabý proužek daleko od všech, tma v domě bez lamp. | Dosud o tom, která svítí, rozhodovala náhoda, každou noc jinak.
+ja: 家の窓が本当の明かりを映します | 夜、どの窓も扉も、家の中で実際に近くにあるランプの光を受けます。ランプのそばは明るく、遠ければかすかに、ランプのない家は暗いままです。 | これまではどの窓が灯るかを偶然が決め、毎晩変わっていました。
+pt: As janelas das casas dizem a verdade | À noite, cada janela e cada porta recebe a luz das lâmpadas que a casa realmente tem por perto: plena ao lado de uma lâmpada, um fio longe de todas, nenhuma numa casa sem lâmpadas. | Até agora o acaso decidia quais ficavam acesas, outras a cada noite.
+
+it: Notti più scure, e la luce la scegli tu | Luna e cielo fanno meno luce: le notti tornano scure quasi come nel gioco del 2004, e lampade, finestre e fuochi risaltano. | Nelle Opzioni, sotto Grafica, il cursore «Luce della notte»: tutto a destra tornano le notti di prima.
+en: Darker nights, as light as you like | Moon and sky give less light: the nights are almost as dark as in the game of 2004, and lamps, windows and fires stand out. | In the options, under Graphics, there is a slider, “Night light”: all the way to the right the nights are as they were.
+de: Dunklere Nächte, so hell, wie Sie wollen | Mond und Himmel geben weniger Licht: Die Nächte sind fast so dunkel wie im Spiel von 2004, und Lampen, Fenster und Feuer treten hervor. | In den Optionen, unter Grafik, gibt es den Regler „Helligkeit der Nacht“: ganz rechts sind die Nächte wie zuvor.
+fr: Des nuits plus sombres, à votre goût | La lune et le ciel éclairent moins : les nuits sont presque aussi sombres que dans le jeu de 2004, et les lampes, les fenêtres et les feux ressortent. | Dans les options, sous Graphismes, le curseur « Clarté de la nuit » : tout à droite, les nuits redeviennent celles d'avant.
+es: Noches más oscuras, a tu gusto | La luna y el cielo dan menos luz: las noches son casi tan oscuras como en el juego de 2004, y las lámparas, las ventanas y las hogueras destacan. | En las opciones, en Gráficos, está el control «Claridad de la noche»: todo a la derecha vuelven las noches de antes.
+pl: Ciemniejsze noce, tak jasne, jak chcesz | Księżyc i niebo dają mniej światła: noce są prawie tak ciemne jak w grze z 2004 roku, a lampy, okna i ogniska wyraźnie się odcinają. | W opcjach, w części Grafika, jest suwak „Światło nocy”: w prawo do końca noce są takie jak wcześniej.
+cs: Tmavší noci, světlé podle tebe | Měsíc a obloha dávají méně světla: noci jsou skoro tak tmavé jako ve hře z roku 2004 a lampy, okna a ohně vyniknou. | V možnostech, v části Grafika, je posuvník „Světlo noci“: úplně vpravo jsou noci jako dřív.
+ja: 夜はもっと暗く、明るさはお好みで | 月と空の光を弱めました。夜は2004年のゲームとほぼ同じ暗さになり、ランプや窓、火が引き立ちます。 | オプションのグラフィックに「夜の明るさ」のスライダーがあります。いちばん右で以前の夜に戻ります。
+pt: Noites mais escuras, a seu gosto | A lua e o céu dão menos luz: as noites são quase tão escuras como no jogo de 2004, e as lâmpadas, as janelas e as fogueiras se destacam. | Nas opções, em Gráficos, há o controle “Luz da noite”: todo à direita voltam as noites de antes.
+
+it: Quello che indossi è al suo posto | Nelle finestre nuove, a 1920x1080, elmo, guanti, anelli e stivali stavano fuori dal loro riquadro. Adesso ci stanno dentro.
+en: What you wear is in its place | In the new windows, at 1920x1080, helmet, gloves, rings and boots lay beside their frames. Now they are inside.
+de: Was Sie tragen, sitzt an seinem Platz | In den neuen Fenstern lagen bei 1920x1080 Helm, Handschuhe, Ringe und Stiefel neben ihren Feldern. Jetzt sind sie darin.
+fr: Ce que vous portez est à sa place | Dans les nouvelles fenêtres, en 1920x1080, le casque, les gants, les anneaux et les bottes sortaient de leur cadre. Ils sont maintenant dedans.
+es: Lo que llevas puesto está en su sitio | En las ventanas nuevas, a 1920x1080, el yelmo, los guantes, los anillos y las botas quedaban fuera de su recuadro. Ahora están dentro.
+pl: To, co nosisz, jest na swoim miejscu | W nowych oknach, przy 1920x1080, hełm, rękawice, pierścienie i buty leżały obok swoich ramek. Teraz są w środku.
+cs: Co máš na sobě, je na svém místě | V nových oknech při 1920x1080 ležely přilba, rukavice, prsteny a boty vedle svých rámečků. Teď jsou uvnitř.
+ja: 装備が正しい場所に収まります | 新しいウィンドウでは、1920x1080のとき、兜や手袋、指輪、靴が枠からずれていました。今は枠の中に収まります。
+pt: O que você veste está no lugar | Nas janelas novas, em 1920x1080, o elmo, as luvas, os anéis e as botas ficavam fora da moldura. Agora estão dentro.
+
+## 0.9.6 | 2026-12-27
+
 it: Finestre nuove, da accendere o spegnere | Zaino, scheda, arti, combo, mercante, baule, fabbro, stalliere e libro sono rifatti. Un oggetto si vede accanto a quello che indossi, con le differenze in verde e in rosso. | Ogni abilità e ogni arte degli otto eroi ha la sua spiegazione, e nello zaino ci sono ordine, filtri e ricerca. Con «Finestre» nelle Opzioni tornano quelle di sempre.
 en: New windows, on or off as you like | Backpack, hero's sheet, arts, combos, merchant, chest, smith, stable and book are made anew. A thing is shown beside the one you wear, with the differences in green and red. | Every skill and every art of the eight heroes is explained, and the backpack can be sorted, filtered and searched. “Windows” in the options brings the old ones back.
 de: Neue Fenster, an oder aus | Rucksack, Heldenblatt, Künste, Kombos, Händler, Truhe, Schmied, Stall und Buch sind neu gemacht. Ein Gegenstand steht neben dem, den Sie tragen, mit den Unterschieden in Grün und Rot. | Jede Fertigkeit und jede Kunst der acht Helden wird erklärt, und den Rucksack können Sie ordnen, filtern und durchsuchen. „Fenster“ in den Optionen bringt die alten zurück.

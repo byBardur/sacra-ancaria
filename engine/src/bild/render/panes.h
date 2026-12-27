@@ -2,10 +2,9 @@
 #include <cstddef>
 #include <cstdint>
 
-// The windows and open doors of the houses, one by one. Not all of them are lit at night: who sleeps has put out the light, and the later it is
-// the more of them do. Which ones, and how bright each is, is another matter of chance every night; the same night always has the same lights.
-// But one stays, low, in a house where the game has a lamp burn: it is found burning by whoever steps in. A house without lamps is dark.
-// The house and the room behind each pane stand in windows.inc (motore/luce/accese.py).
+// The windows and open doors of the houses, one by one. At night they say what burns inside: the lamps the game has in its houses burn all night, and
+// a pane is as bright as what gets to it of those near it. One far from all of them keeps a thread of light; a house without lamps is dark.
+// How much of the light of its house's lamps gets to each pane stands in windows.inc (motore/luce/accese.py).
 namespace Panes
 {
     struct Pane

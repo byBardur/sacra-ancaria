@@ -27,11 +27,6 @@ namespace
         int16_t x0, y0, x1, y1, height, sill, wall;
         uint8_t pane;
     };
-    struct Behind
-    {
-        uint16_t house;             // along a road through all of them
-        uint8_t room, rooms;
-    };
 #include "render/windows.inc"
 
     // How many are lit, hour by hour: most in the evening, few deep in the night, some before the sun is up.
@@ -66,24 +61,30 @@ namespace
         float least = 0.0f;         // what stays when it is out
     };
 
-    // Who sleeps does so in the whole house, its open door as dark as its windows; but for one window: the lamps the game has in there burn all night,
-    // and whoever steps in finds them so. A house without any is dark. `where`: tells rooms apart that have the same number.
-    Light tonight(const Behind& b, uint32_t where)
+    // A house of the game: the lamps it has in there burn all night, and its windows and its open door say so: as bright as what gets to them of those.
+    Light lamps(uint8_t light, bool door)
     {
-        if (!where && std::binary_search(std::begin(kUnlit), std::end(kUnlit), b.house))
+        if (!light)
         {
-            return {1.5f, 0.6f};        // only under the ground, where all of them are lit
+            return {1.5f, 0.6f};        // none in the house: only under the ground, where all of them are lit
         }
-        const uint32_t house = b.house, room = where + house * 256u + b.room;
+        return {0.0f, (door ? 0.56f : 0.80f) * static_cast<float>(light) / 255.0f};     // the room painted behind an open door is brighter than a pane, and much larger
+    }
+
+    // A house that isn't in the table: which of its windows are lit is drawn by lot. Who sleeps does so in the whole house, its open door as dark as its
+    // windows; but for one window. `where`: tells rooms apart that have the same number; `rooms`: how many have a window (0: this is the open door).
+    Light tonight(uint32_t house, uint32_t number, uint32_t rooms, uint32_t where)
+    {
+        const uint32_t room = where + house * 256u + number;
         // The night that begins on a day ends on the next one. It is another one from around noon on, for each house from a time of its own.
         const uint32_t night = g_day - (g_hour < 10.0f + 5.0f * chance(house, 0, 1) ? 1u : 0u);
         // Golden steps along the road: neighbours differ, and everywhere about as many are up. Every night the road begins somewhere else.
         float up = 0.6180340f * static_cast<float>(house) + chance(night, 0, 2) + 0.3f * chance(house, night, 3);
         up = (up - std::floor(up)) / (Config::debug.awake > 0 ? 0.01f * static_cast<float>(Config::debug.awake) : kAwake);
         const float bright = 0.68f + 0.32f * chance(house, night, 4);
-        if (!b.rooms)
+        if (!rooms)
         {
-            return {up, 0.62f * bright};        // the room painted behind an open door is brighter than a pane, and much larger
+            return {up, 0.62f * bright};
         }
         // The rooms of a house go out one by one, every night in another order.
         constexpr uint32_t kSteps[] = {1, 3, 5, 7, 11, 13, 17, 19};
@@ -92,13 +93,13 @@ namespace
         for (uint32_t i = 0; i < std::size(kSteps); ++i)
         {
             step = kSteps[(order + i) % std::size(kSteps)];
-            if (step == 1 || b.rooms % step)
+            if (step == 1 || rooms % step)
             {
                 break;
             }
         }
-        const uint32_t place = (b.room * step + (order >> 8) % b.rooms) % b.rooms;
-        const float last = (static_cast<float>(place) + chance(room, night, 6)) / static_cast<float>(b.rooms) / kRooms;
+        const uint32_t place = (number * step + (order >> 8) % rooms) % rooms;
+        const float last = (static_cast<float>(place) + chance(room, night, 6)) / static_cast<float>(rooms) / kRooms;
         return {std::max(up, last), bright * (0.62f + 0.38f * chance(room, night, 7)), place ? 0.0f : 0.34f + 0.12f * chance(house, night, 8)};
     }
 }
@@ -134,8 +135,8 @@ size_t Panes::of(uint32_t number, int32_t x, int32_t y, Pane (&panes)[kMost])
     {
         const Glass& glass = kGlass[g->first + i];
         const bool door = !(glass.x1 > glass.x0);
-        const Light light = tonight(known ? kBehind[p->first + i]
-            : Behind{static_cast<uint16_t>(house), static_cast<uint8_t>(i), static_cast<uint8_t>(door ? 0 : count)}, where);
+        const Light light = known ? lamps(kLamps[p->first + i], door)
+            : tonight(house & 0xFFFFu, static_cast<uint32_t>(i), door ? 0u : static_cast<uint32_t>(count), where);
         const float lit = std::clamp((g_share - light.below) * 64.0f + 0.5f, 0.0f, 1.0f);       // it goes out within some minutes of the game
         const float rim = door ? 0.0f : 1.0f;                                                   // its soft edge
         panes[i] = {0.5f * glass.x0 - rim, 0.5f * glass.y0 - rim, 0.5f * glass.x1 + rim, 0.5f * glass.y1 + rim, 1.0f - std::max(lit * light.bright, light.least)};

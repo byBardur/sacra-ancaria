@@ -1,5 +1,13 @@
 # Changes
 
+## 0.9.6.1, beta
+
+The same in all four ways to play:
+
+- **The windows of the houses tell the truth.** The 3,040 windows and doors of the game's houses that can be lit were compared with the 13,000 lamps, candles and fires that stand in their rooms. By a lamp the light is full, farther away it fades, far from all of them a thread is left, and a house without any stays dark. Until now chance decided which windows were lit, others every night, so that a dark one could have three candles behind it. The houses that this mod adds or changes follow the same rule.
+- **Darker nights, as light as you like.** The moon and the sky gave so much light that a village at night was twice as bright as in the game of 2004, and lamps and windows hardly stood out. They give a quarter of the range now: villages, open country and towns are within a hand's breadth of the old game. *Night light* on the options page, under Graphics, goes from 0 to 100, and shows at once what it does; at 100 the nights are as they were. Lamps, fires and spells are not touched by it.
+- **What the hero wears lay beside its frames** in the new windows on screens as low as 1920x1080: helmet, gloves, rings, amulets, boots and belt. The sheet is drawn closer there, and the things on it were not. Now they are inside, on every screen.
+
 ## 0.9.6, beta
 
 **In all four ways to play**

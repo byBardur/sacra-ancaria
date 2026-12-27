@@ -84,7 +84,7 @@ Open the launcher, press **Help**, then **Remove**: the game goes back to exactl
 | Ctrl+B | a clean picture, in the folder `Capture` |
 | M | the world map: drag it with the right mouse button, zoom with the wheel, hold the left button on a place to see it from close |
 
-Everything else is in the options of the game, in the main menu or while playing: resolution, full screen, borderless or window, monitor, sharpness, light, snow, look, frame rate, films, windows. Resolution, monitor and interface size change when the game starts again, the rest at once. Over the whole screen the world waits while you are in another program (not in network games). The launcher keeps your choices when you repair, update or install again.
+Everything else is in the options of the game, in the main menu or while playing: resolution, full screen, borderless or window, monitor, sharpness, light, how light the nights are, snow, look, frame rate, films, windows. Resolution, monitor and interface size change when the game starts again, the rest at once. Over the whole screen the world waits while you are in another program (not in network games). The launcher keeps your choices when you repair, update or install again.
 
 ## Questions
 

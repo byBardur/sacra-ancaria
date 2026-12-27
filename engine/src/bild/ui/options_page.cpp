@@ -45,7 +45,7 @@ namespace
 
     enum Text
     {
-        Light, LightTip, Snow, SnowTip, SnowGame, SnowSometimes, SnowAlways, Living, LivingTip, Crowds, CrowdsTip, WithLight, Sharp, SharpTip, Edges, EdgesTip, Look, LookKey, Off, Size, SizeTip, Large, Middle, Small, Windows, WindowsTip, WindowsNew, WindowsOld,
+        Light, LightTip, Night, NightTip, Snow, SnowTip, SnowGame, SnowSometimes, SnowAlways, Living, LivingTip, Crowds, CrowdsTip, WithLight, Sharp, SharpTip, Edges, EdgesTip, Look, LookKey, Off, Size, SizeTip, Large, Middle, Small, Windows, WindowsTip, WindowsNew, WindowsOld,
         Screen, Screens, ScreensTip,
         Automatic, Primary, Mode, ModeFull, ModeBorderless, ModeWindow, ModeResizable, FullTip, BorderlessTip, WindowTip, ResizableTip, Picture, PictureTip, Frames, FramesTip, AsMonitor, NoLimit, Sync, SyncTip, Films, FilmsTip, NextStart, AnimTip, By, textCount
     };
@@ -57,6 +57,12 @@ namespace
             "Sonne, Mond, Lampen und Zauber beleuchten die Welt und werfen echte Schatten. Im Spiel schaltet F10 es aus und ein, Umschalt+F10 wechselt das Wetter.",
             "Le soleil, la lune, les lampes et les sorts éclairent le monde et font de vraies ombres. En jeu, F10 l'éteint et la rallume, Maj+F10 change le temps.",
             "El sol, la luna, las lámparas y los hechizos iluminan el mundo y dan sombras reales. En la partida, F10 la apaga y la enciende, Mayús+F10 cambia el tiempo."},
+        {"Night light", "Luce della notte", "Helligkeit der Nacht", "Clarté de la nuit", "Claridad de la noche"},
+        {"How light the nights are: darker to the left, lighter to the right. Lamps and fires stay as they are.",
+            "Quanto sono chiare le notti: più buie verso sinistra, più chiare verso destra. Lampade e fuochi restano come sono.",
+            "Wie hell die Nächte sind: nach links dunkler, nach rechts heller. Lampen und Feuer bleiben, wie sie sind.",
+            "La clarté des nuits : plus sombres vers la gauche, plus claires vers la droite. Les lampes et les feux ne changent pas.",
+            "Lo claras que son las noches: más oscuras hacia la izquierda, más claras hacia la derecha. Las lámparas y las hogueras no cambian."},
         {"Snow", "Neve", "Schnee", "Neige", "Nieve"},
         {"Now and then: about one night in four, even where the adventure begins. Never in deserts, jungles, on volcanoes or indoors.",
             "Ogni tanto: circa una notte su quattro, anche dove comincia l'avventura. Mai nei deserti, nella giungla, sui vulcani e al chiuso.",
@@ -172,6 +178,12 @@ namespace
             "Солнце, луна, лампы и магия освещают мир и дают настоящие тени. F10 в игре выключает и включает свет, Shift+F10 меняет погоду.",
             "Slunce, měsíc, lampy a kouzla osvětlují svět a vrhají skutečné stíny. Ve hře ho F10 vypne a zase zapne, Shift+F10 mění počasí.",
             "Sol, lua, lâmpadas e magias iluminam o mundo e projetam sombras reais. Durante o jogo, F10 desliga e liga de novo, Shift+F10 muda o tempo."},
+        {"Światło nocy", "Az éjszaka fénye", "Свет ночи", "Světlo noci", "Luz da noite"},
+        {"Jak jasne są noce: w lewo ciemniejsze, w prawo jaśniejsze. Lampy i ogniska się nie zmieniają.",
+            "Milyen világosak az éjszakák: balra sötétebbek, jobbra világosabbak. A lámpák és a tüzek nem változnak.",
+            "Насколько светлы ночи: влево темнее, вправо светлее. Лампы и костры не меняются.",
+            "Jak světlé jsou noci: doleva tmavší, doprava světlejší. Lampy a ohně se nemění.",
+            "Quão claras são as noites: mais escuras para a esquerda, mais claras para a direita. As lâmpadas e as fogueiras não mudam."},
         {"Śnieg", "Hó", "Снег", "Sníh", "Neve"},
         {"Czasami: mniej więcej co czwartą noc, także tam, gdzie zaczyna się przygoda. Nigdy na pustyniach, w dżungli, na wulkanach ani we wnętrzach.",
             "Néha: nagyjából minden negyedik éjjel, ott is, ahol a kaland kezdődik. Soha sivatagban, dzsungelben, vulkánon vagy zárt térben.",
@@ -303,6 +315,8 @@ namespace
     constexpr const char* kTextsJapanese[textCount] = {
         "新しい光",
         "太陽、月、ランプ、魔法が世界を照らし、本物の影を落とします。プレイ中はF10で消したりつけたりでき、Shift+F10で天気が変わります。",
+        "夜の明るさ",
+        "夜の明るさです。左ほど暗く、右ほど明るくなります。ランプや火の明るさは変わりません。",
         "雪",
         "ときどき：およそ四晩に一度、冒険の始まりの地でも降ります。砂漠、ジャングル、火山、屋内では降りません。",
         "ゲームのまま",
@@ -373,7 +387,7 @@ namespace
     struct Ours
     {
         bool light = false, living = false, crowd = false;
-        int snow = 0, sharpness = 0, edges = 0, size = 0;
+        int night = 0, snow = 0, sharpness = 0, edges = 0, size = 0;
         Filter::Kind look = Filter::None;
         size_t monitor = 0;     // in g_monitors
         WindowMode::Kind mode = WindowMode::Kind::Borderless;
@@ -445,6 +459,7 @@ namespace
         o.living = std::ranges::any_of(kLiving, [](const Alive& l) { return l.on; });
         o.crowd = Crowd::on();
         o.sharpness = Config::render.sharpness;
+        o.night = Config::render.night;
         o.edges = std::clamp(Config::render.smaa, 0, 3);
         o.look = Filter::chosen();
         const float part = Config::ui.scale > 0.0f ? Config::ui.scale / std::max(fullSize(), 0.1f) : 1.0f;
@@ -510,7 +525,7 @@ namespace
 
     // The page's units: the game's 1024x768 in the middle of the screen, whole.
     constexpr float kLeft = 28.0f, kRight = 528.0f, kBox = 468.0f, kTop = 42.0f, kGap = 23.0f;
-    constexpr float kRow = 31.5f, kHead = 25.0f, kFoot = 17.0f, kIn = 27.0f;
+    constexpr float kRow = 29.4f, kHead = 25.0f, kFoot = 17.0f, kIn = 27.0f;
     constexpr float kOrb = 36.0f, kOrbRim = 14.2f, kField = 238.0f;
     constexpr float kLabel = 22.0f, kValue = 19.0f, kTitle = 16.5f, kTip = 18.0f;
 
@@ -752,14 +767,14 @@ namespace
         }
     }
 
-    void slide(int id, float x, float y, const std::string& name, Slider& s, const char* tip = nullptr)
+    void slide(int id, float x, float y, const std::string& name, Slider& s, const char* tip = nullptr, const char* note = nullptr)
     {
         if (s.max <= 0)
         {
             return;
         }
         const float r = rightEnd(x), l = r - kField + 2 * kOrbRim, cy = y + kRow * 0.5f;
-        const bool hot = row(id, x, y, name, l - kOrbRim - x - kIn - 8, tip);
+        const bool hot = row(id, x, y, name, l - kOrbRim - x - kIn - 8, tip, note);
         const float warm = g_warm[static_cast<size_t>(id)];
         const bool minus = hot && g_drag < 0 && std::hypot(g_mouse.x - l, g_mouse.y - cy) < kOrbRim + 2, plus = hot && g_drag < 0 && std::hypot(g_mouse.x - r, g_mouse.y - cy) < kOrbRim + 2;
         const float from = l + kOrbRim + 9, to = r - kOrbRim - 9;
@@ -918,8 +933,12 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     const char* dark = g_ours.light ? nullptr : text(WithLight);
 
     // On the left what the world looks like, on which screen, and how things are picked up.
-    float top = kTop, y = box(kLeft, top, 7, l.graphics);
+    float top = kTop, y = box(kLeft, top, 8, l.graphics);
     check(0, kLeft, y, text(Light), g_ours.light, text(LightTip), WorldLight::ready() ? nullptr : later);
+    y += kRow;
+    Slider night = {g_ours.night, 100};
+    slide(30, kLeft, y, text(Night), night, text(NightTip), dark);
+    g_ours.night = night.value;
     const char* snow[] = {text(SnowGame), text(SnowSometimes), text(SnowAlways)};
     turn(g_ours.snow, choose(1, kLeft, y + kRow, text(Snow), snow[g_ours.snow], text(SnowTip), dark), 3);
     check(26, kLeft, y + 2 * kRow, text(Living), g_ours.living, text(LivingTip), dark);
@@ -931,7 +950,7 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     turn(g_ours.edges, choose(2, kLeft, y + 5 * kRow, text(Edges), edges[g_ours.edges], text(EdgesTip)), 4);
     const std::string look = std::string(Filter::says(g_ours.look, g_language)) + (g_language == kJapanese ? "" : " ") + text(LookKey);
     turn(g_ours.look, choose(29, kLeft, y + 6 * kRow, text(Look), Filter::name(g_ours.look, g_language), look.c_str()), Filter::kinds);
-    top = after(top, 7);
+    top = after(top, 8);
     y = box(kLeft, top, 5, text(Screen));
     const auto monitor = g_ours.monitor;
     const auto mode = g_ours.mode;
@@ -1100,6 +1119,11 @@ void OptionsPage::apply()
         constexpr const wchar_t* kNames[] = {L"Off", L"Low", L"Medium", L"High"};
         put(L"Render", L"SMAA", kNames[g_ours.edges]);
         Config::render.smaa = g_ours.edges;
+    }
+    if (g_ours.night != g_before.night)
+    {
+        put(L"Render", L"Night", std::to_wstring(g_ours.night));
+        Config::render.night = g_ours.night;
     }
     if (g_ours.sharpness != g_before.sharpness)
     {

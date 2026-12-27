@@ -240,6 +240,10 @@ bool TourGuide::onFrame(bool world, double seconds)
         {
             Config::render.skyShade = std::clamp(static_cast<int>(s.a), 0, 100);
         }
+        else if (is(s, "night"))    // [Render] Night from here on
+        {
+            Config::render.night = std::clamp(static_cast<int>(s.a), 0, 100);
+        }
         if (done)
         {
             g_at = At::Resting;

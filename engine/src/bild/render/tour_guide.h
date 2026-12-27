@@ -8,6 +8,7 @@
 //   click X Y SEC     a click at that place of the screen (0..1), then the seconds; right X Y SEC the other button, over X Y SEC only the cursor
 //   wheel N SEC       so many notches closer (below 0: farther)
 //   sky N SEC         [Render] SkyShade is that from here on
+//   night N SEC       [Render] Night is that from here on
 //   key VK SEC        a key, by its number; shift VK SEC with Shift held; down VK SEC ... up VK SEC: held between them (Alt: 18)
 //   film PATH         one of the game's films, movie\act1.wmv, as between two acts: four seconds of it
 //   whole PATH        the same, to its end

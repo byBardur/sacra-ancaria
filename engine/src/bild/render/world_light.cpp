@@ -1630,6 +1630,7 @@ float WorldLight::beginFrame(cWorldView* view, IDirect3DDevice7* device, float w
     Luce::bounce(static_cast<float>(Config::render.bounce) * 0.01f);
     Luce::skyShade(static_cast<float>(Config::render.skyShade) * 0.01f);
     Luce::colours(static_cast<float>(Config::render.dayColours) * 0.01f);
+    Luce::night(0.2f + 0.008f * static_cast<float>(Config::render.night));      // at 0 there still is a night to see
     const auto fraction = [&](float half) {
         const double shift = static_cast<double>(half) * static_cast<double>(g.zoom);
         return static_cast<float>(shift - std::floor(shift));

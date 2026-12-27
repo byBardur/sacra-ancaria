@@ -237,9 +237,25 @@ D3DVIEWPORT7 DeviceProxy::canvasViewport(const D3DVIEWPORT7& virt) const
 
 bool DeviceProxy::beginOverlay3D(Overlay3D& restore)
 {
-    if (!m_ui || UiCanvas::frame().confine)
+    if (!m_ui)
     {
         return false;
+    }
+    // Where the game's viewport lands (x0, y0, w0, h0) ...
+    const UiCanvas::Placement p = UiCanvas::placement();
+    const float x0 = p.originX + m_uiViewport.dwX * p.scale, y0 = p.originY + m_uiViewport.dwY * p.scale;
+    const float w0 = m_uiViewport.dwWidth * p.scale, h0 = m_uiViewport.dwHeight * p.scale;
+    const bool confined = UiCanvas::frame().confine;
+    D3DVIEWPORT7 vp = m_uiViewport;
+    if (confined)
+    {
+        // The device has that very viewport, unless the frame reaches over the screen's edge: what the hero wears starts 56 lines above it in the
+        // tight sheet (ui/panels). No viewport can, and in the part that is left the models would be squeezed: 712 lines for 768, each beside its place.
+        vp = canvasViewport(m_uiViewport);
+        if (std::abs(vp.dwX - x0) < 1.0f && std::abs(vp.dwY - y0) < 1.0f && std::abs(vp.dwWidth - w0) < 1.5f && std::abs(vp.dwHeight - h0) < 1.5f)
+        {
+            return false;
+        }
     }
     constexpr DWORD kProjection = D3DTRANSFORMSTATE_PROJECTION;
     D3DMATRIX projection;
@@ -251,16 +267,14 @@ bool DeviceProxy::beginOverlay3D(Overlay3D& restore)
     {
         return false;
     }
-    // Where the game's viewport lands (x0, y0, w0, h0) ...
-    const UiCanvas::Placement p = UiCanvas::placement();
-    const float x0 = p.originX + m_uiViewport.dwX * p.scale, y0 = p.originY + m_uiViewport.dwY * p.scale;
-    const float w0 = m_uiViewport.dwWidth * p.scale, h0 = m_uiViewport.dwHeight * p.scale;
     // ... inside the viewport the device gets: the frame's whole clip rect.
-    D3DVIEWPORT7 vp = m_uiViewport;
-    vp.dwX = static_cast<DWORD>(std::lround(p.clipLeft));
-    vp.dwY = static_cast<DWORD>(std::lround(p.clipTop));
-    vp.dwWidth = static_cast<DWORD>(std::max(0L, std::lround(p.clipRight - p.clipLeft)));
-    vp.dwHeight = static_cast<DWORD>(std::max(0L, std::lround(p.clipBottom - p.clipTop)));
+    if (!confined)
+    {
+        vp.dwX = static_cast<DWORD>(std::lround(p.clipLeft));
+        vp.dwY = static_cast<DWORD>(std::lround(p.clipTop));
+        vp.dwWidth = static_cast<DWORD>(std::max(0L, std::lround(p.clipRight - p.clipLeft)));
+        vp.dwHeight = static_cast<DWORD>(std::max(0L, std::lround(p.clipBottom - p.clipTop)));
+    }
     if (vp.dwWidth == 0 || vp.dwHeight == 0 || w0 < 1.0f || h0 < 1.0f)
     {
         return false;
