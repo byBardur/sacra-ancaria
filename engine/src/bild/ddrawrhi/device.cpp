@@ -1669,7 +1669,7 @@ namespace DDrawRhi
             cmd->mark("figures");
             cmd->setGraphicsState(state);
             cmd->setPushConstants(b.words.data(), sizeof(DrawWords));     // unread by the batch shaders; the layout has them
-            cmd->drawIndexedIndirect(args.offset, n);
+            cmd->drawIndexedMany(b.args.data(), args.offset, n);
             cmd->mark(nullptr);
             state.indirectParams = nullptr;
         }
@@ -1803,8 +1803,8 @@ namespace DDrawRhi
                 cmd->mark("figures held back");
                 cmd->setGraphicsState(state);
                 cmd->setPushConstants(h.words.data() + h.args[first].startInstanceLocation, sizeof(DrawWords));
-                cmd->drawIndexedIndirect(args.offset + first * static_cast<uint32_t>(sizeof(nvrhi::DrawIndexedIndirectArguments)),
-                    last - first);
+                cmd->drawIndexedMany(h.args.data() + first,
+                    args.offset + first * static_cast<uint32_t>(sizeof(nvrhi::DrawIndexedIndirectArguments)), last - first);
                 cmd->mark(nullptr);
                 state.indirectParams = nullptr;
                 first = last;

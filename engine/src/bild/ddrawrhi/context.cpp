@@ -475,6 +475,7 @@ namespace DDrawRhi
                 s.maxFrameLatency = Config::display.maxFrameLatency;
                 s.pipelineCache = Config::render.pipelineCache;
                 s.careful = Config::ddraw.careful;
+                s.falls = Config::debug.driverFalls;
                 s.uploadsOnCard = Config::ddraw.uploadsOnCard;
                 s.placedResources = Config::render.placedResources && !s.careful;
                 s.directUpload = Config::render.directUpload;
@@ -487,9 +488,17 @@ namespace DDrawRhi
                 return s;
             }
 
+            bool g_oneByOne = false;
+
             bool createShared()
             {
                 nvrhi::IDevice* dev = Rhi::device();
+                g_oneByOne = Config::ddraw.indirect == 0 ||
+                    (Config::ddraw.indirect < 0 && (Config::ddraw.careful || Rhi::adapterName().find("Intel") != std::string::npos));
+                if (g_oneByOne)
+                {
+                    LOG("NVRHI backend: draws go to the card one by one, not many in an indirect call");
+                }
                 g_commands = dev->createCommandList();
 
                 nvrhi::BufferDesc ring;
@@ -1389,6 +1398,11 @@ namespace DDrawRhi
         uint32_t epoch()
         {
             return g_epoch;
+        }
+
+        bool oneByOne()
+        {
+            return g_oneByOne;
         }
 
         uint64_t recordingSerial()

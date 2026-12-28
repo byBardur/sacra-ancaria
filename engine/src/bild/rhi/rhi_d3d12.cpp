@@ -295,6 +295,16 @@ namespace Rhi::Detail
                 }
                 LOG("RHI: Direct3D 12: resource binding tier {}", static_cast<int>(options.ResourceBindingTier));
 
+                if (settings.falls > settings.careful)      // as Intel's older drivers do over a right one
+                {
+                    D3D12_COMMAND_SIGNATURE_DESC wrong = {};
+                    wrong.ByteStride = 16;
+                    wrong.NumArgumentDescs = 1;
+                    wrong.pArgumentDescs = reinterpret_cast<const D3D12_INDIRECT_ARGUMENT_DESC*>(16);
+                    Com<ID3D12CommandSignature> none;
+                    m_d3d->CreateCommandSignature(&wrong, nullptr, IID_PPV_ARGS(none.put()));
+                }
+
                 m_latency = static_cast<UINT>(settings.maxFrameLatency < 1 ? 1 : settings.maxFrameLatency);
                 if (settings.pipelineCache)
                 {

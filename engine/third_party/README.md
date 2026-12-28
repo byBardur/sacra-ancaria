@@ -85,6 +85,12 @@ Vulkan backend: in 32-bit builds Vulkan's non-dispatchable handles (`VkImage`, `
   upstream only re-applied the states of sets that changed, so a texture rewritten between two draws with the same
   bindings was sampled in COPY_DEST.
 
+### Command signatures (`// sacred-bild: command signatures`)
+
+- `d3d12-backend.h` / `d3d12-device.cpp` `Context::indirectSignature`: the signatures of indirect draws and dispatches are made
+  when one is first used. Upstream makes all four with the device, and the driver of Intel's older graphics falls over the first
+  in a program of 32 bits.
+
 ### Vertex stride (`// sacred-bild: vertex stride`)
 
 - `d3d12-graphics.cpp` `setGraphicsState`: the vertex buffer views are also set again when the new pipeline has another

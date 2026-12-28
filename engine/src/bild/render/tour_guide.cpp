@@ -45,6 +45,7 @@ namespace
     int g_times = 0;                    // sent
     bool g_jumped = false, g_seen = false, g_showing = false;
     double g_x = 0.0, g_y = 0.0;        // the middle of the view at the last frame, the world's pixels
+    double g_stall = 0.0, g_stallEvery = 0.0, g_sinceStall = 0.0;   // milliseconds, seconds
 
     void readMore(double seconds)
     {
@@ -108,6 +109,13 @@ bool TourGuide::onFrame(bool world, double seconds)
         return true;        // a picture of the film
     }
     readMore(seconds);
+    g_sinceStall += seconds;
+    if (g_stall > 0.0 && g_sinceStall >= g_stallEvery)
+    {
+        g_sinceStall = 0.0;
+        Sleep(static_cast<DWORD>(g_stall));
+        g_stall = g_stallEvery > 0.0 ? g_stall : 0.0;
+    }
     double zoom = 1.0;
     if (double x = 0.0, y = 0.0; world && WorldLight::middle(x, y, zoom))
     {
@@ -235,6 +243,17 @@ bool TourGuide::onFrame(bool world, double seconds)
         else if (is(s, "series"))
         {
             Screenshot::series("series", static_cast<int>(s.a));
+        }
+        else if (is(s, "stall"))
+        {
+            g_stall = s.a;
+            g_stallEvery = s.b;
+            g_sinceStall = s.b;
+            g_rest = 0.2;
+        }
+        else if (is(s, "ends"))     // [Render] AnimationEnds from here on
+        {
+            Config::render.animationEnds = s.a != 0.0;
         }
         else if (is(s, "sky"))      // [Render] SkyShade from here on: the same spot with it and without
         {

@@ -30,11 +30,35 @@
 #endif
 
 #include <cstdlib>  // for _putenv_s (RT validation env-var gate)
+#include <mutex>    // sacred-bild: command signatures
 #include <sstream>
 #include <iomanip>
 
 namespace nvrhi::d3d12
 {
+    // sacred-bild: command signatures. The driver of Intel's older graphics falls over the first one that a program of 32 bits asks for
+    // (igd12um32kbl.dll 31.0.101.2146), and with it the game, whether it draws indirectly or not.
+    ID3D12CommandSignature* Context::indirectSignature(D3D12_INDIRECT_ARGUMENT_TYPE type) const
+    {
+        static std::mutex making;
+        const std::lock_guard<std::mutex> lock(making);
+        const bool draw = type == D3D12_INDIRECT_ARGUMENT_TYPE_DRAW;
+        const bool indexed = type == D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
+        auto& signature = draw ? drawIndirectSignature : indexed ? drawIndexedIndirectSignature
+            : type == D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH ? dispatchIndirectSignature : dispatchMeshIndirectSignature;
+        if (!signature)
+        {
+            D3D12_INDIRECT_ARGUMENT_DESC argDesc = {};
+            argDesc.Type = type;
+            D3D12_COMMAND_SIGNATURE_DESC csDesc = {};
+            csDesc.NumArgumentDescs = 1;
+            csDesc.pArgumentDescs = &argDesc;
+            csDesc.ByteStride = draw ? 16 : indexed ? 20 : 12;
+            device->CreateCommandSignature(&csDesc, nullptr, IID_PPV_ARGS(&signature));
+        }
+        return signature;
+    }
+
     void Context::error(const std::string& message) const
     {
         if (messageCallback)
@@ -401,29 +425,6 @@ namespace nvrhi::d3d12
         if (hasOptions6)
         {
             m_VariableRateShadingSupported = m_Options6.VariableShadingRateTier >= D3D12_VARIABLE_SHADING_RATE_TIER_2;
-        }
-        
-        {
-            D3D12_INDIRECT_ARGUMENT_DESC argDesc = {};
-            D3D12_COMMAND_SIGNATURE_DESC csDesc = {};
-            csDesc.NumArgumentDescs = 1;
-            csDesc.pArgumentDescs = &argDesc;
-
-            csDesc.ByteStride = 16;
-            argDesc.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW;
-            m_Context.device->CreateCommandSignature(&csDesc, nullptr, IID_PPV_ARGS(&m_Context.drawIndirectSignature));
-
-            csDesc.ByteStride = 20;
-            argDesc.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
-            m_Context.device->CreateCommandSignature(&csDesc, nullptr, IID_PPV_ARGS(&m_Context.drawIndexedIndirectSignature));
-
-            csDesc.ByteStride = 12;
-            argDesc.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH;
-            m_Context.device->CreateCommandSignature(&csDesc, nullptr, IID_PPV_ARGS(&m_Context.dispatchIndirectSignature));
-
-            csDesc.ByteStride = 12;
-            argDesc.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH_MESH;
-            m_Context.device->CreateCommandSignature(&csDesc, nullptr, IID_PPV_ARGS(&m_Context.dispatchMeshIndirectSignature));
         }
         
         m_FenceEvent = CreateEvent(nullptr, false, false, nullptr);

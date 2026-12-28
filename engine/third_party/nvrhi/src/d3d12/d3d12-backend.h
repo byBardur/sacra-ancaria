@@ -203,15 +203,17 @@ namespace nvrhi::d3d12
         std::unique_ptr<rtxmu::DxAccelStructManager> rtxMemUtil;
 #endif
 
-        RefCountPtr<ID3D12CommandSignature> drawIndirectSignature;
-        RefCountPtr<ID3D12CommandSignature> drawIndexedIndirectSignature;
-        RefCountPtr<ID3D12CommandSignature> dispatchIndirectSignature;
-        RefCountPtr<ID3D12CommandSignature> dispatchMeshIndirectSignature;
+        // sacred-bild: command signatures: each is made when it is first used (indirectSignature), not with the device
+        mutable RefCountPtr<ID3D12CommandSignature> drawIndirectSignature;
+        mutable RefCountPtr<ID3D12CommandSignature> drawIndexedIndirectSignature;
+        mutable RefCountPtr<ID3D12CommandSignature> dispatchIndirectSignature;
+        mutable RefCountPtr<ID3D12CommandSignature> dispatchMeshIndirectSignature;
         RefCountPtr<ID3D12QueryHeap> timerQueryHeap;
         RefCountPtr<Buffer> timerQueryResolveBuffer;
 
         bool logBufferLifetime = false;
         IMessageCallback* messageCallback = nullptr;
+        ID3D12CommandSignature* indirectSignature(D3D12_INDIRECT_ARGUMENT_TYPE type) const;
         void error(const std::string& message) const;
         void info(const std::string& message) const;
     };

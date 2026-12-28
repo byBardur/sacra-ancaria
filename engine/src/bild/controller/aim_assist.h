@@ -23,6 +23,9 @@ namespace AimAssist
         Interact,   // anything else that can be picked (people, items, containers, doors, stairs)
     };
 
+    // Whether it is alive and hostile to the hero, on the screen or not.
+    bool hostile(uint32_t id);
+
     // The hero on the screen (center of its rect, else the screen center); false outside the game world.
     bool hero(float& x, float& y);
     // The hero's health and maximum (Sacred::cCreature); false without a hero.

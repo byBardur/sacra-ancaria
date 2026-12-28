@@ -12,7 +12,7 @@ namespace SacraAncaria
 {
     public class Move { public int slot; public string file, name; public int[] cells; }
     public class Beast { public string name, grn; public int type, model, cls; public int[] nature, row; public Move[] moves; public Sale sale; }
-    public class Recipe { public int horse, mountText, horseMove; public string horseModel, horsePrint, movePrint; public int[] resist; public Beast[] beasts; public Dictionary<string, string> mount; }
+    public class Recipe { public int horse, mountText, horseMove; public string horseModel, horsePrint, movePrint; public int[] resist; public Beast[] beasts; public int[][] soldiers; public Dictionary<string, string> mount; }
 
     public class NotThese : Exception { public NotThese(string what) : base(what) { } }
 

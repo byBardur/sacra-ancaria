@@ -1,5 +1,20 @@
 # Changes
 
+## 0.9.7, beta
+
+The same in all four ways to play:
+
+- **A door that was shut could look open.** The game's figures library takes the pose of each step where the step begins, and drops an animation that has ended meanwhile. A picture that took as long as the whole animation, because a new place was being read from the disk, left it half way: the door had closed and stood drawn wide open, and one could not walk through. An animation that ends within a long picture gets its last pose now.
+- **The picture no longer shakes on hills.** The height of the ground is in the game's camera, and the light around the hero did not know: on every slope it let go of the hero and caught up again. It glides along now. *Hero's light* on the options page, under Graphics, turns it off.
+- **Intel graphics.** An older driver of Intel's for 32-bit programs falls over something the mod asked of it at the start and does not need there: the game closed as soon as it opened. It is asked for only where it is used now, and not at all on Intel's graphics. If a driver falls all the same in the first minute and a half, the game starts again by itself more carefully, and with Direct3D 9 after that.
+- **An orange line around lit windows** seen from afar at night, and **an edge that flickered** around stones and flowers in front of something lit: both gone. In 46 farmhouses the window beside the door, with a lamp behind it and dark all the same, lights up.
+- **The townspeople we added run from monsters**: they see one, run for the doors, and come back when none is near. The guards among them, who could only stand and watch, are gone; the soldiers of the game fight as they always did. In *Vanilla* the townspeople are off to begin with (*Options*, *Living world*).
+- **More than a thousand drawings put right**: small things the network had made up, a crack, a stain, a shadow with a hard edge, a rope along a beam. Each was compared with the drawing of 2004 and only that spot was done again; the same wall or rock in another drawing got the same. And **no thin lines down a wall that is see-through** in front of the hero: its slices reach half a pixel over one another, and lay twice over what is behind there.
+
+In *Sacra Ancaria* and *Sacra Ancaria MOD*:
+
+- **133 more soldiers in 23 towns**, one where there were people and no soldier near, never more than one for every twelve people. They are the game's own soldiers with the clothes and the arms of the ones nearest to them: they see monsters, chase them and fight. The launcher makes the two files that say who stands where from the game's own, for each hero. They are there in games already begun, and no saved game is touched.
+
 ## 0.9.6.1, beta
 
 The same in all four ways to play:

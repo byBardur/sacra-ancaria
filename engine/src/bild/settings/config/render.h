@@ -98,6 +98,8 @@ namespace Config
         int dayColours = 100;
         // How light the nights are, 0 to 100: the moon and the sky; lamps, windows and fires are the same (Luce::night). The options page has it.
         int night = 25;
+        // The soft light the hero has around by night and underground, and whoever goes along underground. The options page has it.
+        bool heroLight = true;
         // [Render] SmoothWalk, with the light: whoever walks and the camera that goes along are drawn between the game's whole steps
         // (render/glide.h). The game itself goes on as it does.
         bool smoothWalk = true;
@@ -201,6 +203,9 @@ namespace Config
         // interface instead of the start of the next frame, so it runs while the frame waits for its cap and the next
         // frame's models don't wait for it (poses one frame behind the game's clock).
         bool animationAhead = true;
+        // An animation that ends within a long frame gets its last pose as well: Granny drops it where the frame began, and a door that
+        // had closed while a place was read from the disk stood drawn wide open.
+        bool animationEnds = true;
         // With AnimationThreads > 1: the skeletons posed on those threads too, grouped by their root skeleton.
         bool parallelPosing = true;
         // Threads that sample Granny's animation controls (split by skeleton); 1 = Granny's own walk, 0 = automatic.

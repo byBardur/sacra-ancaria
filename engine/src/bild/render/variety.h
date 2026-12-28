@@ -16,6 +16,8 @@ namespace Variety
     };
     // The creature `id` of the kind `type` (Creature.pak).
     Look of(uint32_t type, uint32_t id);
+    // Townsfolk and soldiers: nobody runs from them.
+    bool townsfolk(uint32_t type);
     // The kinds after this one are things. One that lies on the ground has no snow on it: it has just been dropped, and it is to be found.
     inline constexpr uint32_t kLastCreature = 714;
 }

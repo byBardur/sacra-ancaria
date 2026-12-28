@@ -464,6 +464,25 @@ namespace DDrawRhi::Context
         put(m_stream->bytes, drawCount);
     }
 
+    void Cmd::drawIndexedMany(const nvrhi::DrawIndexedIndirectArguments* args, uint32_t offsetBytes, uint32_t drawCount)
+    {
+        if (!Context::oneByOne())
+        {
+            drawIndexedIndirect(offsetBytes, drawCount);
+            return;
+        }
+        for (uint32_t i = 0; i < drawCount; ++i)
+        {
+            nvrhi::DrawArguments one;
+            one.vertexCount = args[i].indexCount;
+            one.instanceCount = args[i].instanceCount;
+            one.startIndexLocation = args[i].startIndexLocation;
+            one.startVertexLocation = static_cast<uint32_t>(args[i].baseVertexLocation);
+            one.startInstanceLocation = args[i].startInstanceLocation;
+            drawIndexed(one);
+        }
+    }
+
     void Cmd::setPushConstants(const void* data, size_t bytes)
     {
         if (m_blind)

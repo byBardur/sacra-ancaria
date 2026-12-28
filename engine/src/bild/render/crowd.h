@@ -5,7 +5,7 @@
 // way home: the game does not know them, they are only drawn. They wear the bodies and the movements of the game's own people (read from the
 // models.pak it plays with, crowd_models.h) with some clothes and gestures of ours; who they are, where and when, tells ancaria\abitanti.dat
 // (motore\folla). Nothing of the game's state is changed and nothing is kept: where everybody is follows from the time alone, but that
-// whoever is in somebody's way steps aside. Nobody can talk to them, hit them or be stopped by them. Render thread only.
+// whoever is in somebody's way steps aside, and whoever sees a monster runs to the nearest door, or out of sight, until it is over. Nobody can talk to them, hit them or be stopped by them. Render thread only.
 namespace Crowd
 {
     // The setting, or without one: in Sacra Ancaria, not in Vanilla.

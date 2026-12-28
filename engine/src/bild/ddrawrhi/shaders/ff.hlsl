@@ -1470,6 +1470,24 @@ float leftOf(float2 at)
     return left;
 }
 #define OPENS 0.30      // with less of it left than that, the light is that of what lies behind; up to the whole of it, it goes over (luce.hlsl, faiPrepara)
+#ifdef OWN_SHEETS
+// The drawings reach half of the game's pixels over one another, so that no gap shows where a wall is cut into slices. Seen through, those halves lay
+// twice over what is behind: a line down every cut. There a pixel is a drawing's only if the game's own pixel at its corner is: the four texels it is
+// made of now, whose mean is 1 inside and 0.53 beyond a straight cut. Nor is it if the drawing only begins in it (world_statics.cpp, from afar).
+float ownsPixel(Texture2D sheet, float4 piece, float2 corner)
+{
+    if (corner.x < piece.x - 1e-5 || corner.y < piece.y - 1e-5)
+        return 0.0;
+    uint w, h;
+    sheet.GetDimensions(w, h);
+    const float2 size = float2(w, h);
+    const int2 p = (int2)clamp(corner * size, piece.xy * size + 0.5, piece.zw * size - 0.5) & ~1;
+    float sum = 0;
+    [unroll] for (int k = 0; k < 4; ++k)
+        sum += sheet.Load(int3(p + int2(k & 1, k >> 1), 0)).a;
+    return sum > 4.0 * 0.65 ? 1.0 : 0.0;
+}
+#endif
 #endif
 
 LuceOut psLuce(VSOut i)
@@ -1517,6 +1535,10 @@ LuceOut psLuce(VSOut i)
         left = leftOf(i.position.xy);
         stays = leftOf(floor(i.position.xy * 0.5) * 2.0 + 1.0) > OPENS;
         o.color.a = saturate(o.color.a * (255.0 / 254.0)) * left;
+#if defined(OWN_SHEETS) && !defined(MOVES)
+        [branch] if (ownSheet && left < 0.998)
+            o.color.a *= lerp(1.0, ownsPixel(tex0, i.piece, sheetCorner), saturate((1.0 - left) * 5.0));
+#endif
     }
 #endif
     o.relief = float4(0, 0, 0, 0);

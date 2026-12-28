@@ -214,7 +214,7 @@ namespace nvrhi::d3d12
 
         updateComputeVolatileBuffers();
 
-        m_ActiveCommandList->commandList->ExecuteIndirect(m_Context.dispatchIndirectSignature, 1, indirectParams->resource, offsetBytes, nullptr, 0);
+        m_ActiveCommandList->commandList->ExecuteIndirect(m_Context.indirectSignature(D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH), 1, indirectParams->resource, offsetBytes, nullptr, 0);
     }
 
 } // namespace nvrhi::d3d12

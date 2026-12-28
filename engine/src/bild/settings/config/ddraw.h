@@ -17,6 +17,7 @@ namespace Config
         // (CardLost).
         int careful = 0;
         int uploadsOnCard = -1;     // Rhi::Settings::uploadsOnCard
+        int indirect = -1;          // many draws in one indirect call: 1 always, 0 never, -1 not on Intel's graphics nor with `careful` (Context::oneByOne)
         // One of SacredBild's own backends (d3d9 or nvrhi), not the chain-loaded ddraw.
         bool own() const { return d3d9 || nvrhi; }
         std::wstring chain = L"SacredBild\\DDrawCompat.dll";

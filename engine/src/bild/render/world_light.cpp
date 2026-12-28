@@ -345,6 +345,7 @@ namespace
         const void* object = nullptr;
         uint32_t frame = 0;                     // the last one it was in
         double walked = 0.0;                    // the animations' clock then
+        double ground = 0.0;                    // how high the ground under it is, without its kinks
         float x = 0.0f, y = 0.0f;               // how far beside the game's place it is drawn, target pixels
     };
 
@@ -357,6 +358,8 @@ namespace
         double walked = 0.0, now = 0.0, mean = 0.0;     // the animations' clock, ours, the seconds of a frame
         double late = 0.0;                      // Glide::Clock::behind
         uint32_t followed = 0, rider = 0;       // the camera's; the hero on it
+        Glide::Look lookX, lookY;
+        int32_t aimX = 0, aimY = 0;             // where the game's camera is about to go, before the map's marks hold it
         float shiftX = 0.0f, shiftY = 0.0f;     // how far beside the game's place the world is drawn, target pixels
         float restX = 0.0f, restY = 0.0f;       // what whole ones left of it
         double heldX = 0.0, heldY = 0.0;        // holdCamera
@@ -367,12 +370,13 @@ namespace
     } g_walks;
 
     // The models' space in pixels of the game's art: across, down the screen on the ground; a unit of the world in them.
-    constexpr double kAcross = 1024.0 / 534.0, kDown = 1.92 * 0.4472135955, kUnitX = 1.2649110641, kUnitY = 0.6324555320;
+    constexpr double kAcross = 1024.0 / 534.0, kDown = 1.92 * 0.4472135955, kRises = 1.92 * 0.894427191, kUnitX = 1.2649110641, kUnitY = 0.6324555320;
 
     struct Stands
     {
         uint32_t id = 0;
         Glide::Point at;                        // in units of the world, across and down
+        double ground = 0.0;                    // the height of the ground under it, in the models' units
     };
 
     bool stands(const void* object, Stands& s)
@@ -388,6 +392,8 @@ namespace
             }
             s.at.x = x * (kAcross / kUnitX);
             s.at.y = y * (kDown / kUnitY);
+            const float under = *reinterpret_cast<const float*>(o + 0xF0);
+            s.ground = std::abs(under) < 2000.0f ? under : 0.0;
             return true;
         }
         __except (EXCEPTION_EXECUTE_HANDLER)
@@ -413,7 +419,10 @@ namespace
         {
             w.walker.forget();
         }
+        const bool known = w.walker.known();
+        const double passed = std::max(g_walks.walked - w.walked, 0.0);
         w.walker.step(s.at, g_walks.walked - w.walked);
+        w.ground = known && std::abs(s.ground - w.ground) < 40.0 ? w.ground + (s.ground - w.ground) * (1.0 - std::exp(-passed / 0.05)) : s.ground;
         w.object = object;
         w.frame = g_walks.frame;
         w.walked = g_walks.walked;
@@ -474,23 +483,33 @@ namespace
             w.late = w.clock.behind(now, w.walked, held.refreshes, held.hz);
             const void* object = followed(w.rider);
             Walk* k = object ? walkOf(object) : nullptr;
+            const uint32_t before = w.followed;
             w.followed = k ? static_cast<const cObject*>(object)->id : 0;
+            if (w.followed != before)
+            {
+                w.lookX.other();
+                w.lookY.other();
+            }
             if (k)
             {
-                // The game's camera stands on whole pixels where the hero was a moment ago. Farther away than that it doesn't follow (a scene
-                // of the story, the edge of the world): there it is left alone, little by little.
+                // The game's camera comes half of the way nearer at every step (ENG 00610380) to where whom it follows stands, the height of the ground there
+                // in it (0044D820), and at every step the scroll is added (00624FC0): at rest that is there twice. It is on whole pixels, and where the hero
+                // was a moment ago. Without the height the light let go of the hero on every hill and caught it again behind: the world shook (27/12/2026).
                 const Glide::Point at = k->walker.place(w.late);
-                const double dx = at.x * kUnitX + static_cast<double>(view->scrollX) * g.zoom - view->cameraX;
-                const double dy = at.y * kUnitY + static_cast<double>(view->scrollY) * g.zoom - view->cameraY;
-                const double near_ = 8.0 + 2.5 * k->walker.speed() * kUnitX * w.mean, far_ = std::max(std::abs(dx), 2.0 * std::abs(dy));
-                const double follows = std::clamp(2.0 - far_ / near_, 0.0, 1.0);
-                x += dx * follows;
-                y += dy * follows;
+                const double near_ = 8.0 + 2.5 * k->walker.speed() * kUnitX * w.mean;
+                const double goalX = at.x * kUnitX + 2.0 * view->scrollX * g.zoom, goalY = at.y * kUnitY - k->ground * kRises + 2.0 * view->scrollY * g.zoom;
+                x += w.lookX.step(view->cameraX, goalX, near_, std::abs(view->cameraX - w.aimX) > 1, gone) - view->cameraX;
+                y += w.lookY.step(view->cameraY, goalY, near_, std::abs(view->cameraY - w.aimY) > 1, gone) - view->cameraY;
                 const Glide::Point beside = k->walker.beside(w.late);
                 w.stroll.heroX = (at.x - beside.x) * kUnitX;
                 w.stroll.heroY = (at.y - beside.y) * kUnitY;
                 w.stroll.drawnX = at.x * kUnitX;
                 w.stroll.drawnY = at.y * kUnitY;
+            }
+            else
+            {
+                w.lookX.forget();
+                w.lookY.forget();
             }
             if (w.frame % 2048 == 0)
             {
@@ -1136,6 +1155,10 @@ namespace
                 }
                 if (i == hero || follows)
                 {
+                    if (!Config::render.heroLight)
+                    {
+                        continue;
+                    }
                     // The hero's own light: it doesn't come from a flame, so it is still and nearly white, in front of the hero
                     // and over the head, wide and soft: it lights the way, it doesn't burn the hero. It grows as the night
                     // falls; underground, where there is no moon, it is stronger, and a companion has a faint one.
@@ -1266,7 +1289,7 @@ namespace
             lamp.green = 0.54f * strength;
             lamp.blue = 0.44f * strength;
             lamp.phase = Luce::Lamp::Still;
-            if (level > 0.0f)
+            if (level > 0.0f && Config::render.heroLight)
             {
                 add(s_all, lamp, true);
             }
@@ -1624,6 +1647,9 @@ float WorldLight::beginFrame(cWorldView* view, IDirect3DDevice7* device, float w
     g.view = view;
     Mounts::begin(view);
     g.zoom = view->zoom;
+    const int32_t odd = view->zoom > 1.0f ? 1 : 0;      // even pixels beyond a zoom of 1, as the game makes them
+    g_walks.aimX = view->targetX + (view->targetX & odd);
+    g_walks.aimY = view->targetY + (view->targetY & odd);
     g.scale = worldScale > 1.0f ? worldScale : Luce::steady() ? static_cast<float>(Config::render.luceSize) * 0.01f : 1.0f;
     const float sharpness = static_cast<float>(Config::render.sharpness) * 0.01f;
     Luce::sharpness(sharpness, sharpness * static_cast<float>(Config::render.groundSharpness) * 0.01f);

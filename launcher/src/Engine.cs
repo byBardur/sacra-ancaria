@@ -138,6 +138,7 @@ namespace SacraAncaria
             string mod = G("remaster\\Pak\\models.pak"); long models = Length("PAK\\models.pak");
             if (o.Elf && models > 0 && (!File.Exists(mod) || st == null || st.modelsSource == null || !st.modelsSource.StartsWith(M.version + "|"))) n += models + (16 << 20);      // each version makes it anew, beside the one that is there
             if (M.nuova != null && !HasNew) n += models + (64 << 20);
+            foreach (var f in Towns()) if (st == null || st.Find(Nuova.Folder + "\\" + f) == null) n += Length(f);
             return n;
         }
         long Length(string rel) { var f = new FileInfo(G(rel)); return f.Exists ? f.Length : 0; }
@@ -453,19 +454,39 @@ namespace SacraAncaria
             return l;
         }
 
+        // The files that say who is born where, two for each hero, that get more soldiers (Soldiers.cs).
+        IEnumerable<string> Towns() { return M.nuova == null || M.nuova.soldiers == null ? new string[0] : Soldiers.Folders(Game).SelectMany(d => Soldiers.Files.Select(f => d + "\\" + f)); }
+
+        // The two of one hero go together. If they are not as expected they stay as they are, and so does all the rest; in a folder that comes before others they are there all the same, or one would
+        // come from here and one from there.
+        void Guards(string dir, string[] from, string folder, string kind)
+        {
+            Stop.ThrowIfCancellationRequested(); var a = from.Select(Util.Read).ToArray(); byte[][] b = null;
+            try { b = Soldiers.Script(a[0], a[1], M.nuova.soldiers); } catch (NotThese e) { Log("no more soldiers, " + dir + ": " + e.Message); if (kind == "fit") b = a; }
+            for (int i = 0; i < 2; i++)
+            {
+                string rel = folder + "\\" + dir + "\\" + Soldiers.Files[i]; var known = st.Find(rel);
+                if (b == null) { if (known != null) { Restore(known); st.files.Remove(known); } continue; }
+                Own(rel, kind); Util.WriteAll(G(rel), b[i]); st.Find(rel).sha = Util.Sha(b[i]);
+            }
+            Save();
+        }
+
         void NewAncaria(Options o, bool repair)
         {
             if (M.nuova == null) return;
             var made = Made(o.Elf); string stamp = M.version;
-            foreach (var x in made) { var f = new FileInfo(G(x[1])); stamp += "|" + x[1] + (f.Exists ? "," + f.Length + "," + f.LastWriteTimeUtc.Ticks : ""); }
+            var towns = Towns().Select(x => new[] { x, x }).ToList();
+            foreach (var x in made.Concat(towns)) { var f = new FileInfo(G(x[1])); stamp += "|" + x[1] + (f.Exists ? "," + f.Length + "," + f.LastWriteTimeUtc.Ticks : ""); }
             Func<string[], Entry> entry = x => st.Find(Nuova.Folder + "\\" + x[0]);
-            if (st.nuovaSource == stamp && HasNew && (!repair || made.All(x => entry(x) == null || Util.ShaFile(G(entry(x).path)) == entry(x).sha))) return;
+            if (st.nuovaSource == stamp && HasNew && (!repair || made.Concat(towns).All(x => entry(x) == null || Util.ShaFile(G(entry(x).path)) == entry(x).sha))) return;
             st.nuovaSource = null; Save();
             try
             {
                 foreach (var x in made) if (!File.Exists(G(x[1]))) throw new NotThese("no " + x[1]);
                 if (!made.Any(x => x[0].EndsWith("StartCode.bin", StringComparison.OrdinalIgnoreCase))) throw new NotThese("no StartCode.bin");
                 foreach (var x in made) Build(x[0], G(x[1]), Nuova.Folder, "new");
+                foreach (var d in towns.Select(x => Path.GetDirectoryName(x[0])).Distinct()) Guards(d, Soldiers.Files.Select(f => G(d + "\\" + f)).ToArray(), Nuova.Folder, "new");
                 st.nuovaSource = stamp; Save(); Log("Sacra Ancaria built from the player's own files");
             }
             catch (NotThese e)
@@ -507,22 +528,24 @@ namespace SacraAncaria
         {
             if (st == null || st.phase != "installed" || Modes.Get(Game) != Modes.NewOwn || !HasNew) return; string folder = Modes.Folder(Modes.NewOwn);
             var made = Made(st.elf); if (Directory.Exists(G("scripts"))) foreach (var d in Directory.GetDirectories(G("scripts"))) { string f = "scripts\\" + Path.GetFileName(d) + "\\global.res"; if (!made.Any(x => Same(x[0], f))) made.Add(new[] { f, f }); }      // the languages put in from here are not in that list, but a mod may have theirs too
-            var theirs = made.Select(x => new[] { x[0], Mods.Place(Game, x[0]) }).Where(x => x[1] != null).ToList(); string stamp = theirs.Count == 0 ? null : M.version + string.Concat(theirs.Select(x => { var f = new FileInfo(x[1]); return "|" + x[1].Substring(Game.Length) + "," + f.Length + "," + f.LastWriteTimeUtc.Ticks; }));
+            var theirs = made.Select(x => new[] { x[0], Mods.Place(Game, x[0]) }).Where(x => x[1] != null).ToList(); var towns = Towns().Select(x => new[] { x, Mods.Place(Game, x) }).GroupBy(x => Path.GetDirectoryName(x[0])).Where(g => g.Any(x => x[1] != null)).ToList();
+            string stamp = theirs.Count + towns.Count == 0 ? null : M.version + string.Concat(theirs.Concat(towns.SelectMany(g => g.Where(x => x[1] != null))).Select(x => { var f = new FileInfo(x[1]); return "|" + x[1].Substring(Game.Length) + "," + f.Length + "," + f.LastWriteTimeUtc.Ticks; }));
             var ours = st.files.Where(x => x.kind == "fit").ToList(); if (st.fitSource == stamp && !again && ours.All(x => File.Exists(G(x.path)))) return;
             using (Alone())
             {
+                Action soldiers = () => { foreach (var g in towns) Guards(g.Key, g.Select(x => x[1] ?? G(x[0])).ToArray(), folder, "fit"); };
                 Action clear = () => { foreach (var x in st.files.Where(x => x.kind == "fit").ToArray()) { Restore(x); st.files.Remove(x); } st.fitSource = null; st.plain = false; Save(); }; clear(); if (stamp == null) return;
                 try
                 {
                     foreach (var x in theirs) { if (Path.GetExtension(x[0]) == ".pak" && FreeOf(Game) < new FileInfo(x[1]).Length + (100L << 20)) throw new NotThese("no space for " + x[0]); Build(x[0], x[1], folder, "fit"); }
-                    Log("Sacra Ancaria MOD: made again from the mods: " + string.Join(", ", theirs.Select(x => x[0])));
+                    soldiers(); Log("Sacra Ancaria MOD: made again from the mods: " + string.Join(", ", theirs.Select(x => x[0]).Concat(towns.Select(g => g.Key))));
                 }
                 catch (Exception e)
                 {
                     if (e is OperationCanceledException) { clear(); throw; }
                     Log("Sacra Ancaria MOD without the beasts: " + (e is NotThese ? e.Message : e.ToString())); clear();
                     foreach (var x in made.Where(x => !x[0].EndsWith("models.pak", StringComparison.OrdinalIgnoreCase) && File.Exists(G(x[1])) && !theirs.Any(y => y[0] == x[0]))) { string rel = folder + "\\" + x[0]; var b = Util.Read(G(x[1])); Own(rel, "fit"); Util.WriteAll(G(rel), b); st.Find(rel).sha = Util.Sha(b); }      // as the game has them, in front of ours
-                    st.plain = true;
+                    soldiers(); st.plain = true;
                 }
                 st.fitSource = stamp; Save();
             }

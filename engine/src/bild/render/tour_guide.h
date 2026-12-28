@@ -14,6 +14,8 @@
 //   whole PATH        the same, to its end
 //   trace SEC         with [Debug] UiTrace: the next frame of the interface in the log, draw by draw
 //   series N          so many frames in a row from here on, while the next lines go on: Capture\series.raw, the middle of the picture
+//   stall MS SEC      a frame that takes so long, as when a place is read from the disk: once (SEC 0) or every so many seconds, until stall 0 0
+//   ends 0|1 SEC      [Render] AnimationEnds is that from here on
 //   wait SEC          nothing
 //   quit              the tour is over
 namespace TourGuide

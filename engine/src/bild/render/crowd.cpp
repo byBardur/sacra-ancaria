@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "background.h"
+#include "controller/aim_assist.h"
 #include "render/crowd.h"
 #include "ddrawrhi/ancaria_pack.h"
 #include "ddrawrhi/figures.h"
@@ -12,8 +13,10 @@
 #include "render/footprints.h"
 #include "render/smoke.h"
 #include "render/snowfall.h"
+#include "render/variety.h"
 #include "render/world_light.h"
 #include "render/world_statics.h"
+#include "sacred/object.h"
 #include "sacred/world.h"
 #include "settings/config/debug.h"
 #include "settings/config/render.h"
@@ -24,6 +27,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -106,9 +110,16 @@ namespace
     };
 #pragma pack(pop)
 
+    // What somebody can do besides what is written down for it, of the game's own movements: stand, walk and run.
+    enum Gait : uint8_t { Stand, Walk, Run, kGaits };
     struct Body
     {
         CrowdModels::Body of;
+        uint16_t gaits[kGaits] = {kNone, kNone, kNone};     // clips
+        float strides[kGaits] = {};                         // pixels they go in a second
+        float hurries = 0.0f;                               // ... and it goes when it runs
+        bool flees = false;                                 // it has them all
+        bool guard = false;                                 // not drawn: the towns have soldiers of the game's, who fight
         Skin::Mesh* mesh = nullptr;
         std::vector<Skin::Indices*> pieces;
         bool good = false;
@@ -140,6 +151,19 @@ namespace
         float covered;                      // the pixels its clip has gone in this round before
         uint8_t door;
     };
+    // A monster is near: how somebody gets out of its way, and back when it is over.
+    struct Flight
+    {
+        enum Does : uint8_t { Starts, Runs, Hides, Comes, Settles } does = Starts;
+        bool indoors = false;               // where it hides is behind a door
+        Gait gait = Run;
+        float x = 0.0f, y = 0.0f, yaw = 0.0f;       // as Moment's
+        float pace = 0.0f, weight = 0.0f;   // pixels a second; how much of its pose is its gait's
+        float wait = 0.0f, shown = 1.0f;    // seconds until it runs, or comes back; in a doorway
+        float sillX = 0.0f, sillY = 0.0f;   // of the door it went to
+        double went = 0.0;                  // seconds of its gait's clip
+        std::vector<Point> trail;           // where it came through, the first is where it was
+    };
     struct Person : PersonRecord
     {
         uint32_t firstLeg = 0, legs = 0, place = 0;
@@ -147,6 +171,8 @@ namespace
         bool good = false, there = false;
         float asideX = 0.0f, asideY = 0.0f, side = 0.0f;
         double asideAt = 0.0;
+        double late = 0.0;                  // a walk: the seconds it was away from its way; it goes on where it left it
+        std::unique_ptr<Flight> flight;
     };
 
     struct World
@@ -172,6 +198,9 @@ namespace
         float w = 0.0f;                     // how much of the second
         float moves = 0.0f;                 // how much it walks
         float shown = 1.0f;                 // less than 1: in a doorway
+        uint16_t gait = kNone;              // a clip that has nothing to do with its own two: how much of it, and its seconds
+        float g = 0.0f;
+        double c = 0.0;
     };
     struct Seen
     {
@@ -187,11 +216,49 @@ namespace
         float x, y;
     };
 
+    // Over the tiles around the view: how far it is from each to the nearest door of a house, or out of sight, round the walls and well clear of
+    // the monsters. Made when somebody runs, and anew while they do.
+    class Ways
+    {
+    public:
+        struct Door
+        {
+            Point front, sill;
+        };
+        struct Rect
+        {
+            double left, top, right, bottom;
+            bool has(double x, double y, double across, double above, double below) const { return x > left - across && x < right + across && y > top - above && y < bottom + below; }
+        };
+        void make(const cWorldView* view, const Rect& seen, const std::vector<Point>& dangers, double seconds);
+        // Where to go next from there; at a door, into it. False: nowhere, or it is out of sight already.
+        bool from(float x, float y, Point& to, const Door*& door) const;
+        bool old(double seconds, double than) const { return seconds < m_made || seconds - m_made > than; }
+
+    private:
+        static constexpr int kSide = 128, kStraight = 5, kSlant = 7, kOutOfSight = 90;
+        static constexpr uint16_t kNever = 0xFFFF;
+        static constexpr size_t kBuckets = 128;             // more than the dearest step
+        enum Is : uint8_t { Free = 1, Inside = 2, Doorway = 4 };
+        static Point middle(int column, int row) { return {48.0f * static_cast<float>(column - row), 24.0f * static_cast<float>(column + row + 1)}; }
+        bool open(int i) const { return (m_is[i] & (Free | Inside)) == Free; }
+        // The best of its neighbours, none across a corner; -1: it is as good as any.
+        int next(int i) const;
+
+        double m_made = -1000.0;
+        int m_column = 0, m_row = 0;                        // of its first tile
+        std::vector<uint8_t> m_is, m_fear;
+        std::vector<uint16_t> m_cost;
+        std::vector<int16_t> m_door;                        // whose front it is
+        std::vector<Door> m_doors;
+        std::vector<uint16_t> m_buckets[kBuckets];
+    };
+
     struct State
     {
         std::atomic<World*> made{nullptr};
         std::atomic<bool> failed{false};
-        bool asked = false, atOnce = false;
+        bool wanted = false, atOnce = false;
         World* world = nullptr;
         IDirect3DDevice7* device = nullptr;     // that the meshes and pictures are of
         IDirectDraw7* draws = nullptr;
@@ -204,6 +271,11 @@ namespace
         size_t next = 0;                        // the first of them not drawn yet
         uint32_t entry = 0;                     // of the list of what stands: the next one
         std::vector<Creature> creatures, before;    // that the game drew: this frame's, the last one's
+        std::vector<uint32_t> monsters;         // who of them is one, asked now and then
+        double asked = -1000.0;
+        std::vector<Point> dangers;             // where they stand
+        size_t away = 0;                        // how many run from them, or come back
+        Ways ways;
         std::unordered_map<uint32_t, int> across;   // of a static object, its tile's column less its row
         uint32_t palettes = 0;
         bool logged = false, refused = false;
@@ -386,6 +458,51 @@ namespace
         p.covers = covered;
     }
 
+    // How far the game's own people go in a second, walking and running, in the models' units (motore\folla, passo.json). No run: it hurries.
+    struct Strides
+    {
+        std::string_view model;
+        float walks, runs;
+    };
+    constexpr Strides kStrides[] = {{"CITIZEN_FEM", 46.0f, 97.4f}, {"CITIZEN_MAL", 46.3f, 113.1f}, {"CITIZEN_FEM_CHILD", 29.7f, 61.5f}, {"CITIZEN_MAL_CHILD", 34.3f, 75.4f},
+        {"FARMER_FEM", 46.4f, 99.9f}, {"FARMER_MAL", 46.1f, 115.8f}, {"NOBLE_FEM", 35.5f, 0.0f}, {"NOBLE_MAL", 43.9f, 109.9f}, {"GAUKLER_MAL", 50.0f, 130.2f},
+        {"GAUKLER_MAL_02", 50.6f, 130.2f}, {"GAUKLER_FEM_01", 45.8f, 114.0f}, {"NOVIZIN", 46.5f, 106.1f}, {"NOVIZIN01", 46.5f, 106.1f}, {"NOVIZIN02", 46.5f, 106.1f}};
+
+    // Who has all three can run away. The animals can't, and stay as they are.
+    void teach(World& w, const std::vector<std::string>& models, CrowdModels::Pack& pack)
+    {
+        constexpr uint32_t kSlots[kGaits] = {1, 27, 40};
+        for (size_t i = 0; i < models.size(); ++i)
+        {
+            Body& body = w.bodies[i];
+            const Strides* const s = std::find_if(std::begin(kStrides), std::end(kStrides), [&](const Strides& a) { return a.model == models[i]; });
+            if (!body.good || s == std::end(kStrides))
+            {
+                continue;
+            }
+            const float strides[kGaits] = {1.0f, s->walks * kAcross, s->runs * kAcross};
+            for (size_t k = 0; k < kGaits; ++k)
+            {
+                Clip clip;
+                if (strides[k] > 0.0f && w.clips.size() < kNone && pack.clip(models[i], kSlots[k], 20.0f, body.of, clip.of))
+                {
+                    clip.good = true;
+                    body.gaits[k] = static_cast<uint16_t>(w.clips.size());
+                    body.strides[k] = strides[k];
+                    w.clips.push_back(std::move(clip));
+                }
+            }
+            body.hurries = body.strides[Run];
+            if (body.gaits[Run] == kNone)
+            {
+                body.gaits[Run] = body.gaits[Walk];
+                body.strides[Run] = body.strides[Walk];
+                body.hurries = 1.9f * body.strides[Walk];
+            }
+            body.flees = body.gaits[Stand] != kNone && body.gaits[Walk] != kNone;
+        }
+    }
+
     // A torch burns at the end that is farthest from the hand.
     void kindle(const CrowdModels::Extra& torch, int hand, Body& body)
     {
@@ -454,6 +571,7 @@ namespace
                 return false;
             }
             models[i] = text(b.model);
+            w.bodies[i].guard = models[i] == "SOLDIER";
             std::vector<const CrowdModels::Extra*> holds;
             bool all = true;
             for (const uint16_t t : b.things)
@@ -546,7 +664,7 @@ namespace
             {
                 return false;
             }
-            p.good = w.clips[p.clip].good && (p.second == kNone || w.clips[p.second].good) && p.picture + w.bodies[p.body].of.pieces.size() <= h.pictures;
+            p.good = !w.bodies[p.body].guard && w.clips[p.clip].good && (p.second == kNone || w.clips[p.second].good) && p.picture + w.bodies[p.body].of.pieces.size() <= h.pictures;
             if (!walks || !p.good)
             {
                 continue;
@@ -559,6 +677,7 @@ namespace
             plan(w, p);
             p.good = p.legs > 0 && p.lasts > 1.0f;
         }
+        teach(w, models, pack);
         return true;
     }
 
@@ -611,7 +730,7 @@ namespace
         }
         for (const Person& p : w->people)
         {
-            lost += p.good ? 0 : 1;
+            lost += p.good || w->bodies[p.body].guard ? 0 : 1;
         }
         QueryPerformanceCounter(&over);
         LOG("Crowd: {} people in {} places, {} bodies, {} movements, {} KB, read in {} ms{}", w->people.size(), w->places.size(), w->bodies.size(), w->clips.size(), bytes >> 10,
@@ -752,13 +871,18 @@ namespace
         return 2.5f * ((1.0f - a) * ((1.0f - b) * h[1] + b * h[0]) + a * ((1.0f - b) * h[2] + b * h[3]));
     }
 
+    bool passable(const Tile* tile)
+    {
+        const uint8_t n = tile ? tile->nature : 1;
+        return (n & 15) != 1 && (n & 15) != 2 && n >> 4 != 9 && n >> 4 != 10;
+    }
+
     // Nobody walks into a wall or into the water to make way.
     bool freeAt(const cWorldView* view, float x, float y)
     {
         const float u = 0.5f * (x / 48.0f + y / 24.0f), v = 0.5f * (y / 24.0f - x / 48.0f);
         const Tile* const tile = view->tileAt(static_cast<int>(std::floor(u)), static_cast<int>(std::floor(v)));
-        const uint8_t n = tile ? tile->nature : 1;
-        return (n & 15) != 1 && (n & 15) != 2 && n >> 4 != 9 && n >> 4 != 10;
+        return passable(tile);
     }
 
     // Whether the map here is the one these people were put into: another world, or somebody else's map, has none of them.
@@ -845,6 +969,462 @@ namespace
             m.moves = std::min(std::hypot(p.asideX - beforeX, p.asideY - beforeY) / passed / 60.0f, 1.0f);
         }
         (void)w;
+    }
+
+    // ---- a monster is near
+
+    void Ways::make(const cWorldView* view, const Rect& seen, const std::vector<Point>& dangers, double seconds)
+    {
+        m_made = seconds;
+        const double x = 0.5 * (seen.left + seen.right) / 48.0, y = 0.5 * (seen.top + seen.bottom) / 24.0;
+        m_column = static_cast<int>(std::floor(0.5 * (x + y))) - kSide / 2;
+        m_row = static_cast<int>(std::floor(0.5 * (y - x))) - kSide / 2;
+        constexpr int kAll = kSide * kSide;
+        m_is.assign(kAll, 0);
+        m_fear.assign(kAll, 0);
+        m_cost.assign(kAll, kNever);
+        m_door.assign(kAll, -1);
+        m_doors.clear();
+        for (int r = 0, i = 0; r < kSide; ++r)
+        {
+            for (int c = 0; c < kSide; ++c, ++i)
+            {
+                if (const Tile* const tile = view->tileAt(m_column + c, m_row + r))
+                {
+                    m_is[i] = static_cast<uint8_t>((passable(tile) ? Free : 0) | (tile->marks & 1 ? Inside : 0) | (tile->marks & 4 ? Doorway : 0));
+                }
+            }
+        }
+        for (const Point& d : dangers)
+        {
+            constexpr int kReach = 7;
+            const float u = 0.5f * (d.x / 48.0f + d.y / 24.0f) - static_cast<float>(m_column), v = 0.5f * (d.y / 24.0f - d.x / 48.0f) - static_cast<float>(m_row);
+            const int c = static_cast<int>(std::floor(u)), r = static_cast<int>(std::floor(v));
+            for (int b = std::max(r - kReach, 0); b <= std::min(r + kReach, kSide - 1); ++b)
+            {
+                for (int a = std::max(c - kReach, 0); a <= std::min(c + kReach, kSide - 1); ++a)
+                {
+                    const float far_ = std::hypot(static_cast<float>(a) + 0.5f - u, static_cast<float>(b) + 0.5f - v);
+                    uint8_t& fear = m_fear[b * kSide + a];
+                    fear = std::max<uint8_t>(fear, far_ < 2.5f ? 55 : far_ < 4.5f ? 22 : far_ < 7.0f ? 7 : 0);
+                }
+            }
+        }
+        // The doors that can be seen: out of the house on one side only, and that toward the viewer (motore\folla, luogo.py). A passage has two.
+        const auto out = [&](int c, int r, int a, int b) {
+            for (int k = 1; k <= 3; ++k)
+            {
+                const int u = c + a * k, v = r + b * k;
+                if (u < 0 || v < 0 || u >= kSide || v >= kSide || !(m_is[v * kSide + u] & Free))
+                {
+                    return 0;
+                }
+                if (open(v * kSide + u))
+                {
+                    return k;
+                }
+            }
+            return 0;
+        };
+        const auto seed = [&](int i, int cost) {
+            m_cost[i] = static_cast<uint16_t>(cost);
+            m_buckets[cost].push_back(static_cast<uint16_t>(i));
+        };
+        for (int r = 0, i = 0; r < kSide; ++r)
+        {
+            for (int c = 0; c < kSide; ++c, ++i)
+            {
+                if (open(i))
+                {
+                    const Point at = middle(m_column + c, m_row + r);
+                    if (m_cost[i] == kNever && !seen.has(at.x, at.y, 100.0, 70.0, 170.0))
+                    {
+                        seed(i, kOutOfSight);
+                    }
+                }
+                if (!(m_is[i] & Doorway))
+                {
+                    continue;
+                }
+                const int right = out(c, r, 1, 0), left = out(c, r, 0, 1);
+                if ((right != 0) == (left != 0) || out(c, r, -1, 0) || out(c, r, 0, -1))
+                {
+                    continue;
+                }
+                const int a = right ? 1 : 0, b = right ? 0 : 1, k = right + left, front = (r + b * k) * kSide + c + a * k;
+                const Point door = middle(m_column + c, m_row + r);
+                if (m_fear[front] >= 55 || m_door[front] >= 0 || std::any_of(m_doors.begin(), m_doors.end(), [&](const Door& d) {
+                        return std::hypot(d.sill.x - door.x, 2.0f * (d.sill.y - door.y)) < 2.5f * 67.9f; }))
+                {
+                    continue;
+                }
+                m_door[front] = static_cast<int16_t>(m_doors.size());
+                m_doors.push_back({middle(m_column + c + a * k, m_row + r + b * k), {door.x + 0.45f * 48.0f * static_cast<float>(a - b), door.y + 0.45f * 24.0f}});
+                seed(front, 0);
+            }
+        }
+        // From there over all the tiles, the nearest first (Dial).
+        for (size_t now = 0, empty = 0; empty < kBuckets && now < kNever; ++now)
+        {
+            std::vector<uint16_t>& bucket = m_buckets[now % kBuckets];
+            empty = bucket.empty() ? empty + 1 : 0;
+            for (size_t n = 0; n < bucket.size(); ++n)
+            {
+                const int i = bucket[n], c = i % kSide, r = i / kSide;
+                if (m_cost[i] != now)
+                {
+                    continue;       // it has been reached another way since
+                }
+                for (int b = -1; b <= 1; ++b)
+                {
+                    for (int a = -1; a <= 1; ++a)
+                    {
+                        const int u = c + a, v = r + b, j = v * kSide + u;
+                        if ((!a && !b) || u < 0 || v < 0 || u >= kSide || v >= kSide || !open(j) || (a && b && (!open(r * kSide + u) || !open(v * kSide + c))))
+                        {
+                            continue;
+                        }
+                        const size_t cost = now + (a && b ? kSlant : kStraight) + m_fear[j];
+                        if (cost < m_cost[j])
+                        {
+                            m_cost[j] = static_cast<uint16_t>(cost);
+                            m_buckets[cost % kBuckets].push_back(static_cast<uint16_t>(j));
+                        }
+                    }
+                }
+            }
+            bucket.clear();
+        }
+        for (std::vector<uint16_t>& bucket : m_buckets)
+        {
+            bucket.clear();
+        }
+    }
+
+    int Ways::next(int i) const
+    {
+        const int c = i % kSide, r = i / kSide;
+        int best = -1, least = m_cost[i];
+        for (int b = -1; b <= 1; ++b)
+        {
+            for (int a = -1; a <= 1; ++a)
+            {
+                const int u = c + a, v = r + b, j = v * kSide + u;
+                if ((!a && !b) || u < 0 || v < 0 || u >= kSide || v >= kSide || m_cost[j] == kNever || (a && b && (!open(r * kSide + u) || !open(v * kSide + c))))
+                {
+                    continue;
+                }
+                const int cost = m_cost[j] + (a && b ? kSlant : kStraight);
+                if (cost <= least)
+                {
+                    least = cost;
+                    best = j;
+                }
+            }
+        }
+        return best;
+    }
+
+    bool Ways::from(float x, float y, Point& to, const Door*& door) const
+    {
+        door = nullptr;
+        const int c = static_cast<int>(std::floor(0.5f * (x / 48.0f + y / 24.0f))) - m_column, r = static_cast<int>(std::floor(0.5f * (y / 24.0f - x / 48.0f))) - m_row;
+        if (m_cost.empty() || c < 0 || r < 0 || c >= kSide || r >= kSide)
+        {
+            return false;
+        }
+        int i = r * kSide + c;
+        if (m_cost[i] == kNever)
+        {
+            // On a bench, behind a stall: to the nearest tile a way leads from.
+            float least = 1e9f;
+            for (int v = std::max(r - 2, 0); v <= std::min(r + 2, kSide - 1); ++v)
+            {
+                for (int u = std::max(c - 2, 0); u <= std::min(c + 2, kSide - 1); ++u)
+                {
+                    const Point at = middle(m_column + u, m_row + v);
+                    const float far_ = std::hypot(at.x - x, 2.0f * (at.y - y));
+                    if (m_cost[v * kSide + u] != kNever && far_ < least)
+                    {
+                        least = far_;
+                        to = at;
+                    }
+                }
+            }
+            return least < 1e9f;
+        }
+        const int began = i;
+        for (int step = 0; step < 2 && m_door[i] < 0; ++step)
+        {
+            const int j = next(i);
+            if (j < 0)
+            {
+                break;
+            }
+            // Two tiles on, if nothing is in the way there.
+            const Point at = middle(m_column + j % kSide, m_row + j / kSide);
+            bool clear = true;
+            for (int k = 1; step && clear && k < 6; ++k)
+            {
+                const float part = static_cast<float>(k) / 6.0f, px = x + (at.x - x) * part, py = y + (at.y - y) * part;
+                const int u = static_cast<int>(std::floor(0.5f * (px / 48.0f + py / 24.0f))) - m_column, v = static_cast<int>(std::floor(0.5f * (py / 24.0f - px / 48.0f))) - m_row;
+                clear = u >= 0 && v >= 0 && u < kSide && v < kSide && open(v * kSide + u);
+            }
+            if (!clear)
+            {
+                break;
+            }
+            i = j;
+        }
+        if (m_door[began] >= 0)
+        {
+            door = &m_doors[m_door[began]];
+            to = door->sill;
+            return true;
+        }
+        to = middle(m_column + i % kSide, m_row + i / kSide);
+        return i != began;
+    }
+
+    float apart(float x, float y, const Point& p) { return std::hypot(x - p.x, 2.0f * (y - p.y)); }
+
+    // How near the nearest monster is.
+    float danger(float x, float y)
+    {
+        float least = 1e9f;
+        for (const Point& d : g.dangers)
+        {
+            least = std::min(least, apart(x, y, d));
+        }
+        return least;
+    }
+
+    void lookOut(double seconds)
+    {
+        cObjectManager* const all = cObjectManager::instance();
+        if (seconds < g.asked || seconds - g.asked > 0.25)
+        {
+            g.asked = seconds;
+            g.monsters.clear();
+            for (const Creature& c : g.before)
+            {
+                const cObject* const o = all ? all->object(c.id) : nullptr;
+                if (o && !Variety::townsfolk(o->type) && AimAssist::hostile(c.id))
+                {
+                    g.monsters.push_back(c.id);
+                }
+            }
+        }
+        g.dangers.clear();
+        for (const Creature& c : g.before)
+        {
+            if (std::find(g.monsters.begin(), g.monsters.end(), c.id) != g.monsters.end())
+            {
+                g.dangers.push_back({c.x, c.y});
+            }
+        }
+        const int fright = Config::debug.fright;
+        if (const cObject* const hero = fright && all ? all->hero() : nullptr; hero && (fright == 1 || std::fmod(seconds, 60.0) < fright))
+        {
+            g.dangers.push_back({static_cast<float>(48.0 * (hero->x - hero->y) / 53.66563), static_cast<float>(24.0 * (hero->x + hero->y) / 53.66563)});
+        }
+    }
+
+    // 0 to 1, always the same for the same person.
+    float chance(uint32_t person, uint32_t which)
+    {
+        uint32_t h = person * 2654435761u + which * 1013904223u + 374761393u;
+        h = (h ^ (h >> 16)) * 2246822519u;
+        h = (h ^ (h >> 13)) * 3266489917u;
+        return static_cast<float>((h ^ (h >> 16)) >> 8) / 16777216.0f;
+    }
+
+    constexpr float kSees = 430.0f, kSafe = 720.0f;     // so near a monster is seen, and so far away it has to be until somebody comes back: pixels across
+
+    // Where somebody who saw a monster is now, and what it does; `m`: where it would be. False: nobody sees it.
+    bool flee(const World& w, Person& p, uint32_t number, Moment& m, float passed)
+    {
+        Flight& f = *p.flight;
+        const Body& body = w.bodies[p.body];
+        if (f.does == Flight::Starts)
+        {
+            f.wait -= passed;
+            if (f.wait > 0.0f)
+            {
+                return true;
+            }
+            if (danger(m.x, m.y) > kSafe)
+            {
+                p.flight.reset();       // it is over already
+                return true;
+            }
+            f.does = Flight::Runs;
+            f.x = m.x;
+            f.y = m.y;
+            f.yaw = m.yaw;
+            f.trail.assign(1, {m.x, m.y});
+            p.asideX = p.asideY = p.side = 0.0f;
+        }
+        const auto turn = [&](float to, float rate) { f.yaw += std::clamp(std::remainder(to - f.yaw, kTau), -rate * passed, rate * passed); };
+        const auto blend = [&](float to, float within) { f.weight += std::clamp(to - f.weight, -passed / within, passed / within); };
+        // A step to a place; how far it was. It slows down until it looks where it goes.
+        const auto go = [&](const Point& to, float pace) {
+            const float dx = to.x - f.x, dy = -2.0f * (to.y - f.y), far_ = std::hypot(dx, dy);
+            f.pace += std::clamp(pace - f.pace, -900.0f * passed, 600.0f * passed);
+            if (far_ > 0.5f)
+            {
+                const float yaw = std::atan2(dy, dx);
+                turn(yaw, 10.0f);
+                const float step = std::min(f.pace * passed * std::max(0.2f, std::cos(std::remainder(yaw - f.yaw, kTau))), far_);
+                f.x += dx / far_ * step;
+                f.y -= 0.5f * dy / far_ * step;
+                f.went += step / (body.strides[f.gait] * p.scale);
+            }
+            return far_;
+        };
+        const auto hide = [&](bool indoors) {
+            f.does = Flight::Hides;
+            f.indoors = indoors;
+            f.gait = Stand;
+            f.pace = 0.0f;
+            f.wait = 2.5f + 4.5f * chance(number, 3);
+        };
+        const bool walker = p.kind == PersonRecord::Walks || p.kind == PersonRecord::Rounds;
+        if (walker && f.does != Flight::Settles)
+        {
+            p.late += passed;
+        }
+        float moves = 0.0f;
+        switch (f.does)
+        {
+        case Flight::Runs:
+        {
+            blend(1.0f, 0.18f);
+            Point to;
+            const Ways::Door* door = nullptr;
+            if (g.ways.old(g.sight.seconds, 1.5))
+            {
+                break;      // it is found out in a moment
+            }
+            if (!g.ways.from(f.x, f.y, to, door))
+            {
+                hide(false);
+                break;
+            }
+            f.gait = Run;
+            moves = 1.0f;
+            const float hurries = body.hurries * p.scale;
+            if (door)
+            {
+                const float far_ = go(to, hurries);
+                f.shown = std::min(f.shown, smooth((far_ - 8.0f) / 34.0f));
+                if (far_ < 9.0f)
+                {
+                    f.trail.push_back(door->front);
+                    f.sillX = to.x;
+                    f.sillY = to.y;
+                    hide(true);
+                }
+                break;
+            }
+            // Side by side rather than one in the other.
+            to.x += 26.0f * (chance(number, 4) - 0.5f);
+            to.y += 13.0f * (chance(number, 5) - 0.5f);
+            go(to, hurries);
+            if (apart(f.x, f.y, f.trail.back()) > 60.0f)
+            {
+                f.trail.push_back({f.x, f.y});
+            }
+            break;
+        }
+        case Flight::Hides:
+        {
+            const float near_ = danger(f.x, f.y);
+            f.went += passed;
+            if (!f.indoors)
+            {
+                blend(1.0f, 0.18f);
+                Point to;
+                const Ways::Door* door = nullptr;
+                if (near_ < kSees && !g.ways.old(g.sight.seconds, 1.5) && g.ways.from(f.x, f.y, to, door))
+                {
+                    f.does = Flight::Runs;
+                    break;
+                }
+                for (const Point& d : g.dangers)
+                {
+                    if (near_ < kSafe && apart(f.x, f.y, d) <= near_)
+                    {
+                        turn(std::atan2(-2.0f * (d.y - f.y), d.x - f.x), 3.0f);     // it doesn't let it out of its sight
+                    }
+                }
+            }
+            f.wait = std::min(near_, danger(m.x, m.y)) < kSafe ? 2.5f + 4.5f * chance(number, 3) : f.wait - passed;
+            if (f.wait <= 0.0f)
+            {
+                f.does = Flight::Comes;
+                f.gait = Walk;
+                f.went = 0.0;
+                f.weight = f.indoors ? 1.0f : f.weight;
+            }
+            break;
+        }
+        case Flight::Comes:
+        {
+            if (danger(f.x, f.y) < kSees)
+            {
+                f.does = Flight::Runs;
+                break;
+            }
+            blend(1.0f, 0.3f);
+            moves = 1.0f;
+            const float pace = body.strides[Walk] * p.scale;
+            if (!f.trail.empty())
+            {
+                if (go(f.trail.back(), pace) < 12.0f)
+                {
+                    f.trail.pop_back();
+                }
+            }
+            else if (const float far_ = go({m.x, m.y}, pace); far_ < std::max(4.0f, 2.0f * pace * passed))
+            {
+                f.does = Flight::Settles;
+                f.sillX = f.x - m.x;
+                f.sillY = f.y - m.y;
+            }
+            if (f.indoors)
+            {
+                const float out = apart(f.x, f.y, {f.sillX, f.sillY});
+                f.shown = smooth((out - 8.0f) / 34.0f);
+                f.indoors = out < 43.0f && f.does == Flight::Comes;
+            }
+            break;
+        }
+        default:        // Settles: it is back at what it did
+        {
+            blend(0.0f, 0.35f);
+            turn(m.yaw, 6.0f);
+            f.x = m.x + f.sillX * f.weight;
+            f.y = m.y + f.sillY * f.weight;
+            moves = m.moves;
+            f.shown = m.shown;
+            if (f.weight <= 0.0f && std::abs(std::remainder(m.yaw - f.yaw, kTau)) < 0.06f)
+            {
+                p.flight.reset();
+                return true;
+            }
+            break;
+        }
+        }
+        m.x = f.x;
+        m.y = f.y;
+        m.yaw = f.yaw;
+        m.moves = moves;
+        m.shown = f.shown;
+        m.gait = body.gaits[f.gait];
+        m.g = smooth(f.weight);
+        m.c = f.went;
+        return f.shown > 0.02f;
     }
 
     // ---- drawing
@@ -972,14 +1552,21 @@ namespace
         const size_t bones = body.bones.size();
         static Mix mix;
         mix.columns = body.columns();
-        const bool two = p.second != kNone && m.w > 0.001f;
-        if (!two || m.w < 0.999f)
+        const float third = m.gait != kNone ? m.g : 0.0f, second = p.second != kNone ? (1.0f - third) * m.w : 0.0f;
+        const struct { uint16_t clip; double seconds; float weight; } parts[] = {{p.clip, m.a, 1.0f - third - second}, {p.second, m.b, second}, {m.gait, m.c, third}};
+        float all = 0.0f;
+        for (const auto& part : parts)
         {
-            mix.add(w.clips[p.clip].of, m.a, two ? 1.0f - m.w : 1.0f, true);
+            all += part.weight > 0.001f ? part.weight : 0.0f;
         }
-        if (two)
+        bool first = true;
+        for (const auto& part : parts)
         {
-            mix.add(w.clips[p.second].of, m.b, m.w < 0.999f ? m.w : 1.0f, m.w >= 0.999f);
+            if (part.weight > 0.001f)
+            {
+                mix.add(w.clips[part.clip].of, part.seconds, part.weight / all, first);
+                first = false;
+            }
         }
         const float c = std::cos(m.yaw) * p.scale, s = std::sin(m.yaw) * p.scale;
         for (size_t b = 0; b < bones; ++b)
@@ -1320,9 +1907,9 @@ namespace
         }
         if (!g.world)
         {
-            if (!g.asked)
+            if (!g.wanted)
             {
-                g.asked = true;
+                g.wanted = true;
                 if (!background(&readAll, "ancaria\\abitanti.dat", GameFiles::opened("PAK\\models.pak")))
                 {
                     LOG("Crowd: no thread to read them, the towns stay as the game has them");
@@ -1375,6 +1962,13 @@ namespace
             g.jumped = g.sight.seconds;
         }
         g.hour = g.sight.hour;
+        lookOut(g.sight.seconds);
+        const Ways::Rect frame{left, top, right, bottom};
+        if (g.away && g.ways.old(g.sight.seconds, 0.5))
+        {
+            g.ways.make(view, frame, g.dangers, g.sight.seconds);
+        }
+        g.away = 0;
         constexpr double kSettles = 0.3;        // that long everybody is chosen anew: the first frame knows nothing of the weather
         int may = g.atOnce ? 10000 : 2;
         for (Place& place : w.places)
@@ -1384,6 +1978,11 @@ namespace
             const double x0 = 48.0 * (place.left - place.bottom), x1 = 48.0 * (place.right - place.top), y0 = 24.0 * (place.left + place.top), y1 = 24.0 * (place.right + place.bottom);
             if (x1 < left - kNear || x0 > right + kNear || y1 < top - kNear || y0 > bottom + kNear)
             {
+                for (uint32_t i = place.first; place.close && i < place.first + place.people; ++i)
+                {
+                    w.people[i].flight.reset();
+                    w.people[i].late = 0.0;
+                }
                 place.close = place.known = false;
                 continue;
             }
@@ -1408,8 +2007,37 @@ namespace
                 {
                     continue;
                 }
-                Moment m = momentOf(w, p, g.sight.seconds);
-                const bool inside = m.x > left - 70.0 && m.x < right + 70.0 && m.y > top - 20.0 && m.y < bottom + 150.0;
+                if (comes)
+                {
+                    p.flight.reset();
+                    p.late = 0.0;
+                }
+                Moment m = momentOf(w, p, g.sight.seconds - p.late);
+                const auto sees = [&](float x, float y) { return frame.has(x, y, 70.0, 20.0, 150.0); };
+                if ((p.flight || p.late != 0.0) && !sees(m.x, m.y) && (!p.flight || (p.flight->does != Flight::Starts && !sees(p.flight->x, p.flight->y))))
+                {
+                    // Nobody looks: it is where it would be.
+                    if (const Moment would = momentOf(w, p, g.sight.seconds); !sees(would.x, would.y))
+                    {
+                        p.flight.reset();
+                        p.late = 0.0;
+                        m = would;
+                    }
+                }
+                if (p.flight && p.flight->does != Flight::Starts)
+                {
+                    g.away += p.flight->indoors && p.flight->does == Flight::Hides ? 0 : 1;
+                    if (!flee(w, p, i, m, passed) || !sees(m.x, m.y) || !dressed(w, p, may))
+                    {
+                        continue;
+                    }
+                    m.z = heightAt(view, m.x, m.y);
+                    const float stands = m.y + p.front * (p.flight ? 1.0f - p.flight->weight : 1.0f), u = 0.5f * (m.x / 48.0f + stands / 24.0f), v = 0.5f * (stands / 24.0f - m.x / 48.0f);
+                    const int column = static_cast<int>(std::floor(u)), row = static_cast<int>(std::floor(v));
+                    g.seen.push_back({i, column + row, column - row, 0, stands, m});
+                    continue;
+                }
+                const bool inside = sees(m.x, m.y);
                 if (comes || !inside || m.shown < 0.02f)
                 {
                     p.there = about(p);         // nobody comes out of the ground or is gone all at once; who is at home may stay there
@@ -1423,11 +2051,22 @@ namespace
                 if (!inside || !all || m.shown < 0.02f)
                 {
                     p.asideX = p.asideY = 0.0f;
+                    p.flight.reset();
                     continue;
                 }
                 if (!(p.flags & PersonRecord::Stays))
                 {
                     aside(w, p, m, passed);
+                }
+                if (!p.flight && !g.dangers.empty() && w.bodies[p.body].flees && m.shown > 0.9f && danger(m.x, m.y) < kSees + 130.0f * chance(i, 1))
+                {
+                    p.flight = std::make_unique<Flight>();
+                    p.flight->wait = 0.05f + 0.6f * chance(i, 2);
+                }
+                if (p.flight)
+                {
+                    ++g.away;
+                    flee(w, p, i, m, passed);
                 }
                 m.z = heightAt(view, m.x, m.y);
                 const float stands = m.y + p.front, u = 0.5f * (m.x / 48.0f + stands / 24.0f), v = 0.5f * (stands / 24.0f - m.x / 48.0f);
@@ -1514,6 +2153,6 @@ void Crowd::rest()
 
 void Crowd::from(const char* people, const char* models)
 {
-    g.atOnce = g.asked = true;
+    g.atOnce = g.wanted = true;
     readAll(people, models);
 }

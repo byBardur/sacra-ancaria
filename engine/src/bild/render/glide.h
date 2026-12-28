@@ -83,6 +83,40 @@ namespace Glide
         bool m_known = false;
     };
 
+    // One direction of the picture that goes along with somebody. It looks where that one stands between the game's steps; where the game's own camera is
+    // about something else (a scene of the story) or may not go on (the edge of the world) it looks where that one does. From the one to the other it
+    // glides, so it never jumps, however often that changes.
+    class Look
+    {
+    public:
+        // `camera`: where the game's camera is; `goal`: where that would be if it had come along; `near_`: how far behind it may be; `held`: the edge
+        // of the world holds it. Where to look.
+        double step(double camera, double goal, double near_, bool held, double seconds)
+        {
+            const bool along = !held && std::abs(goal - camera) < (m_along ? near_ : 0.5 * near_);
+            const double to = along ? goal : camera;
+            if (along != m_along || m_other)
+            {
+                const double off = m_known ? m_place - to : 0.0;
+                m_off = std::abs(off) < 4.0 * near_ ? off : 0.0;        // farther than that it went at once: another place
+                m_along = along;
+                m_other = false;
+            }
+            m_off *= std::exp(-std::max(seconds, 0.0) / kSettles);
+            m_known = true;
+            m_place = to + m_off;
+            return m_place;
+        }
+
+        void other() { m_other = true; }        // it is about somebody else from now on
+        void forget() { *this = {}; }
+
+    private:
+        static constexpr double kSettles = 0.08;    // seconds
+        double m_place = 0.0, m_off = 0.0;
+        bool m_along = false, m_known = false, m_other = false;
+    };
+
     // When the frames are seen. The game moves everything by the time the last frame took; the frame is seen after the time this one
     // takes. What moves is drawn where it is then.
     class Clock

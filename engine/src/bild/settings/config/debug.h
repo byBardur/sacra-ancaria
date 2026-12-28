@@ -37,6 +37,8 @@ namespace Config
         int silent = 0;                // 1: not a sound of the game's or the films': tests at night; more: so many thousandths of the volume (diag/silence.h)
         int lightBlink = 0;            // the light goes off and on by itself, as by its key, every so many ms
         int weatherRound = 0;          // the weather goes on to the next by itself, as by its key with Shift, every so many seconds
+        int fright = 0;                // [Render] Crowd runs from the hero as from a monster: 1 whenever it is near, more: so many seconds of every minute
+        int driverFalls = 0;           // the graphics driver falls as the card is first used, unless that happens carefully: 1 from step 1 on, 2 from step 2 on
         bool gentleStart = false;      // the lit world starts with few frames a second after a pause, as with [DDraw] Careful
         int groundTrouble = 0;         // trouble for the ground on purpose, by bits: 1 odd states at its draws, 2 no buffers, 4 textures not to be had, 8 draws refused
         bool original = false;         // the game as it was, for a film's "before": none of Ancaria's pictures, its light and what it adds

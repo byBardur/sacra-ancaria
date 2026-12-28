@@ -30,8 +30,10 @@ namespace
     {
         constexpr size_t size = 0x88;              // both kinds (operator new(0x88))
         constexpr uintptr_t finished = 0x10;       // byte: delete once it is no longer active
+        constexpr uintptr_t start = 0x18, speed = 0x20, loops = 0x28;   // doubles
         constexpr uintptr_t animationTarget = 0x68; // animation control: the skeleton it blends into
         constexpr uintptr_t poseTarget = 0x70;     // pose control: the same
+        constexpr uint32_t durationSlot = 1;       // vtable slot: how long it lasts at speed 1
         constexpr uint32_t accumulateSlot = 2;     // vtable slot of the sampling/blending method
     }
     namespace Skeleton
@@ -48,6 +50,7 @@ namespace
     using ControlsFn = void(__fastcall*)(uint8_t* scene, void* edx, uint32_t oldLo, uint32_t oldHi);
     using ActiveFn = uint32_t(__fastcall*)(void* control, void* edx, double time);     // result in AL
     using SampleFn = void(__fastcall*)(void* control, void* edx, double oldTime, double newTime);
+    using DurationFn = double(__fastcall*)(void* control);
     using UnlinkFn = void(__fastcall*)(void* list, void* edx, uint32_t* out, void** node);
     using LockFn = void(__fastcall*)(uint32_t* lock, void* edx, const uint32_t* handle);
     using ReleaseFn = void(__fastcall*)(uint32_t* lock);
@@ -55,7 +58,8 @@ namespace
 
     ControlsFn g_origControls = nullptr;
     ActiveFn g_active = nullptr;
-    SampleFn g_sample = nullptr;
+    SampleFn g_sample = nullptr;            // through its address, so that hookSample is in it
+    SampleFn g_origSample = nullptr;
     UnlinkFn g_unlink = nullptr;
     LockFn g_origLock = nullptr;
     ReleaseFn g_origRelease = nullptr;
@@ -155,6 +159,28 @@ namespace
             // (a leak, logged) rather than free it here.
             _InterlockedIncrement16(reinterpret_cast<volatile short*>(p + kHandleRefs));
             g_lostReferences.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+
+    // A control is sampled at the old time, where the step begins. An animation that ended within a long step (the first frame of a saved
+    // game, a place read from the disk) was therefore never seen at its end: a door that had closed stood wide open from then on and nobody
+    // got in, one that had opened stayed shut. It gets its last pose as well, as far from the end as the game itself takes it (0044B501).
+    constexpr double kLongStep = 0.04, kLastPose = 0.005;
+    std::atomic<uint32_t> g_ended{0};
+
+    void __fastcall hookSample(void* control, void* edx, double oldTime, double newTime)
+    {
+        g_origSample(control, edx, oldTime, newTime);
+        const double speed = field<double>(control, Control::speed);
+        if (newTime - oldTime <= kLongStep || !Config::render.animationEnds || field<double>(control, Control::loops) != 1.0 || speed <= 0.0 || (g_active(control, nullptr, newTime) & 0xFF))
+        {
+            return;
+        }
+        const double last = field<double>(control, Control::start) + (*static_cast<const DurationFn* const*>(control))[Control::durationSlot](control) / speed - kLastPose;
+        if (last > oldTime)
+        {
+            g_origSample(control, edx, last, last);
+            g_ended.fetch_add(1, std::memory_order_relaxed);
         }
     }
 
@@ -553,18 +579,6 @@ namespace
 
 void GrannyParallel::install()
 {
-    int threads = Config::render.animationThreads;
-    if (threads == 0)
-    {
-        SYSTEM_INFO info;
-        GetSystemInfo(&info);
-        threads = std::clamp(static_cast<int>(info.dwNumberOfProcessors) - 2, 1, 4);
-    }
-    threads = std::clamp(threads, 1, 16);
-    if (threads <= 1)
-    {
-        return;
-    }
     const char* who = "Animation threads";
     // The control walk (thiscall on the scene (double old time), ret 8) and what it calls.
     const uintptr_t walk = GrannyMesh::find(who, "Granny's control walk",
@@ -593,6 +607,19 @@ void GrannyParallel::install()
     if (!g_active || !g_sample || !g_unlink || active2 != reinterpret_cast<uintptr_t>(g_active) || !lock || !release)
     {
         LOG("{}: off, granny.dll's control walk is not the one expected", who);
+        return;
+    }
+    Patch::hook(g_origSample, reinterpret_cast<uintptr_t>(g_sample), &hookSample, "granny animation control step");
+    int threads = Config::render.animationThreads;
+    if (threads == 0)
+    {
+        SYSTEM_INFO info;
+        GetSystemInfo(&info);
+        threads = std::clamp(static_cast<int>(info.dwNumberOfProcessors) - 2, 1, 4);
+    }
+    threads = std::clamp(threads, 1, 16);
+    if (threads <= 1)
+    {
         return;
     }
     g_animationAccumulate = animation;
@@ -672,9 +699,9 @@ void GrannyParallel::onFrame()
     const uint32_t parallelWalks = walks - serial;
     const double controls = g_stats.controls.exchange(0), groups = g_stats.groups.exchange(0);
     LOG("Animation threads: {:.0f} controls on {:.0f} skeletons per frame, sampled in {:.2f} ms, whole walk {:.2f} ms; "
-        "{} of {} walks on one thread ({} with another kind of control); {} checks, {} failed; {} references kept",
+        "{} of {} walks on one thread ({} with another kind of control); {} checks, {} failed; {} references kept; {} given their last pose",
         parallelWalks ? controls / parallelWalks : 0.0, parallelWalks ? groups / parallelWalks : 0.0,
         g_stats.parallelTicks.exchange(0) * ms / f, g_stats.totalTicks.exchange(0) * ms / f, serial, walks, g_stats.unknownWalks.exchange(0),
-        g_stats.checks.exchange(0), g_stats.checkFailures.exchange(0), g_lostReferences.exchange(0));
+        g_stats.checks.exchange(0), g_stats.checkFailures.exchange(0), g_lostReferences.exchange(0), g_ended.exchange(0));
     g_frames = 0;
 }

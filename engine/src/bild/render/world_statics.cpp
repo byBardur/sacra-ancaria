@@ -863,7 +863,9 @@ namespace
                     // The same pixels once more, and at the corners how dark this window is (ff.hlsl, psLuce).
                     const Panes::Pane& p = panes[pane];
                     const float dark = std::round(p.dark * 255.0f);
-                    if (p.x1 > p.x0 && dark >= 1.0f && within(p.x0, p.y0, p.x1, p.y1, some))
+                    // Seen from afar the lit glass spreads by a texel of the smaller picture: a thin orange line stayed around a dark one (27/12/2026).
+                    const float spread = z > 1.0f ? 1.5f * z : 0.0f;
+                    if (p.x1 > p.x0 && dark >= 1.0f && within(p.x0 - spread, p.y0 - spread, p.x1 + spread, p.y1 + spread, some))
                     {
                         some[0].rhw = some[1].rhw = some[2].rhw = some[3].rhw = 2.0f + dark;
                         g_batch.add(proxy, some);

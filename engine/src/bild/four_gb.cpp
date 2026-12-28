@@ -1,5 +1,6 @@
 #include "four_gb.h"
 
+#include "diag/card_lost.h"
 #include "fmt.h"
 
 #include <windows.h>
@@ -12,6 +13,7 @@ namespace
     constexpr wchar_t kCopy[] = L"\\Sacred_LAA.exe";
     constexpr wchar_t kAnswer[] = L"ANCARIA_FOUR_GB";      // in the copy's environment: the event it answers with
     constexpr DWORD kFirstMoments = 60 * 1000;
+    constexpr wchar_t kSince[] = L" [2]";       // ends the reason of versions that tell a fall of the graphics driver from one of the high addresses
 
     std::wstring iniOf(const std::wstring& gameDir) { return gameDir + L"\\SacredBild.ini"; }
 
@@ -81,8 +83,26 @@ namespace
         GetLocalTime(&now);
         const std::string said = Fmt::format("{:04}-{:02}-{:02} {:02}:{:02} {}", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, why);
         WritePrivateProfileStringW(L"Game", L"FourGB", L"0", iniOf(gameDir).c_str());
-        WritePrivateProfileStringW(L"Game", L"FourGBWhy", std::wstring(said.begin(), said.end()).c_str(), iniOf(gameDir).c_str());
+        WritePrivateProfileStringW(L"Game", L"FourGBWhy", (std::wstring(said.begin(), said.end()) + kSince).c_str(), iniOf(gameDir).c_str());
         return why + "; not tried again ([Game] FourGB=0)";
+    }
+
+    // Whether the settings say so. What an older version turned off by itself is tried once more: it blamed the high addresses for every fall.
+    bool allowed(const std::wstring& gameDir)
+    {
+        const std::wstring ini = iniOf(gameDir);
+        wchar_t why[256] = {};
+        if (GetPrivateProfileIntW(L"Game", L"FourGB", 1, ini.c_str()) != 0)
+        {
+            return true;
+        }
+        if (!GetPrivateProfileStringW(L"Game", L"FourGBWhy", L"", why, static_cast<DWORD>(std::size(why)), ini.c_str()) || wcsstr(why, kSince + 1))
+        {
+            return false;
+        }
+        WritePrivateProfileStringW(L"Game", L"FourGB", L"1", ini.c_str());
+        WritePrivateProfileStringW(L"Game", L"FourGBWhy", nullptr, ini.c_str());
+        return true;
     }
 }
 
@@ -103,8 +123,7 @@ bool FourGb::wanted(const std::wstring& gameDir)
         return false;
     }
     const std::wstring copy = gameDir + kCopy;
-    return GetFileAttributesW(copy.c_str()) != INVALID_FILE_ATTRIBUTES &&
-        GetPrivateProfileIntW(L"Game", L"FourGB", 1, iniOf(gameDir).c_str()) != 0 && isCopy(program, copy);
+    return GetFileAttributesW(copy.c_str()) != INVALID_FILE_ATTRIBUTES && allowed(gameDir) && isCopy(program, copy);
 }
 
 std::string FourGb::handOver(const std::wstring& gameDir)
@@ -124,58 +143,64 @@ std::string FourGb::handOver(const std::wstring& gameDir)
     start.cbReserved2 = 0;
     start.lpReserved2 = nullptr;
     start.dwFlags &= ~STARTF_USESTDHANDLES;
-    PROCESS_INFORMATION game = {};
-    std::wstring line = GetCommandLineW();      // CreateProcessW writes into it
-    SetEnvironmentVariableW(kAnswer, name.c_str());
-    BOOL started = FALSE;
-    DWORD error = 0;
-    for (int i = 0; answer && !started && i < 10; ++i)      // the first time an antivirus may be reading the copy still
-    {
-        started = CreateProcessW(copy.c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_SUSPENDED, nullptr, nullptr, &start, &game);
-        error = started ? 0 : GetLastError();
-        if (error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED)
-        {
-            break;
-        }
-        Sleep(200);
-    }
-    SetEnvironmentVariableW(kAnswer, nullptr);
-    if (!started)
-    {
-        if (job)
-        {
-            CloseHandle(job);
-        }
-        return notAgain(gameDir, Fmt::format("Sacred_LAA.exe does not start: error {}", answer ? error : GetLastError()));
-    }
-    if (held)
-    {
-        AssignProcessToJobObject(job, game.hProcess);
-    }
-    AllowSetForegroundWindow(game.dwProcessId);
-    ResumeThread(game.hThread);
-    CloseHandle(game.hThread);
-
-    const HANDLE both[] = {answer, game.hProcess};
     DWORD code = 0;
-    std::string why = "ended before the game ran";
-    if (WaitForMultipleObjects(2, both, FALSE, INFINITE) == WAIT_OBJECT_0)
+    std::string why;
+    // The graphics driver's fall is not the high addresses': the copy starts again, and uses the card in another way (CardLost::startAfter).
+    constexpr int kWays = 3;
+    for (int way = 1; way == 1 || (way <= kWays && fell(code) && CardLost::driverFell(gameDir)); ++way)
     {
-        SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));     // the memory is the game's
-        const ULONGLONG began = GetTickCount64();
-        WaitForSingleObject(game.hProcess, INFINITE);
-        const ULONGLONG lasted = GetTickCount64() - began;
-        GetExitCodeProcess(game.hProcess, &code);
-        // A fall in the first moments: something of others in the game (an overlay, a mod) may not stand the high addresses. The game
-        // goes on here with two gigabytes, and the player does not find one that no longer opens.
-        if (!fell(code) || lasted > kFirstMoments)
+        PROCESS_INFORMATION game = {};
+        std::wstring line = GetCommandLineW();      // CreateProcessW writes into it
+        SetEnvironmentVariableW(kAnswer, name.c_str());
+        BOOL started = FALSE;
+        DWORD error = 0;
+        for (int i = 0; answer && ResetEvent(answer) && !started && i < 10; ++i)      // the first time an antivirus may be reading the copy still
         {
-            TerminateProcess(GetCurrentProcess(), code);     // no library says goodbye: they never began, and the logs are the copy's
+            started = CreateProcessW(copy.c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_SUSPENDED, nullptr, nullptr, &start, &game);
+            error = started ? 0 : GetLastError();
+            if (error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED)
+            {
+                break;
+            }
+            Sleep(200);
         }
-        why = Fmt::format("fell {:.1f} s after its start", lasted / 1000.0);
+        SetEnvironmentVariableW(kAnswer, nullptr);
+        if (!started)
+        {
+            if (job)
+            {
+                CloseHandle(job);
+            }
+            return notAgain(gameDir, Fmt::format("Sacred_LAA.exe does not start: error {}", answer ? error : GetLastError()));
+        }
+        if (held)
+        {
+            AssignProcessToJobObject(job, game.hProcess);
+        }
+        AllowSetForegroundWindow(game.dwProcessId);
+        ResumeThread(game.hThread);
+        CloseHandle(game.hThread);
+
+        const HANDLE both[] = {answer, game.hProcess};
+        why = "ended before the game ran";
+        if (WaitForMultipleObjects(2, both, FALSE, INFINITE) == WAIT_OBJECT_0)
+        {
+            SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));     // the memory is the game's
+            const ULONGLONG began = GetTickCount64();
+            WaitForSingleObject(game.hProcess, INFINITE);
+            const ULONGLONG lasted = GetTickCount64() - began;
+            GetExitCodeProcess(game.hProcess, &code);
+            // A fall in the first moments: something of others in the game (an overlay, a mod) may not stand the high addresses. The game
+            // goes on here with two gigabytes, and the player does not find one that no longer opens.
+            if (!fell(code) || lasted > kFirstMoments)
+            {
+                TerminateProcess(GetCurrentProcess(), code);     // no library says goodbye: they never began, and the logs are the copy's
+            }
+            why = Fmt::format("fell {:.1f} s after its start", lasted / 1000.0);
+        }
+        GetExitCodeProcess(game.hProcess, &code);
+        CloseHandle(game.hProcess);
     }
-    GetExitCodeProcess(game.hProcess, &code);
-    CloseHandle(game.hProcess);
     CloseHandle(answer);
     if (job)
     {

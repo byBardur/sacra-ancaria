@@ -328,7 +328,7 @@ namespace nvrhi::d3d12
 
         updateGraphicsVolatileBuffers();
         
-        m_ActiveCommandList->commandList->ExecuteIndirect(m_Context.dispatchMeshIndirectSignature, maxDrawCount, indirectParams->resource, offsetBytes, nullptr, 0);
+        m_ActiveCommandList->commandList->ExecuteIndirect(m_Context.indirectSignature(D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH_MESH), maxDrawCount, indirectParams->resource, offsetBytes, nullptr, 0);
     }
 
     void CommandList::dispatchMeshIndirectCount(uint32_t paramOffsetBytes, uint32_t countOffsetBytes, uint32_t maxDrawCount)
@@ -341,7 +341,7 @@ namespace nvrhi::d3d12
         updateGraphicsVolatileBuffers();
 
         m_ActiveCommandList->commandList->ExecuteIndirect(
-            m_Context.dispatchMeshIndirectSignature,
+            m_Context.indirectSignature(D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH_MESH),
             maxDrawCount,
             paramBuffer->resource,
             paramOffsetBytes,

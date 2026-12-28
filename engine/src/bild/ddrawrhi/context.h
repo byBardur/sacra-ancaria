@@ -73,6 +73,8 @@ namespace DDrawRhi
             void drawIndexed(const nvrhi::DrawArguments& args);
             // `drawCount` DrawIndexedIndirectArguments from `offsetBytes` of the state's indirect buffer.
             void drawIndexedIndirect(uint32_t offsetBytes, uint32_t drawCount);
+            // The commands that stand at `offsetBytes` of the state's indirectParams too: drawn from there, or one by one (Context::oneByOne).
+            void drawIndexedMany(const nvrhi::DrawIndexedIndirectArguments* args, uint32_t offsetBytes, uint32_t drawCount);
             void setPushConstants(const void* data, size_t bytes);
             // Ancaria: a compute pass (luce.cpp): its pipeline, one binding set, push constants and the thread groups. The
             // graphics state is set again by the next draw. `after`: a texture the passes before write too, whose writes this
@@ -126,6 +128,9 @@ namespace DDrawRhi
         void setHeldFlush(PendingFn fn);
         // Counts the command list's openings: volatile constant buffers must be written again in a new one.
         uint32_t epoch();
+        // [DDraw] Indirect: whether the card gets draws one by one instead of many in one indirect call. So on Intel's graphics, and where the
+        // card is used carefully.
+        bool oneByOne();
         // The serial of the submission that takes what is being recorded now, and whether the GPU is done with one. Lock held.
         uint64_t recordingSerial();
         bool serialDone(uint64_t serial);

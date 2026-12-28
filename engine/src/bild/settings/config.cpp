@@ -177,6 +177,7 @@ void ConfigFile::load(const std::wstring& gameDir)
         Config::ddraw.vulkan = _wcsicmp(readString(ini, L"Render", L"Api", L"d3d12").c_str(), L"vulkan") == 0;
         Config::ddraw.careful = std::clamp(std::max(readInt(ini, L"DDraw", L"Careful", 0), readBool(ini, L"DDraw", L"Careful", false) ? 1 : 0), 0, 2);
         Config::ddraw.uploadsOnCard = std::clamp(readInt(ini, L"DDraw", L"UploadsOnCard", Config::ddraw.uploadsOnCard), -1, 1);
+        Config::ddraw.indirect = std::clamp(readInt(ini, L"DDraw", L"Indirect", Config::ddraw.indirect), -1, 1);
         Config::debug.rhiValidation = std::max(readInt(ini, L"Debug", L"RhiValidation", 0), readBool(ini, L"Debug", L"RhiValidation", false) ? 1 : 0);
         Config::debug.rhiDred = readBool(ini, L"Debug", L"RhiDred", false);
     }
@@ -325,6 +326,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.bounce = std::clamp(readInt(ini, L"Render", L"Bounce", Config::render.bounce), 0, 200);
     Config::render.skyShade = std::clamp(readInt(ini, L"Render", L"SkyShade", Config::render.skyShade), 0, 100);
     Config::render.dayColours = std::clamp(readInt(ini, L"Render", L"DayColours", Config::render.dayColours), 0, 100);
+    Config::render.heroLight = readInt(ini, L"Render", L"HeroLight", Config::render.heroLight) != 0;
     Config::render.night = std::clamp(readInt(ini, L"Render", L"Night", Config::render.night), 0, 100);
     Config::render.smoothWalk = readInt(ini, L"Render", L"SmoothWalk", Config::render.smoothWalk) != 0;
     Config::render.groundHeights = readInt(ini, L"Render", L"GroundHeights", Config::render.groundHeights) != 0;
@@ -375,6 +377,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.offscreenPoses = readInt(ini, L"Render", L"OffscreenPoses", Config::render.offscreenPoses);
     Config::render.asyncAnimation = readInt(ini, L"Render", L"AsyncAnimation", Config::render.asyncAnimation) != 0;
     Config::render.animationAhead = readInt(ini, L"Render", L"AnimationAhead", Config::render.animationAhead) != 0;
+    Config::render.animationEnds = readInt(ini, L"Render", L"AnimationEnds", Config::render.animationEnds) != 0;
     Config::render.parallelPosing = readInt(ini, L"Render", L"ParallelPosing", Config::render.parallelPosing) != 0;
     Config::render.animationThreads = readInt(ini, L"Render", L"AnimationThreads", Config::render.animationThreads);
     Config::render.recordIndex = readInt(ini, L"Render", L"RecordIndex", Config::render.recordIndex) != 0;
@@ -427,6 +430,8 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::debug.silent = std::clamp(readInt(ini, L"Debug", L"Silent", Config::debug.silent), 0, 1000);
     Config::debug.lightBlink = std::max(readInt(ini, L"Debug", L"LightBlink", Config::debug.lightBlink), 0);
     Config::debug.weatherRound = std::max(readInt(ini, L"Debug", L"WeatherRound", Config::debug.weatherRound), 0);
+    Config::debug.fright = std::clamp(readInt(ini, L"Debug", L"Fright", Config::debug.fright), 0, 60);
+    Config::debug.driverFalls = std::clamp(readInt(ini, L"Debug", L"DriverFalls", Config::debug.driverFalls), 0, 2);
     Config::debug.gentleStart = readInt(ini, L"Debug", L"GentleStart", Config::debug.gentleStart) != 0;
     Config::debug.groundTrouble = readInt(ini, L"Debug", L"GroundTrouble", Config::debug.groundTrouble);
     Config::debug.slow = std::clamp(readInt(ini, L"Debug", L"Slow", Config::debug.slow), 1, 1000);      // at 8000 the driver itself gave up

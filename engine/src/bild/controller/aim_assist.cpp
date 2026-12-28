@@ -138,6 +138,11 @@ void AimAssist::install()
     Patch::hook(g_origPick, Addr::worldPick, &hookPick, "worldPick");
 }
 
+bool AimAssist::hostile(uint32_t id)
+{
+    return isEnemy(heroCreature(), creatureOf(id));
+}
+
 bool AimAssist::heroHealth(int& health, int& maximum)
 {
     cCreature* hero = heroCreature();

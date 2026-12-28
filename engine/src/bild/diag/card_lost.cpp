@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <iterator>
 #include <string>
@@ -382,6 +383,61 @@ namespace
         text.resize(start + end);
         return text;
     }
+
+    // The second of the day a line of a log begins with; -1: it has none.
+    int secondAt(const std::string& log, size_t line)
+    {
+        int h = 0, m = 0, s = 0;
+        return sscanf_s(log.c_str() + line, "%d:%d:%d", &h, &m, &s) == 3 ? h * 3600 + m * 60 + s : -1;
+    }
+
+    // Whether the run of this log fell inside the graphics driver, or inside Direct3D on its way there, in its first moments.
+    bool fellInDriver(const std::string& log)
+    {
+        constexpr int kFirstMoments = 90, kDay = 24 * 3600;
+        constexpr std::string_view kDrivers[] = {"igd", "igc", "igvk", "nvwgf2um", "nvd3dum", "nvldumd", "nvgpucomp", "amdxc", "amdxn", "amdxx",
+            "atidxx", "atiumd", "qcdx", "d3d12", "d3dscache", "dxgi", "dxcore"};
+        const size_t crash = log.find("CRASH: exception ");
+        const size_t at = crash == std::string::npos ? crash : log.find(" at ", crash);
+        if (at == std::string::npos)
+        {
+            return false;
+        }
+        std::string where = log.substr(at + 4, 24);
+        std::transform(where.begin(), where.end(), where.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
+        if (std::none_of(std::begin(kDrivers), std::end(kDrivers), [&where](std::string_view driver) { return where.starts_with(driver); }))
+        {
+            return false;
+        }
+        const int began = secondAt(log, 0), fell = secondAt(log, log.rfind('\n', crash) + 1);
+        return began >= 0 && fell >= 0 && (fell - began + kDay) % kDay < kFirstMoments;
+    }
+
+    constexpr char kAfterFall[] = "The run before fell inside the graphics driver";
+
+    // At once to the next way: a game that does not open is not opened a third and a fourth time.
+    void afterFall(const std::wstring& gameDir)
+    {
+        const std::wstring& ini = ConfigFile::path();
+        const int falls = GetPrivateProfileIntW(L"DDraw", L"Falls", 0, ini.c_str()) + 1;
+        WritePrivateProfileStringW(L"DDraw", L"Falls", std::to_wstring(falls).c_str(), ini.c_str());
+        Rhi::PipelineCache::forget();
+        if (falls > 1)
+        {
+            WritePrivateProfileStringW(L"DDraw", L"Backend", L"d3d9", ini.c_str());
+            LOG("{} again, although the card was used carefully: Direct3D 9 from now on ([DDraw] Backend)", kAfterFall);
+            ConfigFile::load(gameDir);
+            return;
+        }
+        Config::ddraw.careful = std::max(Config::ddraw.careful, 1);
+        WritePrivateProfileStringW(L"DDraw", L"Careful", std::to_wstring(Config::ddraw.careful).c_str(), ini.c_str());
+        LOG("{}: from now on the card is used carefully ([DDraw] Careful), and its pipelines are made anew", kAfterFall);
+    }
+}
+
+bool CardLost::driverFell(const std::wstring& gameDir)
+{
+    return fellInDriver(read(Instance::logPath(gameDir, L"SacredBild.log")));
 }
 
 void CardLost::startAfter(const std::wstring& gameDir)
@@ -411,9 +467,22 @@ void CardLost::startAfter(const std::wstring& gameDir)
             Rhi::PipelineCache::forget();
             return;
         }
+        if (fellInDriver(log))
+        {
+            afterFall(gameDir);
+            return;
+        }
         if (log.find("RHI: Direct3D 12 on ") != std::string::npos)
         {
+            if (GetPrivateProfileIntW(L"DDraw", L"Falls", 0, ConfigFile::path().c_str()))      // this way it stands
+            {
+                WritePrivateProfileStringW(L"DDraw", L"Falls", L"0", ConfigFile::path().c_str());
+            }
             return;
+        }
+        if (log.find(kAfterFall) != std::string::npos)
+        {
+            return;     // it has counted the fall before it, and never got to drawing
         }
     }
 }

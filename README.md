@@ -34,7 +34,7 @@ Choose in the launcher, every time you play:
 | All of that, plus what we add to it | **Sacra Ancaria** | **Sacra Ancaria MOD** |
 
 - The games you already have are in **Vanilla**. Each way keeps its saved games in a place of its own; you can bring a copy of yours from one to another, and the originals stay where they are.
-- **Sacra Ancaria** begins with five beasts of our own to ride, besides the horses: five stable keepers sell them, each in a land that suits the beast and far from where you start, for 40,000 to 50,000 gold. 28 towns and villages have more people: they sell at the market, draw water, talk, and go home in the evening.
+- **Sacra Ancaria** begins with five beasts of our own to ride, besides the horses: five stable keepers sell them, each in a land that suits the beast and far from where you start, for 40,000 to 50,000 gold. 28 towns and villages have more people: they sell at the market, draw water, talk, go home in the evening, and run when a monster gets in. 23 of them have more soldiers too, 133 in all: soldiers of the game's own, who fight. They are there in games already begun as well.
 - In the two ways without mods the files of other mods stay where they are, but the game does not see them.
 
 Up to version 0.9.4.1 there were two ways, and Sacra Ancaria was called *Nuova Ancaria*: your games in it are where they were.
@@ -166,7 +166,7 @@ Sacred was created by Ascaron. This is an unofficial fan project; all rights to 
 
 **Installare:** scarica **`SacraAncaria.exe`** dall'[ultima versione](../../releases/latest), aprilo e premi **Installa**. È l'unico file che ti serve: trova il gioco da solo, scarica il resto (circa 12 GB) e lo mette al suo posto. Poi premi **Gioca**. Sul desktop resta l'icona «Sacra Ancaria», per giocare, leggere le novità e aggiornare.
 
-**Quattro modi di giocare**, si sceglie nel launcher: **Vanilla** è il gioco di sempre con la grafica nuova; **Sacra Ancaria** ha in più le nostre aggiunte: cinque bestie da cavalcare, in vendita da cinque stallieri lontani dall'inizio (40-50 mila monete; dove, è scritto più su, in *Where do I buy the beasts?*), e 28 fra città e villaggi pieni di gente. **Vanilla Modded** e **Sacra Ancaria MOD** sono le stesse due con le mod che aggiungi tu. Ogni modo tiene le sue partite. Fino alla 0.9.4.1 Sacra Ancaria si chiamava *Nuova Ancaria*: le partite sono dov'erano.
+**Quattro modi di giocare**, si sceglie nel launcher: **Vanilla** è il gioco di sempre con la grafica nuova; **Sacra Ancaria** ha in più le nostre aggiunte: cinque bestie da cavalcare, in vendita da cinque stallieri lontani dall'inizio (40-50 mila monete; dove, è scritto più su, in *Where do I buy the beasts?*), 28 fra città e villaggi pieni di gente, e 133 soldati in più, di quelli del gioco, che la difendono dai mostri. **Vanilla Modded** e **Sacra Ancaria MOD** sono le stesse due con le mod che aggiungi tu. Ogni modo tiene le sue partite. Fino alla 0.9.4.1 Sacra Ancaria si chiamava *Nuova Ancaria*: le partite sono dov'erano.
 
 **Togliere:** nel launcher, **Aiuto** e poi **Togli**: il gioco torna esattamente com'era.
 

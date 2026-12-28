@@ -2786,7 +2786,10 @@ void faiAcqua(uint3 id)         // A0 = la scena illuminata
     [branch] if (quanti.w > 0)
     {
         const bool suo = apre(Fl[p]);
-        [branch] if (suo || A4[p].w < 0.985)
+        // Che sopra sia passato un disegno che lì è sparito lo dice la a del rilievo, un po' meno di 1 (ff.hlsl). Ma ce l'ha anche l'orlo sfumato di un sasso o di
+        // un fiore posato a terra: fuori da dove i disegni spariscono (lo stesso conto di ff.hlsl, stays) prendeva tutta la luce di quello davanti, e il suo
+        // contorno si accendeva o diventava nero (visto giocando, 27/12/2026)
+        [branch] if (suo || (A4[p].w < 0.985 && quantoResta(floor((p + 0.5) * 0.5) * 2 + 1) < SPARISCE + 0.005))
         {
             const float visto = saturate((quantoResta(p + 0.5) - 0.1) / 0.9), quanto = visto * visto;    // dove se ne vede appena un velo la luce è di quello che c'è dietro
             const float4 dietro_ = luceVarco(id.xy + 0.5, 0), davanti = luceVarco(id.xy + 0.5, 1);

@@ -30,6 +30,7 @@ namespace Rhi
         // painted instead of cleared (Context::paint) and one piece of work on the card at a time (settle). 2, where it gave up again: 60
         // frames a second at most, and small things to do between them, so that it never rests for long (nudge).
         int careful = 0;
+        int falls = 0;      // for tests: the driver falls where `careful` is less than this
         // D3D12: what is written for the card (the upload ring, uploads, constants) goes straight into its own memory, so that it never reads
         // the PC's in the middle of its work: 0 never, 1 always, -1 only when `careful`. For a card of its own whose memory Windows, driver and
         // mainboard show the CPU whole (Resizable BAR); elsewhere nothing changes.
