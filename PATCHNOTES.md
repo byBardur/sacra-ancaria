@@ -7,6 +7,30 @@ The whole list, in English: [CHANGELOG.md](CHANGELOG.md).
 
 ## 0.9.7 | 2026-12-28
 
+0.9.7.1
+
+it: Un clic sull'elmo non butta più l'oro | Nelle finestre nuove, dal momento in cui l'eroe ha più di due posti per le arti, un clic sulla metà bassa dell'elmo faceva cadere a terra tutto l'oro. Adesso prende l'elmo. | Se ti è successo, l'oro è rimasto dove stavi.
+en: A click on your helmet no longer drops your gold | In the new windows, once the hero has more than two places for combat arts, a click on the lower half of the helmet dropped all the gold. Now it takes the helmet. | If it happened to you, the gold lay where you stood.
+de: Ein Klick auf den Helm lässt das Gold nicht mehr fallen | In den neuen Fenstern ließ, sobald der Held mehr als zwei Plätze für Kampfkünste hat, ein Klick auf die untere Hälfte des Helms das ganze Gold fallen. Jetzt nimmt er den Helm. | Falls es Ihnen passiert ist: Das Gold lag dort, wo Sie standen.
+fr: Un clic sur le casque ne fait plus tomber l'or | Dans les nouvelles fenêtres, dès que le héros a plus de deux places pour les arts de combat, un clic sur la moitié basse du casque faisait tomber tout l'or. Il prend maintenant le casque. | Si cela vous est arrivé, l'or est tombé là où vous étiez.
+es: Un clic en el yelmo ya no tira el oro | En las ventanas nuevas, cuando el héroe tiene más de dos huecos para las artes de combate, un clic en la mitad de abajo del yelmo tiraba todo el oro al suelo. Ahora coge el yelmo. | Si te pasó, el oro quedó donde estabas.
+pl: Kliknięcie hełmu nie wyrzuca już złota | W nowych oknach, gdy bohater ma więcej niż dwa miejsca na sztuki walki, kliknięcie dolnej połowy hełmu wyrzucało całe złoto na ziemię. Teraz bierze hełm. | Jeśli ci się to zdarzyło, złoto zostało tam, gdzie stałeś.
+cs: Kliknutí na přilbu už nevyhodí zlato | V nových oknech, jakmile má hrdina víc než dvě místa pro bojová umění, kliknutí na dolní polovinu přilby vyhodilo všechno zlato na zem. Teď vezme přilbu. | Pokud se ti to stalo, zlato zůstalo tam, kde jsi stál.
+ja: 兜をクリックしても金貨を落としません | 新しいウィンドウでは、戦闘技の枠が三つ以上になると、兜の下半分をクリックしたとき金貨をすべて地面に落としていました。今は兜を手に取ります。 | もし起きていたら、金貨はそのとき立っていた場所に落ちています。
+pt: Um clique no elmo não joga mais o ouro no chão | Nas janelas novas, quando o herói tem mais de dois lugares para as artes de combate, um clique na metade de baixo do elmo jogava todo o ouro no chão. Agora pega o elmo. | Se aconteceu com você, o ouro ficou onde você estava.
+
+it: Punti e abilità nuove anche dal libro | Nel libro delle abilità la riga «Nuova abilità» aveva il «+» acceso, ma il clic non faceva niente. Adesso apre la scheda dell'eroe sull'elenco da cui scegliere, e i «+» dei punti funzionano anche da lì.
+en: Points and new skills from the book too | In the book of skills the row “New Skill” had its plus lit, but a click did nothing. Now it opens the hero's sheet at the list to pick from, and the plus of every skill works from there as well.
+de: Punkte und neue Fertigkeiten auch aus dem Buch | Im Buch der Fertigkeiten leuchtete bei „Neue Fertigkeit“ das Plus, doch ein Klick tat nichts. Jetzt öffnet er den Heldenbogen mit der Liste zur Auswahl, und auch das Plus jeder Fertigkeit wirkt von dort aus.
+fr: Points et nouvelles compétences aussi depuis le livre | Dans le livre des compétences, la ligne « Nouvelle compétence » avait son plus allumé, mais un clic ne faisait rien. Il ouvre maintenant la fiche du héros sur la liste où choisir, et le plus de chaque compétence marche aussi de là.
+es: Puntos y habilidades nuevas también desde el libro | En el libro de habilidades la línea «Nueva habilidad» tenía el más encendido, pero el clic no hacía nada. Ahora abre la ficha del héroe con la lista para elegir, y el más de cada habilidad también funciona desde ahí.
+pl: Punkty i nowe umiejętności także z księgi | W księdze umiejętności przy „Nowej umiejętności” świecił się plus, ale kliknięcie nic nie robiło. Teraz otwiera kartę bohatera z listą do wyboru, a plusy umiejętności działają także stamtąd.
+cs: Body a nové dovednosti i z knihy | V knize dovedností svítilo u řádku „Nová dovednost“ plus, ale kliknutí nic neudělalo. Teď otevře list hrdiny se seznamem k výběru a plus u každé dovednosti funguje i odtud.
+ja: ポイントと新しいスキルを本からも | スキルの本では「新技能」の＋が光っていても、クリックしても何も起きませんでした。今は英雄のシートが選択リストとともに開き、各スキルの＋も本から使えます。
+pt: Pontos e habilidades novas também pelo livro | No livro de habilidades, a linha “Nova Habilidade” tinha o mais aceso, mas o clique não fazia nada. Agora abre a ficha do herói na lista para escolher, e o mais de cada habilidade também funciona dali.
+
+## 0.9.7 | 2026-12-28
+
 it: La gente scappa dai mostri | Se un mostro entra in città, gli abitanti che abbiamo aggiunto corrono verso le porte e tornano quando è finita. Le guardie disegnate, che stavano a guardare, non ci sono più. | Le nostre guardie erano solo un disegno e non potevano combattere: al loro posto restano i soldati del gioco, che lo fanno davvero.
 en: People run from monsters | When a monster gets into a town, the townspeople we added run for the doors and come back when it is over. The guards who only stood and watched are gone. | Our guards were only a picture and could not fight: the soldiers of the game, who really do, stay in their place.
 de: Die Leute laufen vor Monstern davon | Kommt ein Monster in die Stadt, laufen die von uns hinzugefügten Bewohner zu den Türen und kehren zurück, wenn es vorbei ist. Die Wachen, die nur zusahen, gibt es nicht mehr. | Unsere Wachen waren nur ein Bild und konnten nicht kämpfen: Die Soldaten des Spiels, die es wirklich tun, bleiben.

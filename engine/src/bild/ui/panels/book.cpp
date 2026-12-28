@@ -137,7 +137,7 @@ namespace Panels
                 const std::wstring& name = source.word(Game::SkillName + static_cast<uint32_t>(s.id));
                 Draw::text(name, 676.0f, y, Draw::fit(name, big, one ? 250.0f : 400.0f));
                 Draw::textRight(std::to_wstring(s.level), 1080.0f, y, 60.0f, big);
-                const bool spend = hero.skillPoints > 0 && scene.spend;
+                const bool spend = hero.skillPoints > 0;
                 Draw::piece(spend ? Piece::PlusLit : Piece::PlusDark, 1152.0f, y + 2.0f, icon, icon);
                 if (spend)
                 {

@@ -78,7 +78,6 @@ namespace Panels
         int bookSkill = 0, bookArt = 0;     // the page
         Shown bookShown = Shown::All;
         uint8_t bookMarks = 0;              // the game's bookmarks that are there, a bit for each
-        bool spend = true;                  // the points can be given out in the book: the game's window that takes them is open
 
         // Where the game's own tabs stand, in lines; none: as wide as their words, one beside the other.
         struct TabAt

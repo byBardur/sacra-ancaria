@@ -106,7 +106,7 @@ namespace Panels
             std::vector<Zone> zones;            // the topmost first; none: no window of ours is there
             std::vector<Disc> discs;
             Scene::Left left = Scene::Left::None;
-            bool sheet = false, holding = false;
+            bool holding = false;
             Sort filter = Sort::All;
             std::wstring search;
             std::array<std::pair<int, int>, 3> words;   // of the stable's window (Scene::Stable)
@@ -143,6 +143,20 @@ namespace Panels
         bool g_holding = false;                         // the hand holds a thing or an art
         bool g_cards = false;                           // the open card leads into the book: it stays while the mouse is on it
         uint32_t g_tick = 0, g_onAt = 0;
+
+        // Something that takes the game a moment: past once so many frames and so many milliseconds went by. A fast card draws a dozen frames before the game's
+        // window has seen the click they wait for, and while it loads time goes by without any.
+        struct Moment
+        {
+            uint32_t tick = 0;
+            DWORD at = 0;
+            void now()
+            {
+                tick = g_tick;
+                at = GetTickCount();
+            }
+            bool past(uint32_t frames, DWORD milliseconds) const { return g_tick - tick >= frames && GetTickCount() - at >= milliseconds; }
+        };
         std::vector<const void*> g_silent;              // labels of the game's that aren't drawn in this frame
 
         // The page of the arts.
@@ -166,12 +180,14 @@ namespace Panels
         std::array<std::wstring, 9> g_rows;
         std::vector<int> g_picks;                       // the skills of these rows
         bool g_hearing = false;
-        uint32_t g_clicked = 0;                         // the tick of our last click there
+        Moment g_clicked;                               // our last click there
         int g_turns = 0;
         Task g_task;
-        uint32_t g_taskSince = 0;
+        Moment g_taskSince;
+        Task g_later;                                   // asked for in the book: done as soon as the hero's sheet is open
+        Moment g_laterSince;
         int g_choosing = 0;                             // a new skill is picked in the game's own window: how many he may pick
-        uint32_t g_choosingSince = 0;
+        Moment g_choosingSince;
         bool g_turned = false, g_listed = false;        // the click that opens the list of those was sent; it has been open
 
         // How many points are left for the attributes is written above those only, in the game's list. What was read there holds until he is another, rises a level or
@@ -207,7 +223,7 @@ namespace Panels
         alignas(8) uint8_t g_pattern[0x20];
         std::atomic<bool> g_patterned{false};
         thread_local bool t_sending = false;
-        uint32_t g_mine = 0, g_blocked = 0;             // the buttons whose going down was ours, or was kept from the world
+        uint32_t g_mine = 0, g_blocked = 0, g_passed = 0;       // the buttons whose going down was ours, was kept from the world, or went past the hero's sheet
         Zone g_downOn;
 
         uint32_t buttonOf(const cEventMouse* mouse)
@@ -1160,13 +1176,12 @@ namespace Panels
                 if (g_shared.task.ask != Ask::None)
                 {
                     g_task = std::exchange(g_shared.task, {});
-                    g_taskSince = g_tick;
+                    g_taskSince.now();
                     g_turns = 0;
                 }
             }
             s.typing = g_typing;
             s.caret = s.typing && GetTickCount() / 500 % 2 == 0;
-            s.spend = s.sheet;
             if (step && s.book != Scene::Book::None)
             {
                 turnPage(*hero, step);
@@ -1202,29 +1217,44 @@ namespace Panels
         void goOn(const Hero& hero)
         {
             cUI_Manager* const manager = UiState::manager();
-            const uint32_t waited = g_tick - g_clicked;
-            constexpr uint32_t kPause = 12;             // frames between two clicks of ours
-            if (g_task.ask != Ask::None && g_tick - g_taskSince > 400)
+            const bool waited = g_clicked.past(12, 120);        // between two clicks of ours
+            if (g_task.ask != Ask::None && g_taskSince.past(400, 5000))
             {
                 LOG("Panels: the game didn't do what was asked of it ({}, {})", static_cast<int>(g_task.ask), g_task.id);
                 g_task = {};
+            }
+            // Points and new skills are given out in the hero's sheet: asked for in the book, that opens first. The game closes the book for it.
+            if ((g_task.ask == Ask::Attribute || g_task.ask == Ask::Skill || g_task.ask == Ask::NewSkill) && !g_scene.sheet && UiState::shown(W::questbook))
+            {
+                g_later = std::exchange(g_task, {});
+                g_laterSince.now();
+                Inject::key('I', true);
+                Inject::key('I', false);
+                return;
+            }
+            if (g_later.ask != Ask::None && (g_scene.sheet || g_laterSince.past(1, 3000)))
+            {
+                g_task = g_scene.sheet ? g_later : Task();
+                g_taskSince.now();
+                g_turns = 0;
+                g_later = {};
             }
             if (g_task.ask == Ask::NewSkill)
             {
                 g_task = {};
                 g_choosing = hero.newSkills;
-                g_choosingSince = g_tick;
+                g_choosingSince.now();
                 g_turned = g_listed = false;
                 g_turns = 0;
             }
             if (g_task.ask == Ask::Book)
             {
                 Sacred::cUI_Diary* const diary = UiState::shown(W::questbook) ? manager->questbook() : nullptr;
-                if (waited < kPause)
+                if (!waited)
                 {
                     return;
                 }
-                g_clicked = g_tick;
+                g_clicked.now();
                 const auto at = [](cUI_Control2& control) {
                     const UiRect r = control.absoluteRect();
                     click(W::questbook, r.x + r.width / 2, r.y + r.height / 2);
@@ -1266,7 +1296,7 @@ namespace Panels
             {
                 g_listed = g_listed || g_list == List::Picks;
                 g_turned = g_turned || g_listed;
-                if (g_listed ? g_list == List::Attributes || g_list == List::Skills : g_tick - g_choosingSince > 240)
+                if (g_listed ? g_list == List::Attributes || g_list == List::Skills : g_choosingSince.past(240, 4000))
                 {
                     if (!g_listed)
                     {
@@ -1280,7 +1310,7 @@ namespace Panels
             // closes the list of those to pick from.
             const bool attributes = g_task.ask == Ask::Attribute || !g_count.read;
             const List wanted = g_task.ask == Ask::Skill || (g_choosing && !g_turned) ? List::Skills : attributes && !g_choosing ? List::Attributes : List::Unknown;
-            if (wanted == List::Unknown || g_list == List::Unknown || waited < kPause)
+            if (wanted == List::Unknown || g_list == List::Unknown || !waited)
             {
                 return;
             }
@@ -1289,7 +1319,7 @@ namespace Panels
                 if (g_turns < 4)
                 {
                     ++g_turns;
-                    g_clicked = g_tick;
+                    g_clicked.now();
                     click(W::stats, 784, 58);
                 }
                 return;
@@ -1298,7 +1328,7 @@ namespace Panels
             g_turns = 0;
             const auto called = [&](const std::wstring& name) { return std::find_if(g_rows.begin(), g_rows.end(), [&](const std::wstring& r) { return alike(r, name); }); };
             const auto plus = [&](auto row) {
-                g_clicked = g_tick;
+                g_clicked.now();
                 click(W::stats, 896, 80 + 19 * static_cast<int>(row - g_rows.begin()));
             };
             if (g_choosing)
@@ -1359,7 +1389,6 @@ namespace Panels
             }
             g_shared.discs.clear();
             g_shared.left = Scene::Left::None;
-            g_shared.sheet = false;
             g_shared.filter = Sort::All;
             g_shared.search.clear();
             g_shared.task = {};
@@ -1826,7 +1855,6 @@ namespace Panels
             g_shared.words = g_scene.stable.words;
             g_shared.packTabs = g_scene.packTabs;
             g_shared.stallTabs = g_scene.stallTabs;
-            g_shared.sheet = g_scene.sheet;
             g_shared.holding = g_holding;
         }
         g_live = true;
@@ -2172,6 +2200,20 @@ namespace Panels
                 disc = *place;
             }
         }
+        // What he wears stands higher in the short sheet, over the lowest rows of the window the game has there. That one is asked first, and a click on its row of the
+        // gold drops all of it: the click goes on to the window of what he wears.
+        if (owner.is(W::stats))
+        {
+            const bool past = down ? zone.spot == Spot::Worn : (g_passed & bit) != 0;
+            g_passed = down && past ? g_passed | bit : g_passed & ~bit;
+            if (past)
+            {
+                g_mine &= ~bit;
+                result = 0;
+                return true;
+            }
+        }
+
         const bool inBook = zone.pass == static_cast<uint8_t>(Pass::Book);
         const bool arts = left == Scene::Left::Arts && !inBook;
 
@@ -2228,7 +2270,7 @@ namespace Panels
             case Spot::Sort: click(W::inventory, 15, 659); break;
             case Spot::AttributePoint: g_shared.task = {Ask::Attribute, zone.id}; break;
             case Spot::SkillPoint: g_shared.task = {Ask::Skill, zone.id}; break;
-            case Spot::NewSkill: g_shared.task = {g_shared.sheet ? Ask::NewSkill : Ask::None, zone.id}; break;
+            case Spot::NewSkill: g_shared.task = {Ask::NewSkill, zone.id}; break;
             case Spot::BookSkill: g_shared.bookSkill = zone.id; g_shared.task = {Ask::Book, zone.id, Scene::Book::Skills}; break;
             case Spot::BookArt: g_shared.bookArt = pageArt(zone.id); g_shared.task = {Ask::Book, zone.id, Scene::Book::Arts}; break;
             default: break;

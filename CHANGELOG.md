@@ -1,5 +1,13 @@
 # Changes
 
+## 0.9.7.1, beta
+
+The same in all four ways to play:
+
+- **A click on the helmet dropped the hero's gold**, in the new windows. On a 16:9 screen, once the hero has more than two places for combat arts, the bar reaches under the hero's sheet, which is drawn shorter there, with what he wears higher up. The lower half of the helmet then lay over the row of the gold in the game's own window behind it, and the game drops all of the gold for a click there. Now every click on something worn goes to it and nowhere else. Tried at 1920x1080 on a hero of level 29, on four spots of the helmet, with one click, with two and with the other button: the gold stays, and the helmet comes off and goes back on.
+- **A new skill could not be picked in the book.** On the page of the skills the row *New Skill* had its plus lit, and a click on it did nothing, because the game gives out skills in the hero's sheet only. It opens that now, at the list to pick from. The plus of a skill does the same from there, and the card of a skill one can pick says so.
+- **On a fast graphics card** the new windows wait for the game to follow a click by the clock too, and not only by the number of pictures drawn meanwhile.
+
 ## 0.9.7, beta
 
 The same in all four ways to play:

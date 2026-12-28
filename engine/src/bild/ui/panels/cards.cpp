@@ -491,7 +491,7 @@ namespace Panels::Cards
             labels.push_back(Draw::label(Words::capital(Words::of(e.what == Word::WeaponDamage || e.what == Word::SpellDamage ? Word::Damage : e.what)), kText, 178.0f));
             tableHigh += 37.0f + labels.back().more;
         }
-        const float high = 76.0f + saysHigh + 13.0f + tableHigh + (forYou ? 54.0f : 0.0f) + (tips.empty() ? 0.0f : 20.0f + static_cast<float>(tips.size()) * 31.0f) + (level > 0 ? 76.0f : 28.0f);
+        const float high = 76.0f + saysHigh + 13.0f + tableHigh + (forYou ? 54.0f : 0.0f) + (tips.empty() ? 0.0f : 20.0f + static_cast<float>(tips.size()) * 31.0f) + 76.0f;
         y = std::clamp(y, 60.0f, std::max(60.0f, 1190.0f - high));
         sheetOf(x, y, w, high);
 
@@ -555,12 +555,14 @@ namespace Panels::Cards
                 at += 31.0f;
             }
         }
-        // One that he doesn't have yet takes no points, and the book has no page of it.
+        const float foot = y + high - 60.0f;
+        // One that he doesn't have yet takes no points, and the book has no page of it: he may pick it.
         if (level < 1)
         {
+            const std::wstring s = Words::capital(Words::of(Word::PickOne)) + L", " + Words::of(Word::ClickOn) + L" " + static_cast<wchar_t>(kImage + 110);
+            Draw::text(s, x + 32.0f, foot, Draw::fit(s, kText.at(27.0f).in(Ink::Yellow), w - 64.0f));
             return;
         }
-        const float foot = y + high - 60.0f;
         if (hero.skillPoints > 0)
         {
             const std::wstring s = Words::capital(Words::of(Word::PointsToSpend)) + L": " + std::to_wstring(hero.skillPoints) + L", " + Words::of(Word::ClickOn) + L" " + static_cast<wchar_t>(kImage + 110);
