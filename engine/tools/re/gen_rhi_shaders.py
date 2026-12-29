@@ -55,6 +55,9 @@ SHADERS = {
         ('SmaaEdgeVS', 'vs_6_0', 'EdgeVS', ['SMAA_PRESET_LOW=1']),
         ('SmaaBlendVS', 'vs_6_0', 'BlendVS', ['SMAA_PRESET_LOW=1']),
         ('SmaaBlendPS', 'ps_6_0', 'BlendPS', ['SMAA_PRESET_LOW=1']),
+        ('SmaaCopyVS', 'vs_6_0', 'CopyVS', ['SMAA_PRESET_LOW=1']),
+        ('SmaaCopyPS', 'ps_6_0', 'CopyPS', ['SMAA_PRESET_LOW=1']),
+        ('SmaaSquaresCS', 'cs_6_0', 'SquaresCS', ['SMAA_PRESET_LOW=1']),
     ] + [entry for preset in ('Low', 'Medium', 'High') for entry in (
         (f'SmaaEdgePS{preset}', 'ps_6_0', 'EdgePS', [f'SMAA_PRESET_{preset.upper()}=1']),
         (f'SmaaWeightVS{preset}', 'vs_6_0', 'WeightVS', [f'SMAA_PRESET_{preset.upper()}=1']),

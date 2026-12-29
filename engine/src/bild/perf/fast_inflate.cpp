@@ -40,6 +40,12 @@ void FastInflate::install()
     {
         return;
     }
+    // A savegame was packed as tightly as zlib can (level 9), which held the world still for more than half a second. Level 3 needs a tenth of that, and the file
+    // is a tenth larger; whoever reads it, the game without this too, reads any level.
+    if (Addr::saveLevel && Patch::verify(Addr::saveLevel, {0x6A, 0x09}))
+    {
+        Patch::value<uint8_t>(Addr::saveLevel + 1, 3);
+    }
     // zlib 1.2.1's uncompress: sub esp, 38h (the z_stream on the stack); mov ecx, [esp + 48h] (destLen).
     if (!Patch::verify(Addr::zlibUncompress, {0x83, 0xEC, 0x38, 0x8B, 0x4C, 0x24, 0x48}))
     {

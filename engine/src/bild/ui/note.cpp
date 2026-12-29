@@ -3,8 +3,11 @@
 #include "ui/note.h"
 #include "ddrawrhi/context.h"
 #include "log.h"
+#include "ui/letters.h"
+#include "ui/ui_state.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <iterator>
@@ -14,26 +17,24 @@
 
 namespace
 {
-    constexpr double kComes = 0.18, kStays = 2.1, kGoes = 0.55;     // seconds
+    constexpr double kComes = 0.18, kGoes = 0.55;                   // seconds
     constexpr float kHigh = 0.125f;             // where its first line begins, of the picture's height: below what the game writes at the top
     constexpr float kLetters = 0.0215f;         // how large they are, of the same; those of the aside
     constexpr float kAside = 0.76f;
-    constexpr int kFiner = 4;                   // GDI draws them so many times larger: its hinting would tear small ones about
-
-    struct Picture                              // premultiplied BGRA
-    {
-        int width = 0, height = 0;
-        std::vector<uint32_t> pixels;
-    };
+    constexpr double kWaits = 3.0;              // one that stays longer than this is worth waiting for (hidden)
 
     std::mutex g_lock;
     std::wstring g_text, g_aside;
     uint32_t g_serial = 0;                      // one more with every new one
-    double g_came = -100.0, g_held = -1.0;
+    double g_came = -100.0, g_held = -1.0, g_stays = 2.1, g_looked = 0.0;
+    bool g_onPage = false;                      // it came while a page of the game was open, and is about that
 
     // The presenting thread's.
     nvrhi::TextureHandle g_texture;
     uint32_t g_drawn = 0, g_drawnFor = 0;       // which of them it shows, for a picture how high
+
+    std::atomic<float> g_veil{0.0f};
+    nvrhi::TextureHandle g_black;               // a single pixel; the presenting thread's
 
     double seconds()
     {
@@ -47,181 +48,55 @@ namespace
     float shown()
     {
         const double age = g_held >= 0.0 ? g_held : seconds() - g_came;
-        const double in = std::clamp(age / kComes, 0.0, 1.0), out = std::clamp((kComes + kStays + kGoes - age) / kGoes, 0.0, 1.0), t = std::min(in, out);
+        const double in = std::clamp(age / kComes, 0.0, 1.0), out = std::clamp((kComes + g_stays + kGoes - age) / kGoes, 0.0, 1.0), t = std::min(in, out);
         return g_text.empty() ? 0.0f : static_cast<float>(t * t * (3.0 - 2.0 * t));
     }
 
-    std::wstring wide(const char* text)
+    // The map, the character, the savegames cover the world that it speaks of, and it would lie across their letters. A short one is over by the time such a
+    // page is closed; for a longer one the clock stands still meanwhile. Lock held, once a picture.
+    bool hidden()
     {
-        const int n = text ? MultiByteToWideChar(CP_UTF8, 0, text, -1, nullptr, 0) : 0;
-        std::wstring w(n > 0 ? static_cast<size_t>(n - 1) : 0, L'\0');
-        if (n > 1)
+        const double now = seconds(), since = now - g_looked;
+        g_looked = now;
+        if (g_onPage || !UiState::exclusiveWindow())
         {
-            MultiByteToWideChar(CP_UTF8, 0, text, -1, w.data(), n);
+            return false;
         }
-        return w;
+        g_came += g_stays > kWaits ? since : 0.0;
+        return true;
     }
 
-    // The game's own letters, or the first of Windows' that has all of these.
-    HFONT letters(HDC dc, const std::wstring& all, int size)
+    void drawVeil(nvrhi::ITexture* target)
     {
-        static const bool s_own = AddFontResourceExW(L"font\\ANTQS__.TTF", FR_PRIVATE, nullptr) > 0;
-        const wchar_t* const names[] = {L"AntiquaSSK", L"Palatino Linotype", L"Georgia", L"Yu Gothic UI", L"Meiryo UI", L"MS PGothic", L"Segoe UI"};
-        for (size_t i = s_own ? 0 : 1; i < std::size(names); ++i)
+        const float dark = g_veil.load();
+        if (dark <= 0.0f)
         {
-            // Those for Japanese have thin strokes.
-            HFONT font = CreateFontW(-size, 0, 0, 0, i >= 3 ? FW_SEMIBOLD : FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
-                ANTIALIASED_QUALITY, DEFAULT_PITCH, names[i]);
-            const HGDIOBJ before = SelectObject(dc, font);
-            wchar_t face[LF_FACESIZE] = {};
-            GetTextFaceW(dc, LF_FACESIZE, face);
-            std::vector<WORD> glyphs(all.size());
-            const bool has = _wcsicmp(face, names[i]) == 0 &&
-                GetGlyphIndicesW(dc, all.c_str(), static_cast<int>(all.size()), glyphs.data(), GGI_MARK_NONEXISTING_GLYPHS) != GDI_ERROR &&
-                std::find(glyphs.begin(), glyphs.end(), static_cast<WORD>(0xFFFF)) == glyphs.end();
-            SelectObject(dc, before);
-            if (has || i + 1 == std::size(names))
+            return;
+        }
+        if (!g_black)
+        {
+            g_black = DDrawRhi::Context::device()->createTexture(nvrhi::TextureDesc().setWidth(1).setHeight(1).setFormat(nvrhi::Format::BGRA8_UNORM)
+                .setDebugName("veil").setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));
+            if (!g_black)
             {
-                return font;
+                return;
             }
-            DeleteObject(font);
+            const uint32_t black = 0xFF000000u;
+            DDrawRhi::Context::commands()->writeTexture(g_black, 0, 0, &black, sizeof(black));
         }
-        return nullptr;
-    }
-
-    // How much of every pixel the letters of a line cover; empty: they couldn't be drawn.
-    std::vector<float> line(const std::wstring& text, float size, int& width, int& height)
-    {
-        std::vector<float> covers;
-        HDC dc = CreateCompatibleDC(nullptr);
-        HFONT font = dc && !text.empty() ? letters(dc, text, static_cast<int>(std::lround(size * kFiner))) : nullptr;
-        if (font)
-        {
-            const HGDIOBJ oldFont = SelectObject(dc, font);
-            SIZE extent = {};
-            GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &extent);
-            // Some room at the sides for what leans out.
-            width = static_cast<int>(extent.cx) / kFiner + 4;
-            height = static_cast<int>(extent.cy) / kFiner + 2;
-            BITMAPINFO info = {};
-            info.bmiHeader = {sizeof(BITMAPINFOHEADER), width * kFiner, -height * kFiner, 1, 32, BI_RGB};
-            void* bits = nullptr;
-            HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-            if (bitmap && bits)
-            {
-                const HGDIOBJ oldBitmap = SelectObject(dc, bitmap);
-                std::memset(bits, 0, static_cast<size_t>(width) * height * kFiner * kFiner * 4);
-                SetBkMode(dc, TRANSPARENT);
-                SetTextColor(dc, RGB(255, 255, 255));
-                TextOutW(dc, 2 * kFiner, 0, text.c_str(), static_cast<int>(text.size()));
-                GdiFlush();
-                const auto* from = static_cast<const uint32_t*>(bits);
-                covers.resize(static_cast<size_t>(width) * height);
-                for (int y = 0; y < height * kFiner; ++y)
-                {
-                    for (int x = 0; x < width * kFiner; ++x)
-                    {
-                        covers[static_cast<size_t>(y / kFiner) * width + x / kFiner] += static_cast<float>((from[static_cast<size_t>(y) * width * kFiner + x] >> 8) & 0xFF) /
-                            (255.0f * kFiner * kFiner);
-                    }
-                }
-                SelectObject(dc, oldBitmap);
-            }
-            if (bitmap)
-            {
-                DeleteObject(bitmap);
-            }
-            SelectObject(dc, oldFont);
-            DeleteObject(font);
-        }
-        if (dc)
-        {
-            DeleteDC(dc);
-        }
-        return covers;
-    }
-
-    void soften(std::vector<float>& a, int width, int height, float sigma)
-    {
-        const int reach = static_cast<int>(std::ceil(2.5f * sigma));
-        std::vector<float> weights(static_cast<size_t>(reach) + 1), b(a.size());
-        float sum = 0.0f;
-        for (int i = 0; i <= reach; ++i)
-        {
-            weights[i] = std::exp(-0.5f * static_cast<float>(i * i) / (sigma * sigma));
-            sum += i ? 2.0f * weights[i] : weights[i];
-        }
-        for (int pass = 0; pass < 2; ++pass)
-        {
-            const int along = pass ? width : 1, count = pass ? height : width;
-            for (int y = 0; y < height; ++y)
-            {
-                for (int x = 0; x < width; ++x)
-                {
-                    const int at = pass ? y : x;
-                    const size_t here = static_cast<size_t>(y) * width + x;
-                    float s = a[here] * weights[0];
-                    for (int i = 1; i <= reach; ++i)
-                    {
-                        s += weights[i] * ((at - i >= 0 ? a[here - static_cast<size_t>(i) * along] : 0.0f) + (at + i < count ? a[here + static_cast<size_t>(i) * along] : 0.0f));
-                    }
-                    b[here] = s / sum;
-                }
-            }
-            a.swap(b);
-        }
-    }
-
-    // Warm white letters, and around them a shadow that is dark close by and gone a few pixels on: to be read over snow and by night, and no box.
-    Picture picture(const std::wstring& text, const std::wstring& aside, float size)
-    {
-        int w[2] = {}, h[2] = {};
-        const std::vector<float> lines[2] = {line(text, size, w[0], h[0]), line(aside, size * kAside, w[1], h[1])};
-        Picture p;
-        if (lines[0].empty())
-        {
-            return p;
-        }
-        const float soft = 0.13f * size;
-        const int room = static_cast<int>(std::ceil(3.0f * soft)) + 2, down = std::max(static_cast<int>(std::lround(0.04f * size)), 1);
-        p.width = std::max(w[0], w[1]) + 2 * room;
-        p.height = h[0] + h[1] + 2 * room;
-        const size_t count = static_cast<size_t>(p.width) * p.height;
-        std::vector<float> letter(count), shade(count);
-        for (int k = 0, top = room; k < 2; top += h[k], ++k)
-        {
-            const int left = (p.width - w[k]) / 2;
-            for (int y = 0; y < h[k] && !lines[k].empty(); ++y)
-            {
-                for (int x = 0; x < w[k]; ++x)
-                {
-                    const float c = lines[k][static_cast<size_t>(y) * w[k] + x];
-                    letter[static_cast<size_t>(top + y) * p.width + left + x] = c * (k ? 0.86f : 1.0f);
-                    shade[static_cast<size_t>(top + y + down) * p.width + left + x] = c;
-                }
-            }
-        }
-        std::vector<float> close = shade;
-        soften(close, p.width, p.height, std::max(0.045f * size, 0.6f));
-        soften(shade, p.width, p.height, soft);
-        p.pixels.resize(count);
-        for (size_t i = 0; i < count; ++i)
-        {
-            const float a = std::min(letter[i], 1.0f), dark = 1.0f - (1.0f - 0.62f * std::min(1.5f * close[i], 1.0f)) * (1.0f - 0.55f * std::min(2.0f * shade[i], 1.0f));
-            const float all = a + dark * (1.0f - a);
-            const auto byte = [](float x) { return static_cast<uint32_t>(std::lround(255.0f * std::clamp(x, 0.0f, 1.0f))); };
-            p.pixels[i] = byte(all) << 24 | byte(0.945f * a) << 16 | byte(0.905f * a) << 8 | byte(0.815f * a);
-        }
-        return p;
+        const nvrhi::TextureDesc& frame = target->getDesc();
+        Letters::quad(target, g_black, -0.5f, -0.5f, static_cast<float>(frame.width), static_cast<float>(frame.height), dark);
     }
 }
 
-void Note::show(const char* text, const char* aside)
+void Note::show(const char* text, const char* aside, float stays)
 {
     std::scoped_lock lock(g_lock);
-    g_text = wide(text);
-    g_aside = wide(aside);
-    g_came = seconds();
+    g_text = Letters::wide(text);
+    g_aside = Letters::wide(aside);
+    g_came = g_looked = seconds();
+    g_stays = stays;
+    g_onPage = UiState::exclusiveWindow() != nullptr;
     ++g_serial;
 }
 
@@ -231,8 +106,17 @@ void Note::hold(double age)
     g_held = age;
 }
 
+void Note::veil(float dark)
+{
+    g_veil = std::clamp(dark, 0.0f, 1.0f);
+}
+
 bool Note::pending()
 {
+    if (g_veil.load() > 0.0f)
+    {
+        return true;
+    }
     std::scoped_lock lock(g_lock);
     return shown() > 0.0f;
 }
@@ -244,11 +128,12 @@ void Note::drawRhi(nvrhi::ITexture* target)
     float alpha = 0.0f;
     {
         std::scoped_lock lock(g_lock);
-        alpha = shown();
+        alpha = hidden() ? 0.0f : shown();
         text = g_text;
         aside = g_aside;
         serial = g_serial;
     }
+    drawVeil(target);
     const nvrhi::TextureDesc& frame = target->getDesc();
     if (alpha <= 0.0f || !frame.height)
     {
@@ -263,30 +148,18 @@ void Note::drawRhi(nvrhi::ITexture* target)
             DDrawRhi::Context::forget(g_texture);
             g_texture = nullptr;
         }
-        const Picture p = picture(text, aside, kLetters * static_cast<float>(frame.height));
-        if (!p.pixels.empty())
+        std::vector<Letters::Line> lines{{text}};
+        if (!aside.empty())
         {
-            g_texture = DDrawRhi::Context::device()->createTexture(nvrhi::TextureDesc().setWidth(static_cast<uint32_t>(p.width)).setHeight(static_cast<uint32_t>(p.height))
-                .setFormat(nvrhi::Format::BGRA8_UNORM).setDebugName("note").setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));
+            lines.push_back({aside, kAside, 0.86f});
         }
-        if (g_texture)
-        {
-            DDrawRhi::Context::commands()->writeTexture(g_texture, 0, 0, p.pixels.data(), static_cast<size_t>(p.width) * 4);
-        }
-        else
+        g_texture = Letters::texture(Letters::picture(lines, kLetters * static_cast<float>(frame.height)), "note");
+        if (!g_texture)
         {
             LOG("Note: could not be drawn");
         }
     }
-    DDrawRhi::Context::Upload vertices, indices;
-    struct Vertex
-    {
-        float x, y, z, rhw;
-        uint32_t color;
-        float u, v;
-    };
-    static_assert(sizeof(Vertex) == 28);
-    if (!g_texture || !DDrawRhi::Context::upload(4 * sizeof(Vertex), vertices) || !DDrawRhi::Context::upload(6 * sizeof(uint16_t), indices))
+    if (!g_texture)
     {
         return;
     }
@@ -294,12 +167,5 @@ void Note::drawRhi(nvrhi::ITexture* target)
     // Whole pixels, its letters are made for them; Direct3D 9's have their middle at whole numbers.
     const float width = static_cast<float>(own.width), height = static_cast<float>(own.height);
     const float left = std::floor((static_cast<float>(frame.width) - width) * 0.5f) - 0.5f, top = std::floor(kHigh * static_cast<float>(frame.height)) - 0.5f;
-    const uint32_t a = static_cast<uint32_t>(std::lround(255.0f * alpha)), color = a << 24 | a << 16 | a << 8 | a;
-    const Vertex corners[4] = {{left, top, 0.0f, 1.0f, color, 0.0f, 0.0f}, {left + width, top, 0.0f, 1.0f, color, 1.0f, 0.0f},
-        {left, top + height, 0.0f, 1.0f, color, 0.0f, 1.0f}, {left + width, top + height, 0.0f, 1.0f, color, 1.0f, 1.0f}};
-    const uint16_t order[6] = {0, 1, 2, 2, 1, 3};
-    std::memcpy(vertices.data, corners, sizeof(corners));
-    std::memcpy(indices.data, order, sizeof(order));
-    DDrawRhi::Context::drawUi(target, DDrawRhi::Context::UiVertex::Rhw, true, g_texture, true, vertices, indices, 0, 6, 0,
-        {0, 0, static_cast<LONG>(frame.width), static_cast<LONG>(frame.height)});
+    Letters::quad(target, g_texture, left, top, width, height, alpha);
 }

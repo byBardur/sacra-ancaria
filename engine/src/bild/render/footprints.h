@@ -4,7 +4,7 @@
 namespace DDrawRhi::Luce { struct View; }
 namespace Smoke { struct Mouth; }
 
-// [Render] Footprints: whoever walks through the snow of Ancaria's light leaves a trail that new snow fills again. Every creature of the
+// [Render] Footprints: whoever walks through the snow of Ancaria's light, or the sand of its deserts, leaves a trail that new snow or the wind fills again. Every creature of the
 // game stands on the same bones (3D Studio's biped: "Bip01 L Foot", "Bip01 L Toe0"; what goes on four legs walks on its "Hand" and
 // "Finger0" too), so a print lies where the foot really comes down, as long and as wide as that foot, and who rides leaves none. Reads the
 // models' bones while they are drawn, nothing else of the game; render thread only.
@@ -12,7 +12,8 @@ namespace Footprints
 {
     // WorldLight, before the first model of a frame: whether there is snow for it, whether breath shows, whether feet throw something up and
     // how wet the ground is, the seconds gone, and how fast the prints fill (1 / s). `anew`: another game was loaded, its snow is untrodden.
-    void frame(bool snow, bool cold, bool dust, float wet, float passed, float fills, bool anew);
+    // `sand`: under the sky, where a foot leaves its print in the desert too.
+    void frame(bool snow, bool cold, bool dust, bool sand, float wet, float passed, float fills, bool anew);
 
     // Where the model that comes next is drawn: a point of the models' space to the world's pixels.
     struct Place
@@ -23,6 +24,7 @@ namespace Footprints
         float ground = 0.0f;            // the models' height of the ground there
         double x = 0.0, y = 0.0;        // where the game says the object is, the world's pixels
         bool roofed = false;            // in a house (WorldLight::underRoof): nothing there to tread into, nothing to throw up
+        float sand = 0.0f;              // how soft the sand is there (WorldLight::sandy)
     };
     // Around the draw of an object's model; `type`: what it is (Creature.pak), for the mounts of ours whose bones mean something else.
     void begin(uint32_t id, uint32_t type);

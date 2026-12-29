@@ -208,6 +208,40 @@ namespace DDrawRhi::TextureStream
         }
     }
 
+    namespace
+    {
+        constexpr uint64_t kPatience = 450;         // ms
+        std::atomic<uint32_t> g_absent{0};
+        uint64_t g_leapt = 0;
+    }
+
+    void leapt()
+    {
+        g_leapt = GetTickCount64();
+    }
+
+    void absent()
+    {
+        g_absent.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    bool holds()
+    {
+        const uint32_t missing = g_absent.exchange(0, std::memory_order_relaxed);
+        if (!g_leapt)
+        {
+            return false;
+        }
+        const uint64_t passed = GetTickCount64() - g_leapt;
+        if (missing && passed < kPatience)
+        {
+            return true;
+        }
+        LOG("Texture streaming: another place, shown after {} ms{}", passed, missing ? ", not all of it" : "");
+        g_leapt = 0;
+        return false;
+    }
+
     void settle()
     {
         static uint64_t s_next = 0;

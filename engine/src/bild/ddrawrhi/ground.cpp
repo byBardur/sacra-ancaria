@@ -6,6 +6,7 @@
 #include "ddrawrhi/surface.h"
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/device.h"
+#include "ddrawrhi/luce.h"
 #include "ddrawrhi/texture_stream.h"
 #include "log.h"
 #include "room.h"
@@ -182,10 +183,11 @@ namespace DDrawRhi::Ground
         const uint32_t skipped = picture && picture->levels > firstLevel() ? firstLevel() : 0;
         nvrhi::TextureDesc d = texture ? texture->getDesc() : nvrhi::TextureDesc().setWidth(picture ? picture->width >> skipped : s->width())
             .setHeight(picture ? picture->height >> skipped : s->height()).setFormat(nvrhi::Format::BGRA8_UNORM);
-        // GroundCompression: BC1 without graded alpha, else BC2 (sizes a multiple of 4, and the device samples them).
+        // GroundCompression: BC1 without graded alpha, else BC2 (sizes a multiple of 4, and the device samples them). With the light for weak cards in any
+        // case: where the card shares the computer's memory the ground takes half the time, and in a world drawn smaller nobody sees it.
         nvrhi::Format arrayFormat = nvrhi::Format::BGRA8_UNORM;
         bool binary = false;
-        if (mips && Config::render.groundCompression && d.width % 4 == 0 && d.height % 4 == 0 && bcSupported())
+        if (mips && (Config::render.groundCompression || Luce::lighter()) && d.width % 4 == 0 && d.height % 4 == 0 && bcSupported())
         {
             const Bc::Alpha alpha = Bc::classify(pixels.data(), d.width * d.height);
             arrayFormat = alpha == Bc::Alpha::Graded ? nvrhi::Format::BC2_UNORM : nvrhi::Format::BC1_UNORM;

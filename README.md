@@ -11,12 +11,14 @@ Free, for anyone who owns the game. &nbsp; [Download](../../releases/latest) · 
 
 - **The world repainted** at twice the resolution: terrain, buildings, trees, objects, always starting from the original art.
 - **A new light**, on DirectX 12: sun and moon with shadows, a real day and night, street lamps, lit windows, open doors that light the ground in front of the house, water that reflects, rain, fog and snow that settles.
-- **A living world**: wind in the trees, falling leaves, smoking chimneys, footprints in the snow, butterflies, a thunderstorm now and then, eyes that shine in the dark, and no two beasts alike. One tick in the options turns it all off.
-- **A sharp and steady picture**, with a smooth zoom and a smooth walk, at any resolution, up to 4K and ultrawide.
+- **A living world**: wind in the trees, falling leaves, smoking chimneys, footprints in snow and sand, sunbeams through the windows, bushes that give way as you pass, butterflies, a thunderstorm now and then, eyes that shine in the dark, and no two beasts alike. Whoever stands about breathes, looks around and says something now and then. One tick in the options turns it all off.
+- **A sharp and steady picture**, with a smooth zoom, and a world that glides by as you walk or ride, at any resolution, up to 4K and ultrawide.
 - **The world map** painted again, as large as your screen, with a zoom.
 - **Characters, monsters, armour and weapons** repainted at twice the resolution, and the game's own windows made sharper.
 - **New menus**: start page, hero selection, loading screens, options and mouse pointers, made for 4K and ultrawide too.
 - **New windows**, which you can turn off: backpack, hero's sheet, combat arts, combos, merchant, chest, smith, stable and book. A thing is shown beside the one you wear, with the differences in green and red; every skill and every art of the eight heroes is explained; the backpack can be sorted, filtered and searched.
+- **All your savegames on one page**, each with its picture, hero, level, day and time, and an automatic save.
+- **Sound with a place**: caves ring, rooms answer a little, and with speakers or headphones you can hear where every sound comes from (off until you turn it on).
 - **Six looks for the world**, if you want one: Nostalgia, Original 2004, Fairy tale, Epic, Grim and Parchment.
 - **Four gigabytes of memory** for a game of 2004 that could use two, without changing any of its files.
 - **The logos, the intro and the films** in 4K at 60 frames per second, with their original sound.
@@ -35,6 +37,7 @@ Choose in the launcher, every time you play:
 
 - The games you already have are in **Vanilla**. Each way keeps its saved games in a place of its own; you can bring a copy of yours from one to another, and the originals stay where they are.
 - **Sacra Ancaria** begins with five beasts of our own to ride, besides the horses: five stable keepers sell them, each in a land that suits the beast and far from where you start, for 40,000 to 50,000 gold. 28 towns and villages have more people: they sell at the market, draw water, talk, go home in the evening, and run when a monster gets in. 23 of them have more soldiers too, 133 in all: soldiers of the game's own, who fight. They are there in games already begun as well.
+- Since 0.9.8 **Sacra Ancaria** also has a mysterious merchant whose wagon stops in one of the towns now and then, six places that have been in the game since 2004 and that no door led to, drawings of buried treasure to find and dig for, *The sovereign's gold*, a quest of Underworld that was written and never began, and towns that follow the hours: a lamplighter, flocks, people who run from the rain.
 - In the two ways without mods the files of other mods stay where they are, but the game does not see them.
 
 Up to version 0.9.4.1 there were two ways, and Sacra Ancaria was called *Nuova Ancaria*: your games in it are where they were.
@@ -120,7 +123,7 @@ Each of them is sold once in a game, so take care of it. The skill Trading lower
 
 **I prefer the game's own windows.** *Options*, *Windows*, *As ever*: they are back at once.
 
-**Does it work online?** Not tested yet. For online games, for now, remove the mod or try it with friends who know, and always in Vanilla: whoever plays with you does not have the beasts of Sacra Ancaria.
+**Does it work online?** Since 0.9.8 you can host a game in the local network, in any of the four ways to play, and play in it yourself: that is as far as one PC can try it. Everyone who joins needs the same version of the mod and the same way to play. If you try it with friends, please [tell me](../../issues) how it went.
 
 **Does it work with other mods?** Yes, in *Vanilla Modded* and in *Sacra Ancaria MOD*. The launcher has a page for them, **Other mods**: it recognizes those you already have and switches each of them on and off, and it adds the ones you download (a zip, rar or 7z file: drag it in). Sacred Gear, also by kirides, starts together with our engine, as it does with SacredBild; we have not tried each of its mods. The game's own files never change, and a skin or a set of windows that you add is not covered by our pictures. Mods that bring graphics of their own (SacredBild, Ancaria Reforged, dgVoodoo2 and others) cannot run together with this one: the launcher puts them aside, and Remove puts them back. ReBorn is a game apart, with its own program: it stays as it is, without our graphics.
 
@@ -138,8 +141,7 @@ Each of them is sold once in a game, so take care of it. The skill Trading lower
 - **Editions other than the English one** have a program file of their own. The German one is accepted, and since 0.9.5 the launcher recognises the others by their code: the French and the Russian ones from GOG should work. I do not have any of them, so I have not tried them; tell me how it goes. Old disc editions whose program is protected are still refused. This has nothing to do with the language you play in.
 - **Polish, Czech, Japanese and Portuguese:** I wrote the words that are ours (options, messages, the launcher) with an AI, and no native speaker has read them yet. If something sounds wrong, please tell me.
 - **The settings panel** (a small program, next to the game) is only in Italian for now, and is installed only if you choose Italian. The options inside the game are in all nine languages.
-- **The new windows with a controller:** the arts are not where the controller looks for them. For now choose the game's own in the options.
-- **Online play** has not been tested.
+- **Online play** has been tried by one player only, on the PC that hosts the game. Nobody has joined from another PC yet. Everyone needs the same version of the mod and the same way to play. The merchant's wagon, the hidden places, the treasures, the sovereign's gold and the automatic save are off in network games.
 
 Found something else? Open an [issue](../../issues), if you can with a picture (Ctrl+B) and the file that the launcher prepares for you (**Help**, *Do you want to ask us for a hand?*): it never contains your game keys. Please never attach `Settings.cfg` yourself: they are in there.
 
@@ -162,11 +164,11 @@ Sacred was created by Ascaron. This is an unofficial fan project; all rights to 
 
 ## In italiano
 
-**Sacra Ancaria è un remaster grafico di Sacred Gold, di Bardur.** Gratis, per chi possiede il gioco: mondo ridipinto al doppio della risoluzione, luce nuova con giorno e notte, un mondo più vivo (orme nella neve, camini, foglie, temporali), mappa del mondo a tutto schermo, menu e filmati rifatti, finestre nuove per zaino, scheda, arti e mercanti (si possono spegnere), sei filtri per i colori del mondo e quattro gigabyte di memoria al posto di due.
+**Sacra Ancaria è un remaster grafico di Sacred Gold, di Bardur.** Gratis, per chi possiede il gioco: mondo ridipinto al doppio della risoluzione, luce nuova con giorno e notte, un mondo più vivo (orme nella neve e nella sabbia, raggi di sole dalle finestre, camini, foglie, temporali, gente che respira e ogni tanto dice qualcosa), mappa del mondo a tutto schermo, menu e filmati rifatti, tutte le partite salvate in una pagina con la loro foto, suoni che riecheggiano nelle grotte, finestre nuove per zaino, scheda, arti e mercanti (si possono spegnere), sei filtri per i colori del mondo e quattro gigabyte di memoria al posto di due.
 
 **Installare:** scarica **`SacraAncaria.exe`** dall'[ultima versione](../../releases/latest), aprilo e premi **Installa**. È l'unico file che ti serve: trova il gioco da solo, scarica il resto (circa 12 GB) e lo mette al suo posto. Poi premi **Gioca**. Sul desktop resta l'icona «Sacra Ancaria», per giocare, leggere le novità e aggiornare.
 
-**Quattro modi di giocare**, si sceglie nel launcher: **Vanilla** è il gioco di sempre con la grafica nuova; **Sacra Ancaria** ha in più le nostre aggiunte: cinque bestie da cavalcare, in vendita da cinque stallieri lontani dall'inizio (40-50 mila monete; dove, è scritto più su, in *Where do I buy the beasts?*), 28 fra città e villaggi pieni di gente, e 133 soldati in più, di quelli del gioco, che la difendono dai mostri. **Vanilla Modded** e **Sacra Ancaria MOD** sono le stesse due con le mod che aggiungi tu. Ogni modo tiene le sue partite. Fino alla 0.9.4.1 Sacra Ancaria si chiamava *Nuova Ancaria*: le partite sono dov'erano.
+**Quattro modi di giocare**, si sceglie nel launcher: **Vanilla** è il gioco di sempre con la grafica nuova; **Sacra Ancaria** ha in più le nostre aggiunte: cinque bestie da cavalcare, in vendita da cinque stallieri lontani dall'inizio (40-50 mila monete; dove, è scritto più su, in *Where do I buy the beasts?*), 28 fra città e villaggi pieni di gente, e 133 soldati in più, di quelli del gioco, che la difendono dai mostri. Dalla 0.9.8 ci sono anche un mercante misterioso che ogni tanto si ferma col carro in una città, sei posti che stanno nel gioco dal 2004 senza una porta per entrarci, i disegni dei tesori sepolti da trovare e scavare, *L'oro del sovrano*, una missione di Underworld scritta e mai partita, e città che seguono le ore: il lampionaio, i greggi, la gente che scappa dalla pioggia. **Vanilla Modded** e **Sacra Ancaria MOD** sono le stesse due con le mod che aggiungi tu. Ogni modo tiene le sue partite. Fino alla 0.9.4.1 Sacra Ancaria si chiamava *Nuova Ancaria*: le partite sono dov'erano.
 
 **Togliere:** nel launcher, **Aiuto** e poi **Togli**: il gioco torna esattamente com'era.
 
@@ -184,4 +186,4 @@ Sacred was created by Ascaron. This is an unofficial fan project; all rights to 
 
 **Altre mod:** il launcher riconosce quelle che hai già, le accende e le spegne, e aggiunge quelle che scarichi; valgono in Vanilla Modded e in Sacra Ancaria MOD. Non cambia mai i file del gioco.
 
-**Da sapere:** il gioco online non è ancora stato provato; con alcune armature il nuovo modello dell'elfa silvana lascia vedere il corpo attraverso (per questo resta quella del gioco, finché non scegli la nuova in **Aiuto**).
+**Da sapere:** il gioco in rete l'ha provato un giocatore solo, sul PC che ospita la partita; chi si unisce deve avere la stessa versione e la stessa modalità; con alcune armature il nuovo modello dell'elfa silvana lascia vedere il corpo attraverso (per questo resta quella del gioco, finché non scegli la nuova in **Aiuto**).

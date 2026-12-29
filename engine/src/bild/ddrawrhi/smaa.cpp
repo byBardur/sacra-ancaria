@@ -1,5 +1,6 @@
-// SMAA 1x on the NVRHI backend (smaa.h): three full-screen passes with the shaders of shaders/smaa.hlsl and the lookup
-// textures of src/bild/ddraw9/smaa (AreaTex.h, SearchTex.h).
+// SMAA 1x on the NVRHI backend (smaa.h): its three passes with the shaders of shaders/smaa.hlsl and the lookup textures of
+// src/bild/ddraw9/smaa (AreaTex.h, SearchTex.h), in the squares of the picture that hold something to smooth. With Vulkan, whose shaders are those of
+// before, in all of it.
 #include "ddrawrhi/smaa.h"
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/device.h"
@@ -22,13 +23,15 @@ namespace DDrawRhi::Smaa
     namespace
     {
         constexpr int kPresets = 3;
+        constexpr uint32_t kSquare = 32;        // pixels (smaa.hlsl's SQUARE)
 
         struct State
         {
             int ready = 0;      // 0 not tried, 1 ready, -1 unavailable
-            nvrhi::ShaderHandle edgeVS, blendVS, blendPS;
+            nvrhi::ShaderHandle edgeVS, blendVS, blendPS, copyVS, copyPS, squaresCS;
             nvrhi::ShaderHandle edgePS[kPresets], weightVS[kPresets], weightPS[kPresets];
-            nvrhi::BindingLayoutHandle layout;
+            nvrhi::BindingLayoutHandle layout, squaresLayout;
+            nvrhi::ComputePipelineHandle squaresPipeline;       // none with Vulkan
             nvrhi::BufferHandle constants;
             nvrhi::SamplerHandle linear, point;
             nvrhi::TextureHandle area, search;
@@ -44,6 +47,10 @@ namespace DDrawRhi::Smaa
             nvrhi::BindingSetHandle edgeSet[2], weightSet[2], blendSet[2];
             nvrhi::ITexture* blendTarget = nullptr;
             nvrhi::ITexture* only = nullptr;            // edgeSet's and weightSet's: where edges are looked for
+            nvrhi::TextureHandle squares;               // which squares of the picture hold any of that
+            nvrhi::FramebufferHandle colorFb;
+            nvrhi::GraphicsPipelineHandle copyPipeline;
+            nvrhi::BindingSetHandle squaresSet, copySet;
         };
         State g;
 
@@ -77,10 +84,36 @@ namespace DDrawRhi::Smaa
                 nvrhi::BindingLayoutItem::Texture_SRV(2),
                 nvrhi::BindingLayoutItem::Texture_SRV(3),
                 nvrhi::BindingLayoutItem::Texture_SRV(4),
+                nvrhi::BindingLayoutItem::Texture_SRV(5),
                 nvrhi::BindingLayoutItem::Sampler(0),
                 nvrhi::BindingLayoutItem::Sampler(1),
             };
             g.layout = dev->createBindingLayout(layout);
+            if (dev->getGraphicsAPI() == nvrhi::GraphicsAPI::D3D12)
+            {
+                g.copyVS = Rhi::createShader(T::Vertex, "CopyVS", kSmaaCopyVSDxil, kSmaaCopyVSSpirv);
+                g.copyPS = Rhi::createShader(T::Pixel, "CopyPS", kSmaaCopyPSDxil, kSmaaCopyPSSpirv);
+                g.squaresCS = Rhi::createShader(T::Compute, "SquaresCS", kSmaaSquaresCSDxil, kSmaaSquaresCSSpirv);
+                nvrhi::BindingLayoutDesc looks;
+                looks.visibility = nvrhi::ShaderType::Compute;
+                looks.bindings = {
+                    nvrhi::BindingLayoutItem::PushConstants(0, 32),
+                    nvrhi::BindingLayoutItem::Texture_SRV(1),
+                    nvrhi::BindingLayoutItem::Sampler(1),
+                    nvrhi::BindingLayoutItem::Texture_UAV(0),
+                };
+                g.squaresLayout = dev->createBindingLayout(looks);
+                if (!g.copyVS || !g.copyPS || !g.squaresCS || !g.squaresLayout)
+                {
+                    LOG("NVRHI backend: SMAA: creating its squares failed");
+                    return false;
+                }
+                g.squaresPipeline = Pipelines::get(nvrhi::ComputePipelineDesc().setComputeShader(g.squaresCS).addBindingLayout(g.squaresLayout));
+                if (!g.squaresPipeline)
+                {
+                    return false;
+                }
+            }
             g.constants = dev->createBuffer(nvrhi::utils::CreateVolatileConstantBufferDesc(32, "smaa", 64));
             g.linear = dev->createSampler(nvrhi::SamplerDesc().setAllFilters(true).setAllAddressModes(nvrhi::SamplerAddressMode::Clamp));
             g.point = dev->createSampler(nvrhi::SamplerDesc().setAllFilters(false).setAllAddressModes(nvrhi::SamplerAddressMode::Clamp));
@@ -130,6 +163,7 @@ namespace DDrawRhi::Smaa
                 nvrhi::BindingSetItem::Texture_SRV(2, t2),
                 nvrhi::BindingSetItem::Texture_SRV(3, t3),
                 nvrhi::BindingSetItem::Texture_SRV(4, t4),
+                nvrhi::BindingSetItem::Texture_SRV(5, g.squares ? g.squares.Get() : Context::whiteTexture()),
                 nvrhi::BindingSetItem::Sampler(0, g.linear),
                 nvrhi::BindingSetItem::Sampler(1, g.point),
             };
@@ -142,6 +176,17 @@ namespace DDrawRhi::Smaa
             {
                 g.edgeSet[i] = bindings(g.color, only, g.edges[1 - i]);
                 g.weightSet[i] = bindings(g.edges[i], g.area, g.search, g.weights[1 - i], only);
+            }
+            if (g.squares)
+            {
+                nvrhi::BindingSetDesc desc;
+                desc.bindings = {
+                    nvrhi::BindingSetItem::PushConstants(0, 32),
+                    nvrhi::BindingSetItem::Texture_SRV(1, only),
+                    nvrhi::BindingSetItem::Sampler(1, g.point),
+                    nvrhi::BindingSetItem::Texture_UAV(0, g.squares),
+                };
+                g.squaresSet = Context::device()->createBindingSet(desc, g.squaresLayout);
             }
             g.only = only;
         }
@@ -165,20 +210,23 @@ namespace DDrawRhi::Smaa
                     .setInitialState(renderTarget ? nvrhi::ResourceStates::RenderTarget : nvrhi::ResourceStates::ShaderResource)
                     .setKeepInitialState(true));
             };
-            for (nvrhi::ITexture* old : {g.color.Get(), g.edges[0].Get(), g.edges[1].Get(), g.weights[0].Get(), g.weights[1].Get()})
+            for (nvrhi::ITexture* old : {g.color.Get(), g.edges[0].Get(), g.edges[1].Get(), g.weights[0].Get(), g.weights[1].Get(), g.squares.Get()})
             {
                 if (old)
                 {
                     Context::forget(old);
                 }
             }
-            g.color = rt(t.format, "smaa color", false);
+            g.color = rt(t.format, "smaa color", g.squaresPipeline != nullptr);
+            g.squares = !g.squaresPipeline ? nullptr : dev->createTexture(nvrhi::TextureDesc().setWidth((t.width + kSquare - 1) / kSquare)
+                .setHeight((t.height + kSquare - 1) / kSquare).setFormat(nvrhi::Format::R8_UINT).setIsUAV(true).setDebugName("smaa squares")
+                .setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));
             for (int i = 0; i < 2; ++i)
             {
                 g.edges[i] = rt(kEdges, "smaa edges", true);
                 g.weights[i] = rt(kWeights, "smaa weights", true);
             }
-            if (!g.color || !g.edges[0] || !g.edges[1] || !g.weights[0] || !g.weights[1])
+            if (!g.color || !g.edges[0] || !g.edges[1] || !g.weights[0] || !g.weights[1] || (g.squaresPipeline && !g.squares))
             {
                 if (static uint32_t s_told = 0; s_told != (t.width << 16 | t.height))      // tried again at every frame
                 {
@@ -203,6 +251,12 @@ namespace DDrawRhi::Smaa
                 g.weightPipeline[i] = Pipelines::get(description(g.weightVS[i], g.weightPS[i]), g.weightsFb[0]->getFramebufferInfo());
             }
             g.blendPipeline = Pipelines::get(description(g.blendVS, g.blendPS), Context::framebuffer(target, nullptr)->getFramebufferInfo());
+            if (g.squares)
+            {
+                g.colorFb = dev->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(g.color));
+                g.copyPipeline = Pipelines::get(description(g.copyVS, g.copyPS), g.colorFb->getFramebufferInfo());
+                g.copySet = bindings(target, Context::whiteTexture());
+            }
             look(only);
             g.width = t.width;
             g.height = t.height;
@@ -219,7 +273,8 @@ namespace DDrawRhi::Smaa
             state.bindings = {set};
             state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(g.width), static_cast<float>(g.height)));
             cmd->setGraphicsState(state);
-            cmd->draw(nvrhi::DrawArguments().setVertexCount(3));
+            // A triangle over all of it, or two for every square (smaa.hlsl leaves out the empty ones).
+            cmd->draw(nvrhi::DrawArguments().setVertexCount(g.squares ? 6 * g.squares->getDesc().width * g.squares->getDesc().height : 3));
         }
     }
 
@@ -235,6 +290,10 @@ namespace DDrawRhi::Smaa
             Pipelines::expect(description(g.weightVS[i], g.weightPS[i]), nvrhi::FramebufferInfo().addColorFormat(kWeights));
         }
         Pipelines::expect(description(g.blendVS, g.blendPS), nvrhi::FramebufferInfo().addColorFormat(target));
+        if (g.squaresPipeline)
+        {
+            Pipelines::expect(description(g.copyVS, g.copyPS), nvrhi::FramebufferInfo().addColorFormat(target));
+        }
     }
 
     bool apply(IDirect3DDevice7* device, int preset)
@@ -250,13 +309,21 @@ namespace DDrawRhi::Smaa
         {
             return false;
         }
-        nvrhi::ITexture* moving = Luce::moving();
-        const bool fits = moving && moving->getDesc().width == target->getDesc().width && moving->getDesc().height == target->getDesc().height;
-        if (!prepare(target, fits ? moving : Context::whiteTexture()))
+        const auto fits = [target](nvrhi::ITexture* t) { return t && t->getDesc().width == target->getDesc().width && t->getDesc().height == target->getDesc().height; };
+        nvrhi::ITexture* const moving = fits(Luce::moving()) ? Luce::moving() : nullptr;
+        // Without the light: the characters are the ones that left a depth. What is painted has soft edges of its own.
+        nvrhi::ITexture* const depth = moving || !g.squaresPipeline || !fits(d->modelsDepth()) ? nullptr : d->modelsDepth();
+        if (!prepare(target, moving ? moving : depth ? depth : Context::whiteTexture()))
         {
             return false;
         }
+        if (static int s_where = -1; s_where != (moving ? 2 : depth ? 1 : 0))
+        {
+            s_where = moving ? 2 : depth ? 1 : 0;
+            LOG("NVRHI backend: SMAA: {}", moving ? "where the light says" : depth ? "where the characters are" : "all of the picture");
+        }
         preset = std::clamp(preset, 0, kPresets - 1);
+        Context::part("bordi");
         Context::Cmd* cmd = Context::commands();
         if (!g.lookupsUploaded)
         {
@@ -264,15 +331,24 @@ namespace DDrawRhi::Smaa
             cmd->writeTexture(g.search, 0, 0, searchTexBytes, SEARCHTEX_PITCH);
             g.lookupsUploaded = true;
         }
-        const float constants[8] = {1.0f / g.width, 1.0f / g.height, static_cast<float>(g.width), static_cast<float>(g.height), fits ? 1.0f : 0.0f};
+        const float constants[8] = {1.0f / g.width, 1.0f / g.height, static_cast<float>(g.width), static_cast<float>(g.height), moving ? 1.0f : 0.0f, depth ? 1.0f : 0.0f};
         cmd->writeBuffer(g.constants, constants, sizeof(constants));
-        cmd->copyTexture(g.color, nvrhi::TextureSlice(), target, nvrhi::TextureSlice());
+        if (g.squares)
+        {
+            cmd->dispatch(g.squaresPipeline, g.squaresSet, constants, sizeof(constants), g.squares->getDesc().width, g.squares->getDesc().height);
+            pass(cmd, g.copyPipeline, g.colorFb, g.copySet);
+        }
+        else
+        {
+            cmd->copyTexture(g.color, nvrhi::TextureSlice(), target, nvrhi::TextureSlice());
+        }
         const int i = g.now = 1 - g.now;
         cmd->clearTextureFloat(g.edges[i], nvrhi::AllSubresources, nvrhi::Color(0.0f));
         cmd->clearTextureFloat(g.weights[i], nvrhi::AllSubresources, nvrhi::Color(0.0f));
         pass(cmd, g.edgePipeline[preset], g.edgesFb[i], g.edgeSet[i]);
         pass(cmd, g.weightPipeline[preset], g.weightsFb[i], g.weightSet[i]);
         pass(cmd, g.blendPipeline, Context::framebuffer(target, nullptr), g.blendSet[i]);
+        Context::part("resto");
         return true;
     }
 }

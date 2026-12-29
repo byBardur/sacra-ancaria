@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -14,6 +15,9 @@ namespace Language
     // The code of the language it shows ("DE", "PT"), empty before it knows it.
     std::string code();
 
+    // That of the words on the screen, for ours beside them: the code is DE also where settings.cfg says nothing the game knows.
+    std::string ofTheWords();
+
     // Whether that is what [Game] Language asked for.
     bool wasChosen();
 
@@ -24,4 +28,5 @@ namespace Language
     // The game's text for a key ("UI_CFG_AUTOSAVE"), as the game looks it up (0x672740): the id is a hash of the key
     // in upper case. Empty before the text is loaded or for an unknown key.
     std::wstring text(const char* key);
+    std::wstring text(uint32_t id);     // ... by that hash itself
 }

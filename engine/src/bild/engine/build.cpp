@@ -7,6 +7,7 @@
 #include "perf/granny_simd.h"
 #include "perf/fast_inflate.h"
 #include "perf/texture_loader.h"
+#include "render/flights.h"
 #include "render/font_shadow.h"
 #include "perf/read_cache.h"
 #include "perf/file_cache.h"
@@ -18,15 +19,22 @@
 #include "render/frame_hooks.h"
 #include "game/movie.h"
 #include "controller/options_screen.h"
+#include "controller/saves_screen.h"
 #include "render/gpu_skin.h"
 #include "render/hidden_star.h"
 #include "render/mounts.h"
+#include "render/idlers.h"
 #include "render/saddle.h"
 #include "render/granny_async.h"
 #include "render/granny_parallel.h"
 #include "render/ground_mesh.h"
 #include "render/ground_quads.h"
 #include "game/beasts.h"
+#include "game/caravan.h"
+#include "game/doors.h"
+#include "game/treasures.h"
+#include "game/lost_quest.h"
+#include "game/script.h"
 #include "game/language.h"
 #include "diag/layout_check.h"
 #include "perf/map_cache.h"
@@ -34,6 +42,7 @@
 #include "game/screenshot.h"
 #include "diag/skin_check.h"
 #include "perf/sound_lock.h"
+#include "sound/space.h"
 #include "render/sprite_quads.h"
 #include "render/static_placeholders.h"
 #include "render/world_statics.h"
@@ -131,12 +140,12 @@ bool Sacred::resolveAddresses()
     }
     else
     {
-        // Only the language, the names of the beasts, the volume that is heard while it is set and the savegame made when the card is lost
+        // Only the language, the names of the beasts, the volume that is heard while it is set, the snow a gust raises and the savegame made when the card is lost
         // (diag/rescue.cpp) use these; a build without them (SacredClosedNet.exe) just does not get it.
         const size_t optionalMissing = Sig::resolve(kOptionalAddressSigs);
         if (optionalMissing)
         {
-            LOG("{} optional addresses not found: the language setting, the names of the beasts, the volume while it is set or the savegame when the card is lost stay off", optionalMissing);
+            LOG("{} optional addresses not found: the language setting, the names of the beasts, the volume while it is set, the page of the savegames, the snow a gust raises or the savegame when the card is lost stay off", optionalMissing);
         }
     }
     if (missing)
@@ -170,6 +179,7 @@ void Sacred::installHooks()
     Zoom::install();
     WorldLabels::install();
     OptionsScreen::install();
+    SavesScreen::install();
     Movie::install();
     FastInflate::install();
     TextureLoader::install();
@@ -178,6 +188,7 @@ void Sacred::installHooks()
     MapCache::install();
     StaticPlaceholders::install();   // after MapCache: hooks recordCache itself only without it
     SoundLock::install();
+    Space::install();
     Silence::install();
     GroundQuads::install();
     SpriteQuads::install();
@@ -185,10 +196,13 @@ void Sacred::installHooks()
     GrannySimd::install();
     GpuSkin::install();
     GrannyParallel::install();
+    Idlers::install();
     SkinCheck::install();
     Language::install();
     Beasts::install();
+    Caravan::install();
     Mounts::install();
+    Flights::install();
     if (Patch::commit())
     {
         LOG("Game hooks installed");
@@ -198,6 +212,10 @@ void Sacred::installHooks()
     HiddenStar::install();
     Pets::install();
     WorldLight::install();      // after the ground's, the static objects' and the water's
+    GameScript::install();
+    Doors::install();
+    Treasures::install();
+    LostQuest::install();
     TitlePage::install();
     MenuPages::install();
     WorldMap::install();

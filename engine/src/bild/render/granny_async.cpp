@@ -1,5 +1,6 @@
 #include "granny_async.h"
 #include "diag/d3d_stats.h"
+#include "render/idlers.h"
 #include "render/saddle.h"
 #include "settings/config/debug.h"
 #include "settings/config/display.h"
@@ -98,6 +99,7 @@ namespace
     void startJob(void* handle, double seconds)
     {
         Saddle::before();
+        Idlers::before(seconds);
         g_jobHandle = handle;
         g_jobSeconds = seconds;
         g_total += seconds;
@@ -275,7 +277,7 @@ double GrannyAsync::advanced()
     }
     waitIdle(reinterpret_cast<uintptr_t>(_ReturnAddress()));
     std::scoped_lock lock(g_aheadLock);
-    return g_total;
+    return g_total + g_owed;    // the game has moved its people by what the poses are still owed, too
 }
 
 void GrannyAsync::onFrame()

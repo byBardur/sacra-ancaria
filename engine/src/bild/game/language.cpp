@@ -325,7 +325,7 @@ void Language::install()
     if (!Addr::textTableAllocCall || !Addr::cTextTable_load.address)
     {
         LOG("Language: this build loads its text from files itself; the text stays the game's");
-        if (Addr::cTextTable_load.address && Addr::g_language.address && !chosen().empty())
+        if (Addr::cTextTable_load.address && Addr::g_language.address)      // it reads the file, we only learn where it is then
         {
             Patch::hook(g_origLoadText, Addr::cTextTable_load, &hookLoadText, "cTextTable_load");
         }
@@ -360,14 +360,7 @@ int Language::ofOurs(std::string_view code)
 
 std::wstring Language::text(const char* key)
 {
-    const cTextTable* table = g_textTable.load();
-    if (!table || !key)
-    {
-        return {};
-    }
-    const uint8_t* data = table->data;
-    const uint32_t size = table->size;
-    if (!data || size < 4)
+    if (!key)
     {
         return {};
     }
@@ -382,7 +375,18 @@ std::wstring Language::text(const char* key)
         }
         id = static_cast<uint32_t>(static_cast<int32_t>(ch + id * 0x71u) % 0x3B9AC9F7);
     }
-    id &= 0x7FFFFFFF;
+    return text(id & 0x7FFFFFFF);
+}
+
+std::wstring Language::text(uint32_t id)
+{
+    const cTextTable* table = g_textTable.load();
+    const uint8_t* const data = table ? table->data : nullptr;
+    const uint32_t size = table ? table->size : 0;
+    if (!data || size < 4)
+    {
+        return {};
+    }
     uint32_t count;
     std::memcpy(&count, data, 4);
     count = std::min(count, (size - 4) / 16);
@@ -414,4 +418,20 @@ std::wstring Language::text(const char* key)
         }
     }
     return {};
+}
+
+// The language of the words on the screen, for ours beside them. The game's code is DE also where settings.cfg is missing or names
+// none of its codes, while the text is the exe's own, whatever that is: so its word for cancelling says it, where it is a known one.
+std::string Language::ofTheWords()
+{
+    const std::string code = Language::code();
+    const std::wstring cancel = text("UI_CANCEL"), high = text("UI_CFG_HIGH");
+    if (cancel.empty() || wasChosen())
+    {
+        return code;
+    }
+    const auto begins = [](const std::wstring& word, std::wstring_view a) { return _wcsnicmp(word.c_str(), a.data(), a.size()) == 0; };
+    return begins(cancel, L"Annull") ? "IT" : begins(cancel, L"Annul") ? "FR" : begins(cancel, L"Cancela") ? "ES" : begins(cancel, L"Cancel") ? "US"
+        : begins(cancel, L"Abbr") || begins(high, L"Hoch") ? "DE" : begins(cancel, L"Anuluj") ? "PL" : begins(cancel, L"M\u00E9g") ? "HU"
+        : begins(cancel, L"\u041E\u0442\u043C") ? "RU" : begins(cancel, L"Zru") || begins(cancel, L"Storno") ? "CZ" : code == "DE" ? "US" : code;
 }

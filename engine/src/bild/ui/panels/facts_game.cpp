@@ -203,9 +203,9 @@ namespace Panels
         }
 
         // What the game says of a thing or a horse: made by its own functions, into a string on its own memory, which gets it back. How long; -1: it failed.
-        enum class Say : uint8_t { Thing, Horse };
+        enum class Say : uint8_t { Thing, Inside, Horse };
         wchar_t g_said[8192];
-        int say(Say what, uintptr_t about)
+        int say(Say what, uintptr_t about, void* record = nullptr)
         {
             __try
             {
@@ -219,10 +219,12 @@ namespace Panels
                 switch (what)
                 {
                 case Say::Thing:
+                case Say::Inside:
                 {
-                    // The virtual function 17 of an item; 0x5F: everything the label under the pointer has.
+                    // The virtual function 17 of an item; 0x5F: everything the label under the pointer has. 0x30: only what a record adds, `record` being one of those
+                    // of its sockets; no name, no price, nothing of the thing's own.
                     using Label = void(__fastcall*)(void* self, void* edx, void* out, void* record, uint32_t a, uint32_t parts);
-                    reinterpret_cast<Label>((*reinterpret_cast<void***>(about))[17])(reinterpret_cast<void*>(about), nullptr, text, nullptr, 0, 0x5F);
+                    reinterpret_cast<Label>((*reinterpret_cast<void***>(about))[17])(reinterpret_cast<void*>(about), nullptr, text, record, 0, what == Say::Thing ? 0x5F : 0x30);
                     break;
                 }
                 case Say::Horse:
@@ -885,10 +887,24 @@ namespace Panels
                 return found;
             }
 
-            // The label doesn't say what it is called. That is the text of its kind: there are six of six levels each, three for weapons and three for armour.
+            // The smith's arts: six of six levels each, three for weapons and three for armour. In a socket of armour the game keeps the one for weapons: here it
+            // is called what he calls it.
+            static constexpr uint32_t kWorks[2][3] = {{8000, 8020, 8030}, {8010, 8036, 8042}};
+            static uint32_t workIn(uint32_t type, bool armour)
+            {
+                for (size_t i = 0; armour && i < std::size(kWorks[0]); ++i)
+                {
+                    if (type >= kWorks[0][i] && type < kWorks[0][i] + 6)
+                    {
+                        return kWorks[1][i] + type - kWorks[0][i];
+                    }
+                }
+                return type;
+            }
+
+            // The label doesn't say what it is called. That is the text of its kind.
             void hearWork(int button, bool armour, std::wstring_view label)
             {
-                constexpr uint32_t kFirst[2][3] = {{8000, 8020, 8030}, {8010, 8036, 8042}};
                 const size_t i = static_cast<size_t>(button);
                 const uint32_t is = mark(label.data(), label.size() * sizeof(wchar_t)) + armour;
                 if (button < 0 || button > 2 || (m_workMarks[i] == is && !m_works[i].name.empty()))
@@ -904,7 +920,7 @@ namespace Panels
                     level = l.label == levelWord ? static_cast<int>(std::wcstol(l.value.c_str(), nullptr, 10)) : level;
                 }
                 Thing work;
-                work.type = kFirst[armour][i] + static_cast<uint32_t>(std::clamp(level, 1, 6) - 1);
+                work.type = kWorks[armour][i] + static_cast<uint32_t>(std::clamp(level, 1, 6) - 1);
                 describeWork(work, label, word(work.type), to, {levelWord, lowest});
                 setRight(work.lines);
                 if (!work.lines.empty())
@@ -1263,11 +1279,42 @@ namespace Panels
                     kept.thing.socketsTaken = 0;
                     describe(kept.thing, {g_said, static_cast<size_t>(n)}, word(Panels::Game::Price));
                     setRight(kept.thing.lines);
+                    tellInside(kept.thing, o);
                 }
                 else if (!m_failed)
                 {
                     m_failed = true;
                     LOG("Panels: the game's label of thing {} (type {}) can't be read", kept.thing.id, kept.thing.type);
+                }
+            }
+
+            // Of what lies in a socket the game keeps its type and its values: it draws the one, and adds the others to those of the thing.
+            void tellInside(Thing& t, uintptr_t o)
+            {
+                t.inside.clear();
+                uintptr_t records[2] = {};
+                read(o + kItemInside, records);
+                for (uintptr_t at = records[0]; at && at + kValuesSize <= records[1] && t.inside.size() < t.sockets.size(); at += kValuesSize)
+                {
+                    uint8_t record[kValuesSize];
+                    const uint32_t type = copy(record, at, sizeof(record)) ? in<uint32_t>(record, 0) : 0;
+                    if (!type || !typeAt(type))
+                    {
+                        continue;
+                    }
+                    Inside inside;
+                    inside.type = type;
+                    inside.kind = kindOf(type);
+                    sizeOf(type, inside.wide, inside.high);
+                    inside.name = word(workIn(type, t.kind != Kind::Weapon));
+                    if (const int n = say(Say::Inside, o, record); n > 0)
+                    {
+                        note(Config::debug.uiTrace ? Fmt::format("a thing of type {} in {}", type, t.id).c_str() : "", {g_said, static_cast<size_t>(n)});
+                        inside.lines = lines({g_said, static_cast<size_t>(n)});
+                        std::erase_if(inside.lines, [](const Line& l) { return l.label.empty() && l.value.empty(); });
+                        setRight(inside.lines);
+                    }
+                    t.inside.push_back(std::move(inside));
                 }
             }
 
@@ -1762,6 +1809,57 @@ namespace Panels
         return stalls;
     }
 
+    std::vector<Live::Lasting> Live::lasting(int& kind)
+    {
+        // The stats of a creature hold what works on it: records of 0x20 bytes, each with what it is, how much, the seconds left (less than 0: for good) and the art it
+        // comes from. An art may have more than one.
+        constexpr uintptr_t kAll = 0x11A, kEach = 0x20, kLeft = 0x18, kArt = 0x1C;
+        std::vector<Lasting> out;
+        const uintptr_t hero = heroObject();
+        uintptr_t range[2] = {};
+        kind = hero ? static_cast<int>(get<uint32_t>(hero + kObjectType)) : 0;
+        if (!hero || !read(hero + kBlock + kAll, range) || !range[0] || range[1] < range[0] || (range[1] - range[0]) % kEach || range[1] - range[0] > 128 * kEach)
+        {
+            return out;
+        }
+        const std::vector<std::vector<int>>& pages = artRows(kind);
+        static std::string s_told;
+        std::string told;
+        for (uintptr_t at = range[0]; at < range[1]; at += kEach)
+        {
+            const float left = get<float>(at + kLeft);
+            const int id = static_cast<int>(get<uint32_t>(at + kArt)), art = pageArt(id);
+            if (Config::debug.uiTrace)
+            {
+                told += Fmt::format(" {}/{}/{}/{:.2f}", id, get<int>(at), get<int>(at + 4), get<float>(at + 0x14)) + (left > 0.0f ? "" : " for good");
+            }
+            if (!(left > 0.0f) || left > 36000.0f || std::none_of(pages.begin(), pages.end(), [&](const std::vector<int>& r) { return std::find(r.begin(), r.end(), art) != r.end(); }))
+            {
+                continue;
+            }
+            const auto there = std::find_if(out.begin(), out.end(), [&](const Lasting& l) { return l.art == art; });
+            if (there == out.end())
+            {
+                out.push_back({art, left});
+            }
+            else
+            {
+                there->left = std::max(there->left, left);
+            }
+        }
+        if (told != s_told)
+        {
+            s_told = told;
+            std::string seconds;
+            for (const Lasting& l : out)
+            {
+                seconds += Fmt::format(" {} for {:.1f} s", l.art, l.left);
+            }
+            LOG("Panels: works on the hero (art/what/how much):{}; shown:{}", told, seconds);
+        }
+        return out;
+    }
+
     const void* Live::tabsOfMaster(const void* window)
     {
         const uintptr_t sheet = window ? get<uintptr_t>(reinterpret_cast<uintptr_t>(window) + 0x154) : 0, tabs = sheet ? get<uintptr_t>(sheet + 0x78) : 0;
@@ -2046,16 +2144,17 @@ namespace Panels
 
     bool Live::figure(IDirect3DDevice7* device, const Thing& thing, float x, float y, float w, float h)
     {
-        const uintptr_t item = object(thing.id);
-        if (!device || !item || w <= 0.0f || h <= 0.0f)
+        // What lies in a socket is no object any more: a type and no number.
+        const uintptr_t item = thing.id ? object(thing.id) : 0;
+        if (!device || (thing.id ? !item : !thing.type) || w <= 0.0f || h <= 0.0f)
         {
             return false;
         }
         // In the backpack a thing has models of its own, once the game has shown that; what is worn has the window's that shows it.
-        const uint32_t loaded = get<uint32_t>(item + 0x08), flags = get<uint32_t>(item + kObjectFlags);
-        uint32_t models[2] = {get<uint32_t>(item + 0x40), get<uint32_t>(item + 0x44)};
-        const bool own = loaded & 0x80 && flags & 1u << 26, shown = g_game.wornModels(thing.id, models);
-        const bool ours = !own && !shown && thing.kind == Kind::Rune && modelsFor(thing.type, g_game.tick(), models);
+        const uint32_t loaded = item ? get<uint32_t>(item + 0x08) : 0, flags = item ? get<uint32_t>(item + kObjectFlags) : 0;
+        uint32_t models[2] = {item ? get<uint32_t>(item + 0x40) : 0, item ? get<uint32_t>(item + 0x44) : 0};
+        const bool own = loaded & 0x80 && flags & 1u << 26, shown = item && g_game.wornModels(thing.id, models);
+        const bool ours = !own && !shown && (!item || thing.kind == Kind::Rune) && modelsFor(thing.type, g_game.tick(), models);
         static std::vector<uint32_t> s_told;
         if (const uint32_t told = thing.id * 8 + (ours ? 4 : 0) + (own ? 2 : 0) + shown; Config::debug.uiTrace && s_told.size() < 200 && std::find(s_told.begin(), s_told.end(), told) == s_told.end())
         {
@@ -2069,6 +2168,6 @@ namespace Panels
         }
         const float scale = std::min(w / (static_cast<float>(thing.wide) * 32.0f), h / (static_cast<float>(thing.high) * 32.0f));
         Snapshot snapshot(device);
-        return drawModel(device, models, thing.type, get<uint32_t>(item + 0xB0) & 0xF00000, static_cast<int>(std::lround(x + w * 0.5f)), static_cast<int>(std::lround(y + h * 0.5f)), scale);
+        return drawModel(device, models, thing.type, item ? get<uint32_t>(item + 0xB0) & 0xF00000 : 0, static_cast<int>(std::lround(x + w * 0.5f)), static_cast<int>(std::lround(y + h * 0.5f)), scale);
     }
 }

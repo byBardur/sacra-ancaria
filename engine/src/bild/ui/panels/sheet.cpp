@@ -1,5 +1,6 @@
 #include "ui/panels/windows.h"
 #include "ui/panels/curves.h"
+#include <span>
 
 // The hero's sheet: attributes and skills together, what he wears, the numbers of the battle.
 namespace Panels
@@ -18,19 +19,68 @@ namespace Panels
         constexpr Heights kTight = {38.0f, 77.0f, 119.0f, 29.0f, 210.0f, 254.0f, 352.0f, 713.0f - kTightUp, 1101.0f, 1287.0f, false};
         constexpr Style kPale = kText.in(Ink::Pale);
 
+        // Where the game's own window has the places of each hero: what he wears it draws there itself.
         struct Slot
         {
-            Piece piece;
-            float x, y, w, h;
             Place place;
+            float x, y;
         };
-        constexpr Slot kSlots[] = {
-            {Piece::SlotHelmet, 2050, 740, 120, 120, Place::Head}, {Piece::SlotShoulders, 1900, 870, 120, 120, Place::Shoulders}, {Piece::SlotArmor, 2050, 878, 120, 180, Place::Body},
-            {Piece::SlotAmulet, 2200, 882, 60, 60, Place::Amulet1}, {Piece::SlotAmulet, 2260, 882, 60, 60, Place::Amulet2}, {Piece::SlotRing, 2200, 953, 60, 60, Place::Ring1},
-            {Piece::SlotRing, 2260, 953, 60, 60, Place::Ring2}, {Piece::SlotRing, 2200, 1024, 60, 60, Place::Ring3}, {Piece::SlotRing, 2260, 1024, 60, 60, Place::Ring4},
-            {Piece::SlotGloves, 1900, 1001, 120, 60, Place::Gloves}, {Piece::SlotBoots, 1900, 1077, 120, 120, Place::Feet}, {Piece::SlotLegs, 2050, 1077, 120, 120, Place::Legs},
-            {Piece::SlotBelt, 2200, 1137, 120, 60, Place::Belt},
+        constexpr Slot kSeraphim[] = {
+            {Place::Head, 2050, 740}, {Place::Shoulders, 2200, 740}, {Place::Body, 1900, 878}, {Place::Wings, 2050, 878}, {Place::Amulet1, 2260, 867}, {Place::Ring1, 2260, 938},
+            {Place::Ring2, 2260, 1006}, {Place::Arms, 1900, 1077}, {Place::Feet, 2050, 1077}, {Place::Belt, 2200, 1077},
         };
+        constexpr Slot kGladiator[] = {
+            {Place::Head, 2050, 740}, {Place::Shoulders, 2200, 740}, {Place::Arms, 1900, 870}, {Place::Body, 2050, 878}, {Place::Amulet1, 2230, 882}, {Place::Ring1, 2200, 953},
+            {Place::Ring2, 2260, 953}, {Place::Gloves, 1900, 1001}, {Place::Feet, 1900, 1077}, {Place::Legs, 2050, 1077}, {Place::Belt, 2200, 1077},
+        };
+        // The Battle Mage and the Wood Elf.
+        constexpr Slot kMage[] = {
+            {Place::Head, 2050, 740}, {Place::Arms, 1900, 870}, {Place::Body, 2050, 878}, {Place::Amulet1, 2200, 882}, {Place::Amulet2, 2260, 882}, {Place::Ring1, 2200, 953},
+            {Place::Ring2, 2260, 953}, {Place::Ring3, 2200, 1024}, {Place::Ring4, 2260, 1024}, {Place::Gloves, 1900, 1001}, {Place::Feet, 1900, 1077}, {Place::Legs, 2050, 1077},
+            {Place::Belt, 2200, 1137},
+        };
+        // The Dark Elf, the Vampiress and the Daemon.
+        constexpr Slot kDarkElf[] = {
+            {Place::Head, 2050, 740}, {Place::Shoulders, 2200, 740}, {Place::Arms, 1900, 870}, {Place::Body, 2050, 878}, {Place::Amulet1, 2230, 882}, {Place::Ring1, 2200, 953},
+            {Place::Ring2, 2260, 953}, {Place::Ring3, 2200, 1024}, {Place::Ring4, 2260, 1024}, {Place::Gloves, 1900, 1001}, {Place::Feet, 1900, 1077}, {Place::Legs, 2050, 1077},
+            {Place::Belt, 2200, 1137},
+        };
+        constexpr Slot kDwarf[] = {
+            {Place::Head, 2050, 740}, {Place::Cannon, 2200, 740}, {Place::Shoulders, 1900, 870}, {Place::Body, 2050, 878}, {Place::Amulet1, 2200, 987}, {Place::Amulet2, 2260, 987},
+            {Place::Ring1, 2200, 1051}, {Place::Ring2, 2260, 1051}, {Place::Ring3, 2200, 1115}, {Place::Ring4, 2260, 1115}, {Place::Gloves, 1900, 1001}, {Place::Feet, 1900, 1077},
+            {Place::Belt, 2050, 1077},
+        };
+
+        std::span<const Slot> slotsOf(int hero)
+        {
+            switch (hero)
+            {
+            case 1: return kSeraphim;
+            case 2: return kGladiator;
+            case 3: case 5: return kMage;
+            case 8: return kDwarf;
+            default: return kDarkElf;
+            }
+        }
+
+        Piece pieceOf(Place place, int hero)
+        {
+            switch (place)
+            {
+            case Place::Head: return Piece::SlotHelmet;
+            case Place::Body: return Piece::SlotArmor;
+            case Place::Belt: return hero <= 2 ? Piece::SlotBeltWide : Piece::SlotBelt;
+            case Place::Cannon: return Piece::SlotBelt;         // the game has no picture of its own for that, and takes this one
+            case Place::Feet: return Piece::SlotBoots;
+            case Place::Gloves: return Piece::SlotGloves;
+            case Place::Arms: return Piece::SlotArms;
+            case Place::Amulet1: case Place::Amulet2: return Piece::SlotAmulet;
+            case Place::Shoulders: return Piece::SlotShoulders;
+            case Place::Legs: return Piece::SlotLegs;
+            case Place::Wings: return Piece::SlotWings;
+            default: return Piece::SlotRing;
+            }
+        }
 
         void title(const std::wstring& word, float y)
         {
@@ -160,12 +210,15 @@ namespace Panels
         Draw::piece(Piece::ChainLeft, 1922.0f, at.worn + 6.0f);
         Draw::piece(Piece::SteelTopLeft, kX, at.worn);
         Draw::piece(Piece::SteelTopRight, kX + kWide - 75.0f, at.worn);
-        for (const Slot& s : kSlots)
+        for (const Slot& s : slotsOf(hero->kind))
         {
             const uint32_t id = source.wornAt(s.place);
+            const Thing* const lies = id ? source.thing(id) : nullptr;
+            const Piece piece = pieceOf(s.place, hero->kind);
+            const PieceAt& size = kPieces[static_cast<size_t>(piece)];
             const float top = s.y + at.worn - kTall.worn;
-            Draw::piece(s.piece, s.x, top, 0.0f, 0.0f, id ? 0x4DFFFFFF : 0xD9FFFFFF);
-            Zones::add(Spot::Worn, static_cast<int>(s.place), s.x, top, s.w, s.h);
+            Draw::piece(piece, s.x, top, 0.0f, 0.0f, id && !(lies && lies->ofHisOwn()) ? 0x4DFFFFFF : 0xD9FFFFFF);
+            Zones::add(Spot::Worn, static_cast<int>(s.place), s.x, top, static_cast<float>(size.w), static_cast<float>(size.h));
         }
 
         // The numbers of the battle.

@@ -134,6 +134,10 @@ namespace DDrawRhi
         // The serial of the submission that takes what is being recorded now, and whether the GPU is done with one. Lock held.
         uint64_t recordingSerial();
         bool serialDone(uint64_t serial);
+        // For tools/esplora's --passi: what the parts of a frame take on the card. From here on it is `name`'s, up to the next one; nullptr: nobody's.
+        void part(const char* name);
+        void timeParts(bool on);
+        std::vector<std::pair<std::string, float>> parts();     // milliseconds, the mean so far
         // Executes what is recorded; with `wait`, also waits until the GPU is idle (read-backs). Lock held.
         void flush(bool wait);
 

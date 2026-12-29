@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <vector>
 
 struct IDirect3DDevice7;
 struct IDirectDrawSurface7;
@@ -56,6 +57,20 @@ namespace Panels
 
     // The window's. A click on its way to one of the manager's objects: true, it was ours, and `result` is what to answer.
     bool event(const UiWindows::Owner& owner, Sacred::cEvent* event, uint32_t& result);
+    // For the controller, which goes from place to place instead of pointing: those of ours, in the screen's pixels.
+    struct Stop
+    {
+        float left, top, right, bottom;
+    };
+    std::vector<Stop> stops();
+    // ... the label of a page of the backpack (0 backpack, 1 arts, 2 combos). False: it isn't ours, or isn't there.
+    bool packTab(int page, float& x, float& y);
+    // ... in our pages of the book: the entry `step` places from the one it is open at; its leaf to turn; the plus beside that entry.
+    enum class InBook : uint8_t { NotOurs, Nothing, There };
+    InBook bookEntry(int step, float& x, float& y);
+    InBook bookLeaf(float& x, float& y);
+    InBook bookPlus(float& x, float& y);
+
     // A place on the screen, in its pixels, that belongs to one of ours: the world below isn't pointed at.
     bool covers(int x, int y);
     // A click on its way to the world that is none of its business.

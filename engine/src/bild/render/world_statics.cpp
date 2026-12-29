@@ -13,22 +13,26 @@
 // operands (Resolution's screen size and center) are the ones read.
 #include "world_statics.h"
 #include "device_proxy.h"
+#include "far_tiles.h"
 #include "world_light.h"
 #include "ddrawrhi/device.h"
 #include "ddrawrhi/moves.h"
 #include "ddrawrhi/surface.h"
 #include "render/crowd.h"
 #include "render/opened.h"
+#include "render/sunbeams.h"
 #include "render/panes.h"
 #include "render/shoal.h"
 #include "engine/sacred_addr.h"
 #include "sacred/render.h"
+#include "sacred/world.h"
 #include "settings/config/ddraw.h"
 #include "settings/config/render.h"
 #include "log.h"
 #include "patch.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -253,6 +257,12 @@ namespace
     constexpr double kOpens = 180.0;            // milliseconds
     constexpr float kLeft = 0.10f;              // of a drawing, in the middle
     constexpr uint32_t kOpensAlpha = 0xFE;
+    // ... and with one up to 250 that no more than that of it is there yet, or still (FarTiles::there).
+    uint32_t coming(uint32_t color, float there)
+    {
+        return there >= 1.0f ? color : static_cast<uint32_t>(std::clamp(250.0f * there + 0.5f, 1.0f, 250.0f)) << 24 | (color & 0xFFFFFF);
+    }
+    float g_there = 1.0f;       // of the object that is being drawn
 
     // Whether a piece between these corners (pixels of the frame) opens anywhere. Before the first one at a circle the light keeps what lies behind it.
     bool opens(float left, float top, float right, float bottom, float reach, DeviceProxy* proxy)
@@ -475,6 +485,321 @@ namespace
         proxy->SetRenderState(static_cast<D3DRENDERSTATETYPE>(Moves::kState), 0);
     }
 
+    // A house the hero is in shows no front, and its open door goes on lighting the ground before it (panes.h), as before he went in: the lamps of its
+    // rooms stay in there (Luce::Lamp::room). x, y: where the static of the room's
+    // piece stands, from the middle of the view.
+    void frontDoors(uint32_t number, int32_t placeX, int32_t placeY, float x, float y, float halfW, float halfH, float z)
+    {
+        Panes::Front fronts[Panes::kFronts];
+        for (size_t i = 0, count = Panes::fronts(number, placeX, placeY, fronts); i < count; ++i)
+        {
+            const Panes::Front& f = fronts[i];
+            Panes::Pane panes[Panes::kMost];
+            const size_t glazed = Panes::of(f.number, f.x, f.y, panes);
+            if (Panes::Door d; Panes::door(f.number, d) && d.pane < glazed)
+            {
+                const float left = (x + static_cast<float>(f.x - placeX) + f.left) / z + halfW, top = (y + static_cast<float>(f.y - placeY) + f.top) / z + halfH;
+                WorldLight::doorway(left + d.x0 / z, top + d.y0 / z, left + d.x1 / z, top + d.y1 / z, d.height / z, d.sill / z, d.wall / z,
+                    f.whole ? 1.0f - panes[d.pane].dark : panes[d.pane].dark - 1.0f);
+            }
+        }
+    }
+
+    // The game counts what is on an upper storey from the cells of the ground floor, far lower than it draws it, and the light that goes with the hero,
+    // who is where he is drawn, hardly reached the walls up there. The light counts all of the open storey from its own floor: how high that one is, the
+    // game's pixels, and in which frame it was seen.
+    struct Storey
+    {
+        float height;
+        uint32_t when;
+    };
+    Storey g_storey = {};
+    float above()
+    {
+        return g_storey.when + 1 >= Moves::frame() ? g_storey.height : 0.0f;
+    }
+
+    // The storeys of its building a static belongs to, a bit each. Without the first bit it is seen only while the hero is in there: rooms, and what
+    // stands in them.
+    uint16_t storeys(const uint8_t* record)
+    {
+        return static_cast<uint16_t>(record[0x2B] | record[0x2C] << 8);
+    }
+    bool roomOnly(uint16_t mask)
+    {
+        return mask && !(mask & 1);
+    }
+
+    // What the light gets to know about a drawing beside its place.
+    uint32_t volumeOf(uint32_t index, const DDrawRhi::AncariaPack::Drawing& what, bool house)
+    {
+        return !house && what.what & DDrawRhi::AncariaPack::Drawing::Lantern ? WorldLight::kWarm
+            : !house && WorldLight::bare(index) ? WorldLight::bare(index) : WorldLight::volume(index, what);
+    }
+
+    // What a house hides while the hero is in it: the game draws its rooms in place of its front, its roof and its doors. All that still stands there, and by
+    // day the grass before the house lost its shadow at the first step inside. So the light gets it all the same, its shape alone (Luce::kHidden), and with
+    // that throws the shadows on what is outside (luce.hlsl, Chiusa). What stands before such a piece is drawn there too: the game goes by its own order, not
+    // by where a thing meets the ground, and only that order tells what covers what.
+    struct Hidden
+    {
+        int32_t x, y, sprite;       // its place, the world's pixels; its descriptor
+        double row;                 // its tile's, likewise
+        uint8_t list;               // the game draws what lies on the ground first, then what stands, then what lies over it
+        bool seen;                  // no house hides it: only there to cover those before it
+        bool built;                 // the game's flag for a piece of a building
+        float left, top, right, bottom;     // the drawing, from its place
+    };
+    struct Hides
+    {
+        std::vector<Hidden> pieces;
+        std::vector<std::pair<uint32_t, bool>> houses;      // those about, by their numbers; is it open?
+        const void* map = nullptr;
+        int64_t column = 0, row = 0;    // where the view was
+        float zoom = 0.0f;
+        uint32_t looked = 0, frame = ~0u;
+    };
+    Hides g_hides;
+
+    // Is that house open? One whose number the game doesn't know isn't.
+    bool open(const cMapData* map, uint32_t number)
+    {
+        return map->houses && number < static_cast<size_t>(map->housesEnd - map->houses) && map->houses[number].storey != 1;
+    }
+
+    // A static's quads (of a door that stirs, its first picture's), as draw() reads them. nullptr: none.
+    const float* quadsOf(int32_t sprite, uint32_t& index, uint32_t& count)
+    {
+        const uint8_t* const desc = g.sprite(*g.sprites, sprite);
+        index = desc ? *reinterpret_cast<const uint32_t*>(desc + 0x10) : 0;
+        void* const frames = index ? g.frames() : nullptr;
+        const uint32_t* const n = frames ? g.frame(frames, index) : nullptr;
+        const float* const q = n && *n ? g.frameQuads(frames, index) : nullptr;
+        count = q ? *n : 0;
+        return q ? q + 4 : nullptr;
+    }
+
+    // Looks for the pieces around the view. Seldom: the houses stay where they are.
+    void lookForHidden(const cWorldView* view, double midX, double midY, float z)
+    {
+        Hides& h = g_hides;
+        h.pieces.clear();
+        h.houses.clear();
+        cMapData* const map = view->mapData;
+        const auto number = [](const uint8_t* record, size_t at) { uint32_t v; std::memcpy(&v, record + at, sizeof(v)); return v; };
+        struct Anchor
+        {
+            int32_t column, row;
+            bool open;
+        };
+        static std::vector<Anchor> s_anchors;
+        s_anchors.clear();
+        const auto isOpen = [&](const Tile& tile, int32_t column, int32_t row) {
+            if (!(tile.marks & 1))
+            {
+                return false;
+            }
+            column += tile.houseColumn;
+            row += tile.houseRow;
+            for (const Anchor& a : s_anchors)
+            {
+                if (a.column == column && a.row == row)
+                {
+                    return a.open;
+                }
+            }
+            // Of the objects there one is the house.
+            const Tile* const stands = view->tileAt(column, row);
+            uint32_t id = stands && stands->marks & 1 ? stands->statics : 0;
+            bool found = false;
+            for (int k = 0; id && k < 256; ++k)
+            {
+                const auto* const record = static_cast<const uint8_t*>(g.staticObject(map, id));
+                if (!record)
+                {
+                    break;
+                }
+                if (number(record, 0x08) & 0x10)
+                {
+                    const uint32_t its = number(record, 0x27);
+                    found = open(map, its);
+                    h.houses.emplace_back(its, found);
+                    break;
+                }
+                id = number(record, 0x1F);
+            }
+            s_anchors.push_back({column, row, found});
+            return found;
+        };
+        // The tiles of a stretch of the world in the game's order. d: how far down, 24 of the world's pixels each; e: how far to the right, 48.
+        struct Stretch
+        {
+            int top, bottom, left, right;
+        };
+        const auto each = [&](const Stretch& s, auto&& what) {
+            for (int d = s.top; d <= s.bottom; ++d)
+            {
+                for (int e = s.left + ((s.left + d) & 1); e <= s.right; e += 2)
+                {
+                    const int column = (d + e) / 2, row = (d - e) / 2;
+                    if (const Tile* const tile = view->tileAt(column, row))
+                    {
+                        what(*tile, column, row, d, e);
+                    }
+                }
+            }
+        };
+        // A piece hangs on a tile near its foot: over that it may be as high as a tower, and half a hall wide.
+        constexpr int kAside = 10, kAbove = 10, kBelow = 40;
+        const WorldLight::Edges& edges = WorldLight::edges();
+        const double halfW = 0.5 * **g.width, halfH = 0.5 * **g.height;
+        const Stretch all = {static_cast<int>(std::floor((midY - (halfH + edges.top) * z) / 24.0)) - kAbove, static_cast<int>(std::ceil((midY + (halfH + edges.bottom) * z) / 24.0)) + kBelow,
+            static_cast<int>(std::floor((midX - (halfW + edges.left) * z) / 48.0)) - kAside, static_cast<int>(std::ceil((midX + (halfW + edges.right) * z) / 48.0)) + kAside};
+        Stretch its = {INT_MAX, INT_MIN, INT_MAX, INT_MIN};
+        each(all, [&](const Tile& tile, int column, int row, int d, int e) {
+            if (isOpen(tile, column, row))
+            {
+                its = {std::min(its.top, d), std::max(its.bottom, d), std::min(its.left, e), std::max(its.right, e)};
+            }
+        });
+        if (its.top > its.bottom)
+        {
+            return;
+        }
+        its = {std::max(its.top - kAbove, all.top), std::min(its.bottom + kBelow, all.bottom), std::max(its.left - kAside, all.left), std::min(its.right + kAside, all.right)};
+        static std::vector<Hidden> s_found;
+        s_found.clear();
+        each(its, [&](const Tile& tile, int column, int row, int d, int) {
+            const bool opened = isOpen(tile, column, row), house = (tile.marks & 1) != 0;
+            uint32_t id = tile.statics;
+            for (int k = 0; id && k < 256; ++k)
+            {
+                const auto* const record = static_cast<const uint8_t*>(g.staticObject(map, id));
+                if (!record)
+                {
+                    break;
+                }
+                const uint32_t has = number(record, 0x08);
+                const int32_t sprite = static_cast<int32_t>(number(record, 0x04)), x = static_cast<int32_t>(number(record, 0x0E)), y = static_cast<int32_t>(number(record, 0x12));
+                const uint16_t storey = storeys(record);
+                id = number(record, 0x1F);
+                const uint8_t* const desc = sprite && !(has & 0x2B0) ? g.sprite(*g.sprites, sprite) : nullptr;        // 0x20: a miniature
+                const uint32_t kind = desc ? number(desc, 0) : 0;
+                const bool storeyed = house && (kind & 0x800004 || has & 8);
+                if (!desc || (storeyed && storey != 1))
+                {
+                    continue;
+                }
+                uint32_t index, count;
+                const float* q = quadsOf(sprite, index, count);
+                Hidden p = {x, y, sprite, 24.0 * d, static_cast<uint8_t>(kind & 4 ? storey == 1 ? 0 : 1 : kind & 0x800000 ? 3 : 2), !(opened && storeyed), (has & 8) != 0, 1e9f, 1e9f, -1e9f, -1e9f};
+                for (uint32_t i = 0; i < count; ++i, q += 9)
+                {
+                    p.left = std::min(p.left, q[-1]);
+                    p.right = std::max(p.right, q[-3]);
+                    p.top = std::min(p.top, q[0]);
+                    p.bottom = std::max(p.bottom, q[-2]);
+                }
+                if (count)
+                {
+                    s_found.push_back(p);
+                }
+            }
+        });
+        std::stable_sort(s_found.begin(), s_found.end(), [](const Hidden& a, const Hidden& b) { return a.list < b.list; });
+        for (const Hidden& p : s_found)
+        {
+            const float x = static_cast<float>(p.x), y = static_cast<float>(p.y);
+            if (!p.seen || std::any_of(h.pieces.begin(), h.pieces.end(), [&](const Hidden& o) {
+                    const float dx = static_cast<float>(o.x) - x, dy = static_cast<float>(o.y) - y;
+                    return !o.seen && p.left < o.right + dx && p.right > o.left + dx && p.top < o.bottom + dy && p.bottom > o.top + dy;
+                }))
+            {
+                h.pieces.push_back(p);
+            }
+        }
+    }
+
+    // Once in a frame with a room in it, in the state that has the game's flags for a static. `atX`, `atY`: where the world's pixel (0, 0) is, as the entries
+    // have their places.
+    void drawHidden(const cWorldView* view, DeviceProxy* proxy, float atX, float atY)
+    {
+        Hides& h = g_hides;
+        const cMapData* const map = view->mapData;
+        double midX, midY, z8;
+        if (!map || !WorldLight::middle(midX, midY, z8))
+        {
+            return;
+        }
+        const float z = zoom(reinterpret_cast<const uint8_t*>(view));
+        const auto column = static_cast<int64_t>(std::floor(midX / 96.0)), row = static_cast<int64_t>(std::floor(midY / 96.0));
+        if (h.map != map || h.column != column || h.row != row || h.zoom != z || Moves::frame() - h.looked > 240 ||
+            std::any_of(h.houses.begin(), h.houses.end(), [&](const std::pair<uint32_t, bool>& its) { return open(map, its.first) != its.second; }))
+        {
+            h.map = map;
+            h.column = column;
+            h.row = row;
+            h.zoom = z;
+            h.looked = Moves::frame();
+            lookForHidden(view, midX, midY, z);
+        }
+        if (h.pieces.empty())
+        {
+            return;
+        }
+        using Drawing = DDrawRhi::AncariaPack::Drawing;
+        const float halfW = **g.halfW, halfH = **g.halfH, zero = *g.zero;
+        const WorldLight::Edges& edges = WorldLight::edges();
+        const float x0 = zero - edges.left, y0 = zero - edges.top, x1 = **g.width + edges.right, y1 = **g.height + edges.bottom;
+        uint32_t texture = 0;
+        DWORD drawn = 0;
+        g_batch.draw(proxy);
+        for (const Hidden& p : h.pieces)
+        {
+            const float cx = (static_cast<float>(p.x) + atX - halfW) / z + halfW, cy = (static_cast<float>(p.y) + atY - halfH) / z + halfH;
+            if (!(p.left / z + cx < x1) || p.right / z + cx < x0 || !(p.top / z + cy < y1) || p.bottom / z + cy < y0)
+            {
+                continue;
+            }
+            uint32_t index, count;
+            const float* q = quadsOf(p.sprite, index, count);
+            const Drawing* const what = q ? WorldLight::drawing(index) : nullptr;
+            // As draw() has it.
+            const float its = WorldLight::rowAt(p.row), lowest = what && what->bottom ? cy + (p.top + static_cast<float>(what->bottom)) / z : 1e9f;
+            const uint32_t is = what ? what->what : p.built ? Drawing::Building : 0;
+            const bool house = (is & Drawing::Building) != 0, shines = (is & Drawing::Shines) != 0, flat = p.list < 2 || is & Drawing::Floor;
+            const uint32_t mark = WorldLight::mark(flat ? is & Drawing::Shaped ? WorldLight::Kind::Cliff : house ? WorldLight::Kind::Deck : WorldLight::Kind::Flat
+                : !house ? WorldLight::Kind::Object : shines ? WorldLight::Kind::HouseShines : WorldLight::Kind::House, lowest < 1e8f ? lowest : its, lowest,
+                lowest < 1e8f ? std::max(its - lowest, 0.0f) + static_cast<float>(what->lower) / z : 0.0f, what ? volumeOf(index, *what, house) : 0);
+            if (const DWORD how = p.seen ? 2 : 1; how != drawn)
+            {
+                g_batch.draw(proxy);
+                drawn = how;
+                proxy->SetRenderState(static_cast<D3DRENDERSTATETYPE>(DDrawRhi::Luce::kHidden), how);
+            }
+            for (uint32_t i = 0; i < count; ++i, q += 9)
+            {
+                const float left = q[-1] / z + cx, right = q[-3] / z + cx, up = q[0] / z + cy, down = q[-2] / z + cy;
+                if (!(left < x1) || right < x0 || !(up < y1) || down < y0)
+                {
+                    continue;
+                }
+                if (const uint32_t handle = *reinterpret_cast<const uint32_t*>(q - 4); handle != texture)
+                {
+                    g_batch.draw(proxy);
+                    texture = handle;
+                    g_batch.texture = handle;
+                }
+                const uint32_t piece = WorldLight::piece(q[1], q[2], q[3], q[4]) - (p.seen ? 0x03000000u : 0u);     // ff.hlsl, psHidden
+                const Vertex v[4] = {{left, up, 0.0f, 1.0f, piece, mark, q[1], q[2]}, {left, down, 0.0f, 1.0f, piece, mark, q[1], q[4]},
+                    {right, up, 0.0f, 1.0f, piece, mark, q[3], q[2]}, {right, down, 0.0f, 1.0f, piece, mark, q[3], q[4]}};
+                g_batch.add(proxy, v);
+            }
+        }
+        g_batch.draw(proxy);
+        proxy->SetRenderState(static_cast<D3DRENDERSTATETYPE>(DDrawRhi::Luce::kHidden), 0);
+    }
+
     // The entry as the game draws it; false: not this device (the game's code runs).
     bool draw(uint8_t* view, const Entry* entry, IDirect3DDevice7* device, void* flags, const uint8_t* frame, const Locals& at)
     {
@@ -489,6 +814,12 @@ namespace
         {
             return true;
         }
+        const float there = !WorldLight::active() ? 1.0f : FarTiles::there(*reinterpret_cast<const uint16_t*>(record + 0xC));
+        if (there <= 0.0f)
+        {
+            return true;
+        }
+        g_there = there;        // for its shadow
         uint8_t* desc = g.sprite(*g.sprites, spriteId);
         const uint32_t descFlags = *reinterpret_cast<const uint32_t*>(desc);
         if (entry->kind & 0x10)
@@ -501,13 +832,16 @@ namespace
         void* light = *reinterpret_cast<void* const*>(frame + at.light);
         const bool luce = WorldLight::active();     // drawn for Ancaria's light (world_light.h)
         const float row = luce ? WorldLight::rowOf(view, entry) : 0.0f;
+        const uint16_t mask = storeys(record);
+        const bool indoors = luce && roomOnly(mask);
         if (descFlags & 0x20000)
         {
             if (luce)
             {
                 const float z = zoom(view), halfW = **g.halfW, halfH = **g.halfH;
                 WorldLight::lamp(entry->id, (entry->x - halfW) / z + halfW, (entry->y - halfH) / z + halfH,
-                    *reinterpret_cast<const uint16_t*>(desc + 0x32), row, 0.0f);
+                    static_cast<float>(*reinterpret_cast<const uint16_t*>(desc + 0x32)) * there, row - (indoors ? above() / z : 0.0f), 0.0f,
+                    indoors ? Opened::staysIn(*reinterpret_cast<const int32_t*>(record + 0xE), *reinterpret_cast<const int32_t*>(record + 0x12)) : 0);
                 WorldLight::beforeRecord();
             }
             g.recordLight(light, *reinterpret_cast<const int32_t*>(record + 0xE), *reinterpret_cast<const int32_t*>(record + 0x12),
@@ -574,6 +908,20 @@ namespace
         ++*reinterpret_cast<uint32_t*>(view + 0x97090);
         // Quads the game's batcher holds come first.
         g.flush(view + g.batcherOffset, device);
+        if (indoors && g_hides.frame != Moves::frame())
+        {
+            g_hides.frame = Moves::frame();
+            g.renderFlag(flags, 0x100, 0);
+            g.renderFlag(flags, 1, 0);
+            const int32_t atX = *reinterpret_cast<const int32_t*>(record + 0xE), atY = *reinterpret_cast<const int32_t*>(record + 0x12);
+            if (Opened::staysIn(atX, atY) == DDrawRhi::Luce::Lamp::Tent)
+            {
+                WorldLight::inTent(atX, atY);
+            }
+            drawHidden(reinterpret_cast<const cWorldView*>(view), proxy, entry->x - static_cast<float>(atX), entry->y - static_cast<float>(atY));
+            g.renderFlag(flags, 0x100, depth ? 1 : 0);
+            g.renderFlag(flags, 1, depth ? 1 : 0);
+        }
 
         const float z = zoom(view);
         const float halfW = **g.halfW, halfH = **g.halfH, w = **g.width, h = **g.height, zero = *g.zero;
@@ -596,13 +944,27 @@ namespace
         const bool shines = what && (what->what & Drawing::Shines) != 0;
         // Castles, gates and bridges are buildings too; the game's flag only says what opens when the hero walks in.
         const bool house = what ? (what->what & Drawing::Building) != 0 : (record[8] & 8) != 0;
-        const bool flat = descFlags & 4 || (what && what->what & Drawing::Floor);
-        // What a building shows only while the hero is in it (its static's mask without the first bit): rooms, and what stands in them.
-        const uint16_t mask = static_cast<uint16_t>(record[0x2B] | record[0x2C] << 8);
         const int32_t placeX = *reinterpret_cast<const int32_t*>(record + 0xE), placeY = *reinterpret_cast<const int32_t*>(record + 0x12);
         const bool inside = !luce ? false : (record[8] & 8) != 0 && mask != 0
             ? (mask & 1) == 0 && !(what && what->what & Drawing::Shell && Opened::staysInView(index, placeX, placeY)) && !Opened::roofless(index, placeX, placeY)
             : Opened::guest(index, placeX, placeY);
+        float up = 0.0f;
+        const bool planks = inside && Opened::floor(index, up), flat = descFlags & 4 || planks || (what && what->what & Drawing::Floor);
+        if (planks && up >= 0.0f)
+        {
+            g_storey = {up, Moves::frame()};
+        }
+        // Where a piece of a wall meets the floor. What else is in a room stands as far up, to the light, as its storey.
+        const Opened::Foot* const meets = inside && !planks && what && what->bottom && count ? Opened::wall(index) : nullptr;
+        const float storey = inside && !meets ? above() / z : 0.0f;
+        if (inside)
+        {
+            Sunbeams::room(index, placeX, placeY);
+        }
+        if (indoors)
+        {
+            frontDoors(index, placeX, placeY, entry->x - halfW, entry->y - halfH, halfW, halfH, z);
+        }
         const WorldLight::Kind stands = house ? shines ? WorldLight::Kind::HouseShines : WorldLight::Kind::House : WorldLight::Kind::Object;
         float box[4] = {1e9f, 1e9f, -1e9f, -1e9f};      // the whole drawing, for what the light knows of it
         for (uint32_t i = 0; what && i < count; ++i)
@@ -627,16 +989,60 @@ namespace
                 lower += (static_cast<float>(then->lower) / z - lower) * part;
             }
         }
+        // How far under its drawing the game has it stand, and how far it does. A thing's foot is never above where it is drawn to end; that of a
+        // wall drawn from the ground up is, in a room upstairs.
+        const float falls = lowest < 1e8f ? std::max(row - lowest, 0.0f) + lower : 0.0f;
+        const float line = !meets ? std::max(falls - storey, 0.0f) : meets->corner == Opened::kShaped ? lower + static_cast<float>(meets->left) / z
+            : (0.5f * static_cast<float>(meets->left + meets->right) - static_cast<float>(what->bottom)) / z;
+        const float level = row - (meets ? falls - line : storey);
         const uint32_t mark = !luce ? 0u : WorldLight::mark(
             flat ? inside ? WorldLight::Kind::Room : what && what->what & Drawing::Shaped ? WorldLight::Kind::Cliff
                 : house ? WorldLight::Kind::Deck : WorldLight::Kind::Flat
-            : inside ? static_cast<WorldLight::Kind>(static_cast<uint32_t>(stands) + static_cast<uint32_t>(WorldLight::Kind::Inside)) : stands, row, lowest, lower,
-            !what ? 0 : house ? WorldLight::volume(index, *what) : what->what & Drawing::Lantern ? WorldLight::kWarm
-                : WorldLight::bare(index) ? WorldLight::bare(index) : WorldLight::volume(index, *what));
-        // What of it was in view before the house opened is what it was then (opened.h).
+            : inside ? static_cast<WorldLight::Kind>(static_cast<uint32_t>(stands) + static_cast<uint32_t>(WorldLight::Kind::Inside)) : stands, lowest < 1e8f ? lowest : level, lowest, line,
+            what ? volumeOf(index, *what, house) : 0);
+        // A wall of a room is drawn in many pieces, and to the light it is one: each has the line where the floor meets it, from corner to corner of
+        // its quads (motore/luce/piedi_muri.py), or the light would change at every joint. It also tells the light that this is a wall.
+        const bool leans = luce && inside && !flat && (meets || Opened::partition(index)) && lowest < 1e8f && box[2] > box[0];
+        const bool straight = leans && meets && meets->corner != Opened::kShaped;
+        const float turn = straight && meets->corner ? (box[0] + static_cast<float>(meets->corner)) / z + cx : -1e6f;       // the room's corner in it
+        const auto lean = [&](Vertex (&q4)[4])
+        {
+            for (Vertex& p : q4)
+            {
+                float down = line;
+                if (straight)
+                {
+                    const float wide = box[2] - box[0], x = std::clamp((p.x - cx) * z - box[0], 0.0f, wide), c = meets->corner, l = meets->left, r = meets->right, a = meets->at;
+                    down = (box[1] + (c <= 0.0f ? l + (r - l) * x / wide : x < c ? l + (a - l) * x / c : a + (r - a) * (x - c) / std::max(wide - c, 1.0f))) / z + cy - p.y;
+                }
+                p.specular = WorldLight::lean(mark, down, !straight);
+            }
+        };
+        // Adds a piece of it. Where the line of the ground turns it is cut in two.
+        const auto add = [&](Vertex (&q4)[4], uint32_t follow)
+        {
+            const bool turns = leans && q4[0].x + 0.5f < turn && turn < q4[2].x - 0.5f;
+            for (int side = 0; side <= (turns ? 1 : 0); ++side)
+            {
+                Vertex half[4] = {q4[0], q4[1], q4[2], q4[3]};
+                for (int y = 0; y < 2 && turns; ++y)
+                {
+                    Vertex& p = half[side ? y : y + 2];
+                    p.x = turn;
+                    p.u = q4[y].u + (q4[y + 2].u - q4[y].u) * (turn - q4[0].x) / (q4[2].x - q4[0].x);
+                    p.color = alphaAt(q4, p.x, p.y) | (p.color & 0xFFFFFF);
+                }
+                if (leans)
+                {
+                    lean(half);
+                }
+                g_batch.add(proxy, half, follow + (turns && !side ? 1 : 0));
+            }
+        };
+        // What of it was in view before the house opened is what it was then (opened.h); also of a castle's walls, which the light doesn't take for a room.
         Opened::Cut cut;
         uint32_t marks[Opened::kMost + 1] = {mark};
-        if (inside && what && Opened::of(index, cut))
+        if (indoors && what && Opened::of(index, cut))
         {
             for (size_t i = 0; i < cut.sources; ++i)
             {
@@ -651,7 +1057,7 @@ namespace
         }
         // The windows and open doors of a house: each has its own light, or none.
         Panes::Pane panes[Panes::kMost];
-        const size_t glazed = what && house && !shines ? Panes::of(index, placeX, placeY, panes) : 0;
+        const size_t glazed = what && (house || inside) && !shines ? Panes::of(index, placeX, placeY, panes) : 0;
         if (what && count)
         {
             float room = 1.0f;
@@ -659,8 +1065,8 @@ namespace
             {
                 room = panes[i].x1 > panes[i].x0 ? room : 1.0f - panes[i].dark;
             }
-            WorldLight::drawn(*what, box[0] / z + cx, box[1] / z + cy, box[2] / z + cx, box[3] / z + cy, row,
-                (descFlags & 4) != 0, room);
+            WorldLight::drawn(*what, box[0] / z + cx, box[1] / z + cy, box[2] / z + cx, box[3] / z + cy, level,
+                (descFlags & 4) != 0, room, inside ? Opened::staysIn(placeX, placeY) : 0);
             if (Panes::Door d; glazed && Panes::door(index, d) && d.pane < glazed)
             {
                 WorldLight::doorway((box[0] + d.x0) / z + cx, (box[1] + d.y0) / z + cy, (box[0] + d.x1) / z + cx, (box[1] + d.y1) / z + cy,
@@ -680,8 +1086,13 @@ namespace
             const int32_t ms = clock(g.timer(), rest);
             openings(view, proxy, static_cast<double>(ms) + rest);
         }
-        const float stands0 = plant ? WorldLight::bent(plant, row, *reinterpret_cast<const int32_t*>(record + 0xE),
-            *reinterpret_cast<const int32_t*>(record + 0x12)) : 1.0f;
+        // A bed of flowers or a bush stands down to where its drawing ends: its tile is often behind it, and what is before that wouldn't stir.
+        const float foot = plant > 2 ? std::max(row, box[3] / z + cy - 3.0f / z) : row;
+        const int32_t itsX = *reinterpret_cast<const int32_t*>(record + 0xE), itsY = *reinterpret_cast<const int32_t*>(record + 0x12);
+        const float stands0 = plant ? WorldLight::bent(plant, foot, itsX, itsY) : 1.0f;
+        // The middle of the ground it stands on: a bed lies flat, a bush is as deep as it is wide.
+        const float amid = plant == 4 ? 0.5f * (box[1] + box[3]) / z + cy : foot - 0.19f * static_cast<float>(box[2] - box[0]) / z;
+        const float middle = plant ? WorldLight::middle(cx, 0.5f * (box[0] + box[2]) / z, static_cast<float>(box[2] - box[0]), amid, itsX, itsY) : 0.0f;
         const float room = plant ? WorldLight::kBend / z : 0.0f;
         uint32_t texture = 0;
         moving = plant || glazed ? nullptr : moving;
@@ -698,7 +1109,7 @@ namespace
                 v[c].v = c & 1 ? moving->bottom : moving->top - z;
                 v[c].z = depth ? g.spriteDepth(view, v[c].y, height) : 0.0f;
                 v[c].rhw = 1.0f;
-                v[c].color = WorldLight::piece(0.0f, 0.0f, 1.0f, 1.0f);
+                v[c].color = coming(WorldLight::piece(0.0f, 0.0f, 1.0f, 1.0f), there);
                 v[c].specular = mark;
             }
             if (v[0].x < x1 && v[2].x > x0 && v[0].y < y1 && v[1].y > y0)
@@ -722,13 +1133,13 @@ namespace
             v[1].y = v[3].y = bottom;
             for (Vertex& p : v)
             {
-                p.z = plant ? cx : 0.0f;
+                p.z = middle;
                 p.rhw = stands0;
                 p.specular = mark;
             }
             if (luce)
             {
-                v[0].color = v[1].color = v[2].color = v[3].color = WorldLight::piece(q[1], q[2], q[3], q[4]);
+                v[0].color = v[1].color = v[2].color = v[3].color = coming(WorldLight::piece(q[1], q[2], q[3], q[4]), there);
             }
             else if (lit)
             {
@@ -747,7 +1158,7 @@ namespace
             {
                 fade(view, v);
             }
-            else if ((descFlags & 0x10) && opens(left, top, right, bottom, reach, proxy))
+            else if ((descFlags & 0x10) && there >= 1.0f && opens(left, top, right, bottom, reach, proxy))
             {
                 for (Vertex& p : v)
                 {
@@ -822,6 +1233,10 @@ namespace
                 // Drawn for the light, a piece samples only its own texels and has no use for the strips. Nor has one the hero is seen through: twice
                 // over the same pixels they showed there as a grid.
                 const bool strips = z != 1.0f && !luce && (v[0].color & v[1].color & v[2].color & v[3].color) >> 24 == 0xFF;
+                // Most of a big drawing's parts and windows are in its other quads: looked at one by one for every quad, a cloister's took a
+                // millisecond of every frame (29/12/2026). A pixel more on every side, within() has the last word.
+                const float own[4] = {q[-1] - box[0] - 1.0f, q[0] - box[1] - 1.0f, q[-3] - box[0] + 1.0f, q[-2] - box[1] + 1.0f};
+                const bool even = v[0].color == v[1].color && v[1].color == v[2].color && v[2].color == v[3].color;
                 // What of it lies between these corners, in the game's pixels from its own corner; false: nothing.
                 const auto within = [&](float left, float top, float right, float bottom, Vertex (&out)[4])
                 {
@@ -840,7 +1255,7 @@ namespace
                         out[c].u = v[0].u + (out[c].x - v[0].x) * du;
                         out[c].v = v[0].v + (out[c].y - v[0].y) * dv;
                         out[c].z = depth ? g.spriteDepth(view, out[c].y, height) : out[c].z;
-                        out[c].color = alphaAt(v, out[c].x, out[c].y) | (out[c].color & 0xFFFFFF);
+                        out[c].color = even ? out[c].color : alphaAt(v, out[c].x, out[c].y) | (out[c].color & 0xFFFFFF);
                     }
                     return true;
                 };
@@ -848,15 +1263,30 @@ namespace
                 for (size_t one = 0; one < cut.count; ++one)
                 {
                     const Opened::Part& p = cut.parts[one];       // at the drawing's own edges the piece's
+                    if (p.y0 >= own[3])
+                    {
+                        break;          // the table has them from the top down
+                    }
+                    if (p.y1 <= own[1] || p.x1 <= own[0] || p.x0 >= own[2])
+                    {
+                        continue;
+                    }
                     if (within(p.x0 ? p.x0 : -1e6f, p.y0 ? p.y0 : -1e6f, p.x1 < cut.width ? p.x1 : 1e6f, p.y1 < cut.height ? p.y1 : 1e6f, some))
                     {
-                        some[0].specular = some[1].specular = some[2].specular = some[3].specular = marks[p.from];
-                        g_batch.add(proxy, some);
+                        if (p.from)
+                        {
+                            some[0].specular = some[1].specular = some[2].specular = some[3].specular = marks[p.from];
+                            g_batch.add(proxy, some);
+                        }
+                        else
+                        {
+                            add(some, 0);
+                        }
                     }
                 }
                 if (!cut.count)
                 {
-                    g_batch.add(proxy, v, strips ? 2 : static_cast<uint32_t>(glazed));
+                    add(v, strips ? 2 : static_cast<uint32_t>(glazed));
                 }
                 for (size_t pane = 0; pane < glazed; ++pane)
                 {
@@ -865,10 +1295,35 @@ namespace
                     const float dark = std::round(p.dark * 255.0f);
                     // Seen from afar the lit glass spreads by a texel of the smaller picture: a thin orange line stayed around a dark one (27/12/2026).
                     const float spread = z > 1.0f ? 1.5f * z : 0.0f;
-                    if (p.x1 > p.x0 && dark >= 1.0f && within(p.x0 - spread, p.y0 - spread, p.x1 + spread, p.y1 + spread, some))
+                    if (!(p.x1 > p.x0) || dark < 1.0f || p.x1 + spread <= own[0] || p.x0 - spread >= own[2] || p.y1 + spread <= own[1] || p.y0 - spread >= own[3])
+                    {
+                        continue;
+                    }
+                    if (!cut.count && within(p.x0 - spread, p.y0 - spread, p.x1 + spread, p.y1 + spread, some))
                     {
                         some[0].rhw = some[1].rhw = some[2].rhw = some[3].rhw = 2.0f + dark;
-                        g_batch.add(proxy, some);
+                        add(some, 0);
+                    }
+                    // Of an open house, part by part: a window of its front is what it was then.
+                    for (size_t one = 0; one < cut.count; ++one)
+                    {
+                        const Opened::Part& bit = cut.parts[one];
+                        const float left0 = p.x0 - spread, top0 = p.y0 - spread, right0 = p.x1 + spread, bottom0 = p.y1 + spread;
+                        if (bit.x0 >= right0 || bit.y0 >= bottom0 || bit.x1 <= left0 || bit.y1 <= top0 ||
+                            !within(std::max<float>(bit.x0, left0), std::max<float>(bit.y0, top0), std::min<float>(bit.x1, right0), std::min<float>(bit.y1, bottom0), some))
+                        {
+                            continue;
+                        }
+                        some[0].rhw = some[1].rhw = some[2].rhw = some[3].rhw = 2.0f + dark;
+                        if (bit.from)
+                        {
+                            some[0].specular = some[1].specular = some[2].specular = some[3].specular = marks[bit.from];
+                            g_batch.add(proxy, some);
+                        }
+                        else
+                        {
+                            add(some, 0);
+                        }
                     }
                 }
                 if (strips)
@@ -1105,7 +1560,9 @@ namespace
             if (luce)
             {
                 // The flames of the game's sheets burn in the lower half of their cell.
-                WorldLight::lamp(entry->id, width * 0.5f / z + cx, height * 0.72f / z + cy, radius, WorldLight::rowOf(view, entry), height / z);
+                WorldLight::lamp(entry->id, width * 0.5f / z + cx, height * 0.72f / z + cy, radius,
+                    WorldLight::rowOf(view, entry) - (roomOnly(storeys(record)) ? above() / z : 0.0f), height / z,
+                    roomOnly(storeys(record)) ? Opened::staysIn(recordX, recordY) : 0);
                 WorldLight::beforeRecord();
             }
             g.recordLight(light, x, y, *reinterpret_cast<const uint16_t*>(desc + 0x32));
@@ -1340,7 +1797,7 @@ namespace
             if (desc[0x63] && cellIndex < 50 && cellIndex != 46)
             {
                 WorldLight::casts(lookup(*reinterpret_cast<const uint32_t*>(view + 0x97070)), ox / z + cx, oy / z + cy, size / z, cellIndex,
-                    *reinterpret_cast<const uint32_t*>(desc + 0x10));
+                    *reinterpret_cast<const uint32_t*>(desc + 0x10), g_there);
             }
             return;
         }
@@ -1958,6 +2415,12 @@ const uint8_t* WorldStatics::record(const void* view, uint32_t id)
     return g.staticObject ? static_cast<const uint8_t*>(g.staticObject(*reinterpret_cast<void* const*>(static_cast<const uint8_t*>(view) + 4), id)) : nullptr;
 }
 
+uint16_t WorldStatics::pieceOf(const void* view, uint32_t id)
+{
+    const auto* record = static_cast<const uint8_t*>(g.staticObject(*reinterpret_cast<void* const*>(static_cast<const uint8_t*>(view) + 4), id));
+    return *reinterpret_cast<const uint16_t*>(record + 0xC);
+}
+
 void WorldStatics::reach(const void* view, uint32_t first, int32_t x, int32_t y, int32_t (&box)[4], int32_t (&shade)[4])
 {
     box[0] = box[1] = shade[0] = shade[1] = INT32_MAX;
@@ -2018,6 +2481,36 @@ void WorldStatics::flush(const void* view, IDirect3DDevice7* device)
     {
         g.flush(static_cast<uint8_t*>(const_cast<void*>(view)) + g.batcherOffset, device);
     }
+}
+
+uint32_t WorldStatics::lightAt(float x, float y)
+{
+    return g.lightAt && g.lightObject ? g.lightAt(g.lightObject(), ftol(x), ftol(y), 0) & 0xFFFFFFu : 0xFFFFFFu;
+}
+
+void WorldStatics::glow(IDirect3DDevice7* device, float x, float y, float size, float strong)
+{
+    DeviceProxy* const proxy = DeviceProxy::instance();
+    const uint8_t* const light = g.lightObject && g.textureHandle ? static_cast<const uint8_t*>(g.lightObject()) : nullptr;
+    if (!light || !proxy || device != proxy || light[0x9E0C] || !(light[0x10] & 0x20))
+    {
+        return;
+    }
+    // The game's: half as much of it as it is night (drawMiniature).
+    const float night = static_cast<float>(*reinterpret_cast<const uint32_t*>(light + 0x12E54) & 0xFFu) / 255.0f;
+    const uint32_t color = static_cast<uint32_t>(255.0f * std::clamp(night * strong, 0.0f, 1.0f)) << 24 | 0xFFEC95u;
+    Vertex v[4] = {};
+    for (int i = 0; i < 4; ++i)
+    {
+        v[i].x = x + (i & 1 ? size : -size);
+        v[i].y = y + (i & 2 ? size : -size);
+        v[i].rhw = 1.0f;
+        v[i].color = color;
+        v[i].u = i & 2 ? 1.0f : 0.0f;
+        v[i].v = i & 1 ? 1.0f : 0.0f;
+    }
+    constexpr uint16_t kQuad[6] = {0, 1, 2, 2, 1, 3};
+    proxy->drawQuads(&lookup, g.textureHandle(g.texturePak(), g.glowName), 0, cSpriteBatcher::fvf, v, 4, kQuad, 6);
 }
 
 void WorldStatics::install()

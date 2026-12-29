@@ -6,6 +6,7 @@
 //   esplora.exe --elenco=LUOGHI.txt ...: one picture for each line of the list, see main()
 //   esplora.exe --cammina=PIXELS A SECOND --tappe=GX,GY;GX,GY... [--installato] [--memoria=MB]: a walk in real time, and how smooth it was
 // The sheets come from Ancaria's packs (environment ANCARIA_PACK, a list with ';'), else from the game's texture.pak.
+#include "game/caravan.h"
 #include "finestre.h"
 #include "display/monitor.h"
 #include "dati.h"
@@ -38,6 +39,7 @@
 #include "render/storm.h"
 #include "render/filter.h"
 #include "render/weather.h"
+#include "render/far_tiles.h"
 #include "render/world_light.h"
 #include "settings/config.h"
 #include "settings/config/ddraw.h"
@@ -495,6 +497,20 @@ namespace
     size_t g_mapOpen = 0;       // the address space in use before the engine started: this program and the map's files
     double g_steps = 0;         // --gradini: that many seconds of the walk with each of LightPace's steps, one after the other
 
+    // --pezzi-del-fotogramma
+    void tellParts()
+    {
+        std::string all;
+        for (const auto& [name, time] : DDrawRhi::Context::parts())
+        {
+            all += std::format(" {} {:.2f}", name, time);
+        }
+        if (!all.empty())
+        {
+            std::printf("pezzi del fotogramma, ms:%s\n", all.c_str());
+        }
+    }
+
     // --cammina: the camera goes along the places at that many of the game's pixels a second, as a hero would, in real time; how
     // smooth it was is told at the end.
     void stroll(HWND window, const std::vector<std::pair<double, double>>& places, double speed, bool light)
@@ -570,8 +586,11 @@ namespace
                 std::printf(" ms\n");
                 changed = 0;
             }
+            DDrawRhi::Context::part("mondo");
             Gioco::frame();
+            DDrawRhi::Context::part(nullptr);
             present(window);
+            DDrawRhi::Context::parts();
             const Gioco::Sheets sheets = Gioco::sheets();
             waited += sheets.waiting;
             blank += sheets.waiting > 0;
@@ -615,6 +634,7 @@ namespace
             part(0.99), part(0.999), sorted.back(), over(8.34), over(16.7), over(33.4));
         std::printf("luce sulla scheda: meta' sotto %.3f ms, 99%% sotto %.3f\n", card.empty() ? 0.0 : double(card[card.size() / 2]),
             card.empty() ? 0.0 : double(card[card.size() * 99 / 100]));
+        tellParts();
         std::printf("spazio di indirizzi: al massimo %zu MB (%zu di programmi e driver, %zu di file aperti e memoria condivisa), di cui %zu prima di accendere "
             "il motore; il pezzo libero piu' grande mai sotto %zu MB; pagine tenute %u (%llu MB per il gioco), fatte %u, "
             "lasciate %u; fotogrammi con pagine ancora in arrivo %u, al massimo %u insieme\n", most.used >> 20, most.code >> 20, most.files >> 20, g_mapOpen >> 20, leastFree >> 20, sheets.alive,
@@ -1659,7 +1679,7 @@ int main(int argc, char** argv)
     DDrawRhi::Apertura::Logo logo = DDrawRhi::Apertura::Logo::None;
     Pagina page;
     SetUnhandledExceptionFilter(&crashed);
-    std::string people;
+    std::string people, meets;
     std::wstring game = L"D:\\Steam\\steamapps\\common\\Sacred Gold";
     std::string photo, places, series, hdrFile, lampFile, skyFile;
     bool hdr = false;
@@ -1689,6 +1709,11 @@ int main(int argc, char** argv)
         const char* v = nullptr;
         const auto value = [&](const char* name) { const size_t n = std::strlen(name); return a.compare(0, n, name) == 0 && (v = a.c_str() + n) != nullptr; };
         bool known = true;
+        if (a == "--muri-letti")        // for render/lamp_walls.inc: motore/luce/lampade_stanze.py
+        {
+            WorldLight::readWalls();
+            continue;
+        }
         if (value("--gioco=")) game.assign(v, v + std::strlen(v));
         else if (value("--a=")) known = sscanf_s(v, "%lf,%lf", &gx, &gy) == 2;
         else if (value("--zoom=")) s.zoom = std::clamp(float(std::atof(v)), 0.25f, 4.0f);
@@ -1798,7 +1823,7 @@ int main(int argc, char** argv)
         // AND FLAKES]]; hours from 24 on are of the next days, a snow that lies of less than 0 is the calendar's; --foto=-: to the standard output
         else if (value("--serie=")) series = v;
         else if (a == "--grigio") g_grey = true;
-        else if (a == "--lume-fermo") s.heroWaits = true;
+        else if (a == "--lume-fermo" || a == "--senza-lume") (a == "--senza-lume" ? s.heroDark : s.heroWaits) = true;
         else if (a == "--vicini") s.alone = true;
         else if (value("--ritaglio="))                      // ... and the part of them that goes to --foto, raw BGRA one after the other
         {
@@ -1835,7 +1860,14 @@ int main(int argc, char** argv)
         else if (a == "--sotterraneo") s.dungeon = true;
         else if (a == "--spenta") light = false;
         else if (a == "--originale") s.original = true;
-        else if (value("--piano=")) s.floor = std::clamp(std::atoi(v), 0, 4);
+        else if (value("--piano="))                         // and the house that is open there, as in the lines of --elenco: --piano=1,COLUMN,ROW
+        {
+            int column = 0, row = 0;
+            const int n = sscanf_s(v, "%d,%d,%d", &s.floor, &column, &row);
+            known = n == 1 || n == 3;
+            s.floor = std::clamp(s.floor, 0, 4);
+            s.house = n == 3 ? column << 16 | row : s.house;
+        }
         else if (const char* e = a.starts_with("--eroe=") ? a.c_str() + 7 : nullptr)
         {
             if (!Gioco::Hero::load(e)) fail(std::string("leggere ") + e);
@@ -1856,7 +1888,8 @@ int main(int argc, char** argv)
         else if (value("--rimbalzo=")) Config::render.bounce = std::clamp(std::atoi(v), 0, 1000);
         else if (value("--volta=")) Config::render.skyShade = std::clamp(std::atoi(v), 0, 100);
         else if (const char* f = a.starts_with("--shader=") ? a.c_str() + 9 : nullptr) Rhi::shadersFrom(std::wstring(f, f + std::strlen(f)));     // <entry>.dxil, instead of those built in
-        else if (a == "--passi") DDrawRhi::Luce::profile(true);             // with --foto: what every pass of the light takes
+        else if (a == "--passi" || a == "--pezzi-del-fotogramma")      // what every pass of the light takes, or every part of a frame
+            a == "--passi" ? DDrawRhi::Luce::profile(true) : DDrawRhi::Context::timeParts(true);
         else if (value("--cammina=")) stroll = std::atof(v);
         else if (value("--tappe="))
         {
@@ -1886,7 +1919,22 @@ int main(int argc, char** argv)
         else if (a == "--eroe-ignoto") s.heroUnknown = true;
         else if (value("--eroe-tipo=")) s.heroType = static_cast<uint32_t>(std::atoi(v));    // 5207: a barrel, 5209: a chest
         // The view goes by so many of the world's pixels a frame, to its place at the last one.
-        else if (value("--gente=")) people = v;             // [Render] Crowd: the people of that file (motore\\folla), whom the game's folder has not yet
+        else if (value("--gente="))                         // [Render] Crowd: the people of that file (motore\\folla), whom the game's folder has not yet
+        {
+            people = v;
+            if (const size_t bar = people.find('|'); bar != std::string::npos)
+            {
+                meets = people.substr(bar + 1);             // --gente=PEOPLE|FILE: how they get past each other, nobody drawn; the lines of that file: below
+                people.resize(bar);
+            }
+        }
+        else if (value("--carro="))                         // the travelling merchant's wagon: COLUMN,ROW,KIND
+        {
+            double column = 0.0, row = 0.0;
+            int kind = 0;
+            std::sscanf(v, "%lf,%lf,%d", &column, &row, &kind);
+            Caravan::only(column, row, kind);
+        }
         else if (value("--scorre=")) sscanf_s(v, "%lf,%lf", &drift[0], &drift[1]);
         else if (value("--luci="))
         {
@@ -2015,6 +2063,10 @@ int main(int argc, char** argv)
     DeviceProxy* proxy = DeviceProxy::wrap(g_real, g_ddraw);
     Gioco::deviceReady(g_ddraw, proxy);
     Config::render.crowd = people.empty() ? 0 : 1;
+    if (vociFile.empty())
+    {
+        Config::ui.voices = 0;      // they ask the game what is open
+    }
     if (!people.empty())
     {
         Crowd::from(people.c_str(), (std::filesystem::path(game).string() + "\\PAK\\models.pak").c_str());
@@ -2154,10 +2206,68 @@ int main(int argc, char** argv)
         ExitProcess(0);
     }
 
+    if (!meets.empty())
+    {
+        // One place a line: X Y (the middle, the world's pixels) SECONDS STEP HOUR RAIN (it begins after a minute and lasts so long) ALL (1: not only what is
+        // in the picture; 2 more: they don't look out for each other) FILE. Into that: of every step how many, and Crowd::There of each.
+        FILE* list = nullptr;
+        if (fopen_s(&list, meets.c_str(), "r") != 0 || !list)
+        {
+            fail("leggere " + meets);
+        }
+        char line[1024], file[900];
+        double lasts = 0.0, step = 0.0;
+        float hour = 0.0f, rain = 0.0f;
+        int all = 0;
+        std::vector<Crowd::There> there;
+        while (std::fgets(line, sizeof(line), list))
+        {
+            if (sscanf_s(line, "%lf %lf %lf %lf %f %f %d %899[^\r\n]", &s.x, &s.y, &lasts, &step, &hour, &rain, &all, file, static_cast<unsigned>(sizeof(file))) != 8)
+            {
+                continue;
+            }
+            s.hour = hour;
+            for (int turn = 0; turn < 3; ++turn)
+            {
+                Gioco::frame();
+                present(window);
+                if (turn == 0)
+                {
+                    allThere();
+                }
+            }
+            FILE* out = nullptr;
+            if (fopen_s(&out, file, "wb") != 0 || !out)
+            {
+                fail(std::string("scrivere ") + file);
+            }
+            const double began = now();
+            size_t most = 0;
+            for (double t = 0.0; t < lasts; t += step)
+            {
+                Crowd::rehearse(1000.0 + t, static_cast<float>(std::fmod(hour + t / 150.0, 24.0)), t > 60.0 && t < 60.0 + rain ? 1.0f : 0.0f, (all & 1) != 0, (all & 2) != 0, there);
+                const uint32_t n = static_cast<uint32_t>(there.size());
+                std::fwrite(&n, 4, 1, out);
+                std::fwrite(there.data(), sizeof(Crowd::There), n, out);
+                most = std::max(most, there.size());
+            }
+            std::fclose(out);
+            Crowd::rehearse(-1.0, 0.0f, 0.0f, false, false, there);
+            std::printf("%s: %zu persone al massimo, %.0f s in %.1f\n", file, most, lasts, now() - began);
+            std::fflush(stdout);
+        }
+        std::fclose(list);
+        ExitProcess(0);
+    }
     if (!places.empty())
     {
         // One picture a line: X Y (the middle, the world's pixels) STOREY COLUMN ROW (the house it opens, 0 0 0: none) FILE.
-        FILE* list = nullptr;
+        // With --ritaglio that part of each, raw, one after the other in the FILE of the first line; with --lampade its lamps too.
+        FILE *list = nullptr, *parts = nullptr, *lamps = nullptr;
+        if (!lampFile.empty() && fopen_s(&lamps, lampFile.c_str(), "w") != 0)
+        {
+            fail("scrivere " + lampFile);
+        }
         if (fopen_s(&list, photo.c_str(), "r") != 0 || !list)
         {
             fail("leggere " + photo);
@@ -2173,6 +2283,7 @@ int main(int argc, char** argv)
             }
             s.house = s.floor > 0 ? column << 16 | row : -1;
             Config::render.luce = light;
+            FarTiles::jumped();
             for (int turn = 0; turn < 10; ++turn)
             {
                 WorldLight::holdClock(100.0);
@@ -2183,14 +2294,30 @@ int main(int argc, char** argv)
                     allThere();
                 }
             }
-            if (!saveBmp(file, s.width, s.height))
+            const bool some = part.right > part.left;
+            if (some && !parts && fopen_s(&parts, file, "wb") != 0)
             {
                 fail(std::string("scrivere ") + file);
+            }
+            if (some ? !appendRaw(parts, part) : !saveBmp(file, s.width, s.height))
+            {
+                fail(std::string("scrivere ") + file);
+            }
+            if (lamps)
+            {
+                Gioco::Light::tell(lamps, made);
             }
             if (++made % 50 == 0)
             {
                 std::printf("%d foto in %.0f s\n", made, now() - began);
                 std::fflush(stdout);
+            }
+        }
+        for (FILE* f : {parts, lamps})
+        {
+            if (f)
+            {
+                std::fclose(f);
             }
         }
         std::printf("fatte %d foto in %.0f s\n", made, now() - began);
@@ -2263,7 +2390,9 @@ int main(int argc, char** argv)
         ULONG64 begun = 0, ended = 0;
         QueryThreadCycleTime(GetCurrentThread(), &begun);
         sampler.on = samples && turn > 11;
+        DDrawRhi::Context::part("mondo");
         Gioco::frame();
+        DDrawRhi::Context::part(nullptr);
         sampler.on = false;
         QueryThreadCycleTime(GetCurrentThread(), &ended);
         if (turn > 11)
@@ -2285,6 +2414,8 @@ int main(int argc, char** argv)
         if (turn > 60)
         {
             card.push_back(DDrawRhi::Luce::milliseconds());
+            DDrawRhi::Luce::profiled();     // --passi: every pass timed again, for the mean of them all
+            DDrawRhi::Context::parts();
         }
     }
     if (presses)
@@ -2340,6 +2471,7 @@ int main(int argc, char** argv)
     {
         sampler.end(static_cast<double>(mine.size()), std::accumulate(mine.begin(), mine.end(), 0.0));
     }
+    tellParts();
     std::vector<std::pair<std::string, float>> passes = DDrawRhi::Luce::profiled();
     if (std::any_of(passes.begin(), passes.end(), [](const auto& p) { return p.second > 0.0f; }))
     {

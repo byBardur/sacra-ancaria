@@ -12,6 +12,7 @@ namespace Panels::Cards
         constexpr Style kPale = kText.in(Ink::Pale), kSmallPale = kSmall.in(Ink::Pale), kSmallHead = kSmall.in(Ink::Head);
         // The windows on the left end at the backpack's right edge.
         constexpr float kPackRight = 1230.0f;
+        constexpr float kTallest = 1424.0f - kAside.y - 128.0f;         // of a card beside the backpack, without its foot: what lies in the sockets is told in short before it goes over that
 
         void sheetOf(float x, float y, float w, float h)
         {
@@ -100,6 +101,130 @@ namespace Panels::Cards
             return out;
         }
 
+        // What lies in its sockets, one below the other: the picture, what it is called, and what of the numbers of the whole comes from it.
+        struct Within
+        {
+            struct One
+            {
+                const Inside* what;                 // null: all of them, by their names alone
+                std::wstring name;                  // together with what it adds if that goes on one line
+                std::vector<std::wstring> adds;
+                float high;
+            };
+            std::vector<One> all;
+            float high = 0.0f;                      // with the head of it; 0: nothing is in there
+        };
+        constexpr float kInside = 42.0f, kInsideHead = 36.0f;       // the picture, the head
+        constexpr Style kInsideText = kSmall.at(24.0f, 29.0f);
+
+        // One after the other as far as the room goes; what one of them says is only torn where it doesn't fit on a line of its own.
+        std::vector<std::wstring> flowed(const std::vector<std::wstring>& parts, const Style& style, float room)
+        {
+            std::vector<std::wstring> out;
+            for (const std::wstring& part : parts)
+            {
+                if (!out.empty() && Draw::wide(out.back() + L" \u00B7 " + part, style) <= room)
+                {
+                    out.back() += L" \u00B7 " + part;
+                    continue;
+                }
+                for (std::wstring& s : Draw::wide(part, style) <= room * 1.06f ? std::vector<std::wstring>{part} : Draw::wrap(part, style, room))
+                {
+                    out.push_back(std::move(s));
+                }
+            }
+            return out;
+        }
+
+        // `brief`: only what they are called, one after the other; for what would not fit on the screen.
+        Within within(Source& source, const Thing& t, float room, bool brief = false)
+        {
+            Within out;
+            if (brief && !t.inside.empty())
+            {
+                std::vector<std::wstring> names;
+                for (const Inside& i : t.inside)
+                {
+                    names.push_back(i.name.empty() ? std::wstring(L"\u2026") : i.name);
+                }
+                std::vector<std::wstring> lines = flowed(names, kInsideText, room);
+                Within::One one = {nullptr, std::move(lines.front()), {std::make_move_iterator(lines.begin() + 1), std::make_move_iterator(lines.end())}, 0.0f};
+                one.high = 29.0f * static_cast<float>(1 + one.adds.size());
+                out.high = kInsideHead + one.high + 6.0f;
+                out.all.push_back(std::move(one));
+                return out;
+            }
+            const std::vector<std::wstring> skip = leftOut(source, false);
+            const float along = room - kInside - 12.0f;
+            std::vector<std::vector<std::wstring>> adds;
+            bool short_ = true;             // every one of them fits on a line together with its name; if not, all of them have theirs below
+            for (const Inside& i : t.inside)
+            {
+                std::vector<std::wstring>& its = adds.emplace_back();
+                std::wstring both = i.name;
+                for (const Line& l : i.lines)
+                {
+                    if (std::find(skip.begin(), skip.end(), l.label) != skip.end())
+                    {
+                        continue;
+                    }
+                    std::wstring says = l.value.empty() ? l.label : labelOf(source, l.label) + L": " + l.value;
+                    says.erase(std::unique(says.begin(), says.end(), [](wchar_t a, wchar_t b) { return a == L' ' && b == L' '; }), says.end());
+                    both += (both.empty() ? L"" : L" \u00B7 ") + says;
+                    its.push_back(std::move(says));
+                }
+                short_ = short_ && Draw::wide(both, kInsideText) <= along;
+            }
+            for (size_t i = 0; i < t.inside.size(); ++i)
+            {
+                Within::One one = {&t.inside[i], t.inside[i].name, {}, kInside};
+                if (short_ || one.name.empty())
+                {
+                    adds[i].insert(adds[i].begin(), std::move(one.name));
+                    adds[i].erase(std::remove(adds[i].begin(), adds[i].end(), std::wstring()), adds[i].end());
+                    std::vector<std::wstring> lines = flowed(adds[i], kInsideText, along);
+                    one.name = lines.empty() ? std::wstring() : std::move(lines.front());
+                    one.adds.assign(std::make_move_iterator(lines.begin() + (lines.empty() ? 0 : 1)), std::make_move_iterator(lines.end()));
+                }
+                else
+                {
+                    one.adds = flowed(adds[i], kInsideText, along);
+                }
+                one.high = std::max(kInside, 29.0f * static_cast<float>(1 + one.adds.size()));
+                out.high += one.high + 6.0f;
+                out.all.push_back(std::move(one));
+            }
+            out.high += out.all.empty() ? 0.0f : kInsideHead;
+            return out;
+        }
+
+        void drawWithin(const Within& in, std::wstring_view head, float x, float y, float room)
+        {
+            Draw::text(head, x, y, Draw::fit(head, kSmallHead, room));
+            y += kInsideHead;
+            for (const Within::One& one : in.all)
+            {
+                const float at = one.what ? x + kInside + 12.0f : x, along = x + room - at;
+                if (one.what)
+                {
+                    Thing shown;
+                    shown.type = one.what->type;
+                    shown.kind = one.what->kind;
+                    shown.wide = one.what->wide;
+                    shown.high = one.what->high;
+                    figure(shown, x, y + (one.high - kInside) * 0.5f, kInside, kInside);
+                }
+                float next = y + std::max((one.high - 29.0f * static_cast<float>(1 + one.adds.size())) * 0.5f, 0.0f);
+                Draw::text(one.name, at, next, Draw::fit(one.name, kInsideText.in(Ink::Soft), along));
+                for (const std::wstring& s : one.adds)
+                {
+                    next += 29.0f;
+                    Draw::text(s, at, next, Draw::fit(s, kInsideText.in(one.what ? Ink::Pale : Ink::Soft), along));
+                }
+                y += one.high + 6.0f;
+            }
+        }
+
         // What two things side by side are called, and what of them is told.
         struct Sides
         {
@@ -120,7 +245,7 @@ namespace Panels::Cards
             {
                 figure(t, x + 10.0f, y + 48.0f, w - 20.0f, 112.0f);
             }
-            Draw::textCenter(t.name, x - 6.0f, at, w + 12.0f, Draw::fit(t.name, kTitle, w - 4.0f));
+            Draw::textCenter(t.name, x - 6.0f, at, w + 12.0f, Draw::fit(t.name, kTitle.in(t.color), w - 4.0f));
             const std::wstring sub = subtitle(t, source);
             Draw::textCenter(sub, x, at + 39.0f, w, Draw::fit(sub, kSmallPale, w - 14.0f));
         }
@@ -149,6 +274,31 @@ namespace Panels::Cards
             }
         }
 
+        // What the right button does to it in the backpack, and what a merchant gives.
+        void footLines(const Thing& t, Word where, float x, float y, float w)
+        {
+            const std::wstring sells = t.price >= 0 ? Words::with(Word::SellsFor, std::to_wstring(t.price)) : std::wstring();
+            const float room = w - 80.0f - Draw::wide(sells, kSmall);
+            const std::wstring use = where == Word::InPack ? useWord(t) : L"";
+            Draw::text(use, x + 30.0f, y, Draw::fit(use, kSmallPale, room));
+            Draw::textRight(sells, x + w * 0.5f, y, w * 0.5f - 30.0f, kSmall.in(Ink::Amber));
+        }
+
+        // The free sockets of two things, as a line of what is compared; without a label: neither has any.
+        Row freeSlots(const Thing& t, const Thing* other)
+        {
+            Row r;
+            if (const int mine = t.socketsFree(), its = other ? other->socketsFree() : 0; mine || its)
+            {
+                r.label = Words::of(Word::FreeSlots);
+                r.mine = t.socketCount() ? std::to_wstring(mine) : std::wstring();
+                r.other = other && other->socketCount() ? std::to_wstring(its) : std::wstring();
+                r.change = mine == its ? std::wstring(L"=") : (mine > its ? L"+" : L"\u2212") + std::to_wstring(std::abs(mine - its));
+                r.better = mine > its ? 1 : mine < its ? -1 : 0;
+            }
+            return r;
+        }
+
         // Two things side by side. `measure`: only says how tall it is.
         float pair(Source& source, const Thing& t, const Thing* other, Word where, const Sides& sides, float x, float y, float w, bool measure)
         {
@@ -173,15 +323,9 @@ namespace Panels::Cards
             }
             std::vector<Row> rows = compare(t, other, skip, sides.less);
             // Those with something in them aren't told: what that gives is in the numbers above.
-            if (const int mine = t.socketsFree(), its = other ? other->socketsFree() : 0; mine || its)
+            if (Row r = freeSlots(t, other); !r.label.empty())
             {
-                Row r;
-                r.label = Words::of(Word::FreeSlots);
-                r.mine = t.socketCount() ? std::to_wstring(mine) : std::wstring();
-                r.other = other && other->socketCount() ? std::to_wstring(its) : std::wstring();
-                r.change = mine == its ? std::wstring(L"=") : (mine > its ? L"+" : L"\u2212") + std::to_wstring(std::abs(mine - its));
-                r.better = mine > its ? 1 : mine < its ? -1 : 0;
-                rows.push_back(r);
+                rows.push_back(std::move(r));
             }
             // Numbers in the table, words below it.
             std::vector<Row> table;
@@ -210,7 +354,20 @@ namespace Panels::Cards
             const float mineWide = its.empty() ? w - 60.0f : cw;
             const std::vector<Text> mine = others(source, t, skip, table, small, mineWide);
             const float textHigh = static_cast<float>(std::max(mine.size(), its.size())) * 29.0f;
-            const float below = y + top + rowsHigh, foots = below + (textHigh > 0.0f ? textHigh + 14.0f : 0.0f);
+            // Before the smith a thing shows its sockets itself.
+            const bool inside = sides.framed && sides.figures;
+            Within in = inside ? within(source, t, w - 60.0f) : Within(), itsIn = other && inside ? within(source, *other, w - 60.0f) : Within();
+            const float below = y + top + rowsHigh, inner = below + (textHigh > 0.0f ? textHigh + 14.0f : 0.0f);
+            const auto end = [&] { return inner + (in.high > 0.0f ? in.high + 14.0f : 0.0f) + (itsIn.high > 0.0f ? itsIn.high + 14.0f : 0.0f); };
+            if (other && inside && end() - y > kTallest)
+            {
+                itsIn = within(source, *other, w - 60.0f, true);
+            }
+            if (inside && end() - y > kTallest)
+            {
+                in = within(source, t, w - 60.0f, true);
+            }
+            const float foots = end();
             const Hero* hero = source.hero();
             const bool says = sides.buys || (hero && hero->gold >= 0 && hero->gold < t.price);      // below the price
             // What the smith has before him says another price than it brings.
@@ -280,9 +437,22 @@ namespace Panels::Cards
                     Draw::text(words, column, below + 15.0f + static_cast<float>(i) * 29.0f, Draw::fit(words, small.in(color), room));
                 }
             }
+            float inAt = inner;
+            for (const auto& [what, whose] : {std::pair{&in, std::wstring(Words::of(Word::InSlots))}, {&itsIn, std::wstring(sides.other) + L" \u00B7 " + Words::lower(Words::of(Word::InSlots))}})
+            {
+                if (what->high > 0.0f)
+                {
+                    if (inAt > below)
+                    {
+                        Draw::rule(x + 26.0f, inAt + 6.0f, w - 52.0f);      // where nothing is above it the table has one already
+                    }
+                    drawWithin(*what, whose, x + 30.0f, inAt + 14.0f, w - 60.0f);
+                    inAt += what->high + 14.0f;
+                }
+            }
             if (sale && t.price >= 0)
             {
-                if (textHigh > 0.0f)
+                if (textHigh > 0.0f || foots > inner)
                 {
                     Draw::rule(x + 26.0f, foots + 8.0f, w - 52.0f);
                 }
@@ -290,18 +460,167 @@ namespace Panels::Cards
             }
             else if (foot)
             {
-                // What the right button does to it in the backpack, and what a merchant gives.
-                const std::wstring sells = t.price >= 0 ? Words::with(Word::SellsFor, std::to_wstring(t.price)) : std::wstring();
-                const float room = w - 80.0f - Draw::wide(sells, kSmall);
-                const std::wstring use = where == Word::InPack ? useWord(t) : L"";
-                Draw::text(use, x + 30.0f, foots + 16.0f, Draw::fit(use, kSmallPale, room));
-                Draw::textRight(sells, x + w * 0.5f, foots + 16.0f, w * 0.5f - 30.0f, kSmall.in(Ink::Amber));
+                footLines(t, where, x, foots + 16.0f, w);
+            }
+            return high;
+        }
+
+        // A ring or an amulet for which no place is free: it takes the place of one of those he wears, and under each of them stands what that would change.
+        float several(Source& source, const Thing& t, const std::vector<const Thing*>& worn, Word where, float x, float y, float w, bool measure)
+        {
+            const bool sale = where == Word::OnSale;
+            const float at = x + 176.0f, room = w - 206.0f, from = x + 104.0f, along = w - 134.0f;
+            const Style body = kText.at(26.0f, 32.0f), small = kSmall.at(24.0f, 29.0f);
+            std::vector<std::wstring> skip = leftOut(source, false);
+            skip.push_back(source.word(Game::RightToUse));          // the card says it itself, or there it buys
+            // Its own: the numbers beside their words, then what is no number.
+            std::vector<const Line*> values;
+            std::vector<Text> texts;
+            for (const Line& l : t.lines)
+            {
+                if (std::find(skip.begin(), skip.end(), l.label) != skip.end())
+                {
+                    continue;
+                }
+                if (!l.value.empty())
+                {
+                    values.push_back(&l);
+                }
+                else
+                {
+                    for (std::wstring& s : Draw::wrap(l.label, small, room))
+                    {
+                        texts.push_back({std::move(s), Ink::Pale});
+                    }
+                }
+            }
+            if (t.socketCount())
+            {
+                texts.insert(texts.begin(), {std::wstring(Words::of(Word::FreeSlots)) + L": " + std::to_wstring(t.socketsFree()), Ink::Soft});
+            }
+            const float own = static_cast<float>(values.size()) * 32.0f + static_cast<float>(texts.size()) * 29.0f;
+            const float head = std::max(142.0f + own + 12.0f, 196.0f);
+            // What each of them loses or gains, one beside the other for as long as the line has room.
+            struct Said
+            {
+                std::wstring label, change;
+                Color color;
+                float x, wide;
+                int line;
+            };
+            struct Other
+            {
+                const Thing* thing;
+                std::vector<Said> said;
+                int lines = 0;
+                float high = 0.0f;
+            };
+            std::vector<Other> others;
+            float high = head + 44.0f;
+            for (const Thing* const other : worn)
+            {
+                Other o{other};
+                std::vector<Row> rows = compare(t, other, skip);
+                if (Row r = freeSlots(t, other); !r.label.empty())
+                {
+                    rows.push_back(std::move(r));
+                }
+                float next = 0.0f;
+                const auto add = [&](std::wstring label, std::wstring change, Color color) {
+                    const float wide = std::min(Draw::wide(label, small) + (change.empty() ? 0.0f : 8.0f + Draw::wide(change, small)), along);
+                    if (next > 0.0f && next + wide > along)
+                    {
+                        next = 0.0f;
+                        ++o.lines;
+                    }
+                    o.said.push_back({std::move(label), std::move(change), color, next, wide, o.lines});
+                    next += wide + 26.0f;
+                };
+                for (const Row& r : rows)
+                {
+                    if (r.better)
+                    {
+                        add(labelOf(source, r.label), r.change, inkOf(r.better));
+                    }
+                }
+                // What only the worn one says in words goes with it.
+                for (const Line& l : other->lines)
+                {
+                    float low = 0.0f, most = 0.0f;
+                    wchar_t unit = 0;
+                    if (!l.value.empty() && !number(l.value, low, most, unit) && !t.value(l.label) && std::find(skip.begin(), skip.end(), l.label) == skip.end())
+                    {
+                        add(labelOf(source, l.label) + L": " + l.value, {}, Ink::Pale);
+                    }
+                }
+                if (o.said.empty())
+                {
+                    add(L"=", {}, Ink::Pale);
+                }
+                ++o.lines;
+                o.high = std::max(76.0f, 40.0f + static_cast<float>(o.lines) * 29.0f + 10.0f);
+                high += o.high;
+                others.push_back(std::move(o));
+            }
+            const float foots = high;
+            const bool foot = where == Word::InPack || (where == Word::InChest && t.price >= 0);
+            high += sale && t.price >= 0 ? 128.0f : foot ? 72.0f : 20.0f;
+            if (measure)
+            {
+                return high;
+            }
+            sheetOf(x, y, w, high);
+            figure(t, x + 16.0f, y + 36.0f, 152.0f, 132.0f);
+            Draw::text(Words::of(where), at, y + 22.0f, Draw::fit(Words::of(where), kSmallHead, room));
+            Draw::text(t.name, at, y + 52.0f, Draw::fit(t.name, kTitle.in(t.color), room));
+            const std::wstring sub = subtitle(t, source);
+            Draw::text(sub, at, y + 92.0f, Draw::fit(sub, kSmallPale, room));
+            Draw::rule(at, y + 128.0f, room);
+            float next = y + 138.0f;
+            for (const Line* const l : values)
+            {
+                const float wide = std::min(Draw::wide(l->value, body), room * 0.5f);
+                const std::wstring label = labelOf(source, l->label);
+                Draw::text(label, at, next, Draw::fit(label, body.in(Ink::Pale), room - wide - 12.0f));
+                Draw::textRight(l->value, at + room * 0.5f, next, room * 0.5f, Draw::fit(l->value, body, room * 0.5f));
+                next += 32.0f;
+            }
+            for (const Text& s : texts)
+            {
+                Draw::text(s.text, at, next, Draw::fit(s.text, small.in(s.color), room));
+                next += 29.0f;
+            }
+            next = y + head;
+            Draw::rule(x + 26.0f, next, w - 52.0f);
+            Draw::text(Words::of(Word::InPlaceOf), x + 30.0f, next + 10.0f, kSmallHead);
+            next += 44.0f;
+            for (const Other& o : others)
+            {
+                figure(*o.thing, x + 26.0f, next, 64.0f, 64.0f);
+                Draw::text(o.thing->name, from, next, Draw::fit(o.thing->name, kText.at(27.0f, 34.0f).in(o.thing->color), along));
+                for (const Said& s : o.said)
+                {
+                    const float top = next + 36.0f + static_cast<float>(s.line) * 29.0f, change = Draw::wide(s.change, small);
+                    Draw::text(s.label, from + s.x, top, Draw::fit(s.label, small.in(Ink::Pale), s.wide - (s.change.empty() ? 0.0f : change + 8.0f)));
+                    Draw::textRight(s.change, from + s.x, top, s.wide, small.in(s.color));
+                }
+                next += o.high;
+            }
+            if (sale && t.price >= 0)
+            {
+                Draw::rule(x + 26.0f, y + foots, w - 52.0f);
+                priceLines(source, t, true, x, y + foots, w);
+            }
+            else if (foot)
+            {
+                Draw::rule(x + 26.0f, y + foots, w - 52.0f);
+                footLines(t, where, x, y + foots + 16.0f, w);
             }
             return high;
         }
 
         // A thing that is not worn, or one this hero can't use. Before the smith or the master the right button doesn't use it, and nobody buys it.
-        float alone(Source& source, const Thing& t, Word where, float x, float y, float w, bool measure)
+        float alone(Source& source, const Thing& t, Word where, const wchar_t* says, float x, float y, float w, bool measure)
         {
             const bool sale = where == Word::OnSale, laid = where == Word::AtSmith;
             const float at = x + 176.0f, room = w - 206.0f;
@@ -328,21 +647,33 @@ namespace Panels::Cards
             const std::wstring sub = subtitle(t, source);
             const bool price = t.price >= 0 && !laid;
             const float head = sub.empty() ? 84.0f : 108.0f, textHigh = static_cast<float>(texts.size()) * 32.0f;
+            Within in = within(source, t, w - 60.0f);
+            // Below the picture as well.
+            const float inAt = std::max(head + 12.0f + textHigh + 4.0f, in.high > 0.0f ? 172.0f : 0.0f);
+            if (inAt + in.high > kTallest)
+            {
+                in = within(source, t, w - 60.0f, true);
+            }
             // The line over the price goes below the picture too.
-            const float foot = std::max(head + 12.0f + textHigh + 4.0f, sale && price ? 172.0f : 0.0f);
-            const float high = std::max(196.0f, foot + (sale ? price ? 122.0f : 26.0f : price ? 58.0f : 26.0f));
+            const float foot = std::max(inAt + (in.high > 0.0f ? in.high + 14.0f : 0.0f), sale && price ? 172.0f : 0.0f);
+            const float high = std::max(196.0f, foot + (sale ? price ? 122.0f : 26.0f : price ? 58.0f : 26.0f) + (says ? 32.0f : 0.0f));
             if (measure)
             {
                 return high;
             }
             sheetOf(x, y, w, high);
             figure(t, x + 16.0f, y + 30.0f, 152.0f, 132.0f);
-            Draw::text(t.name, at, y + 32.0f, Draw::fit(t.name, kTitle, room));
+            Draw::text(t.name, at, y + 32.0f, Draw::fit(t.name, kTitle.in(t.color), room));
             Draw::text(sub, at, y + 72.0f, Draw::fit(sub, kSmallPale, room));
             Draw::rule(at, y + head, room);
             for (size_t i = 0; i < texts.size(); ++i)
             {
                 Draw::text(texts[i].text, at, y + head + 12.0f + static_cast<float>(i) * 32.0f, Draw::fit(texts[i].text, body.in(texts[i].color), room));
+            }
+            if (in.high > 0.0f)
+            {
+                Draw::rule(x + 26.0f, y + inAt + 4.0f, w - 52.0f);
+                drawWithin(in, Words::of(Word::InSlots), x + 30.0f, y + inAt + 12.0f, w - 60.0f);
             }
             if (sale && price)
             {
@@ -352,6 +683,10 @@ namespace Panels::Cards
             else if (price)
             {
                 Draw::text(Words::with(Word::SellsFor, std::to_wstring(t.price)), at, y + foot + 2.0f, kSmall.in(Ink::Amber));
+            }
+            if (says)
+            {
+                Draw::text(says, at, y + foot + (price ? 34.0f : 2.0f), Draw::fit(says, kSmallHead, room));
             }
             return high;
         }
@@ -366,16 +701,19 @@ namespace Panels::Cards
         }
     }
 
-    void thing(Source& source, const Thing& t, Word where, Place at)
+    void thing(Source& source, const Thing& t, Word where, Place at, const wchar_t* says)
     {
         const bool aside = !at.up;
         const bool pairs = Panels::worn(t.kind) && t.usable;
         const Thing* const other = pairs ? source.rival(t) : nullptr;
+        const std::vector<const Thing*> all = pairs && other ? source.rivals(t) : std::vector<const Thing*>();
         const Sides sides = {Words::of(where), Words::of(Word::Worn), Words::of(Word::NothingWorn), true, {}, {}, true};
-        const auto draw = [&](float x, float y, float w, bool measure) { return pairs ? pair(source, t, other, where, sides, x, y, w, measure) : alone(source, t, where, x, y, w, measure); };
+        const auto draw = [&](float x, float y, float w, bool measure) {
+            return all.size() > 1 ? several(source, t, all, where, x, y, w, measure) : pairs ? pair(source, t, other, where, sides, x, y, w, measure) : alone(source, t, where, says, x, y, w, measure);
+        };
         if (!aside)
         {
-            const float w = pairs ? 716.0f : 560.0f, high = draw(0.0f, 0.0f, w, true);
+            const float w = all.size() > 1 ? 620.0f : pairs ? 716.0f : 560.0f, high = draw(0.0f, 0.0f, w, true);
             if (high <= at.y - at.top)
             {
                 draw(std::clamp(at.x, 8.0f, kPackRight - w), at.y - high, w, false);
@@ -419,11 +757,17 @@ namespace Panels::Cards
         }
         const bool any = std::any_of(kinds.begin(), kinds.end(), [](const Line* k) { return k != nullptr; });
         const float rows = static_cast<float>(values.size() + (any ? 1 : 0) + (t.socketCount() ? 1 : 0));
-        const float high = 204.0f + rows * 36.0f + (texts.empty() ? 0.0f : 12.0f + static_cast<float>(texts.size()) * 29.0f);
+        const float bare = 204.0f + rows * 36.0f + (texts.empty() ? 0.0f : 12.0f + static_cast<float>(texts.size()) * 29.0f);
+        Within in = within(source, t, w - 64.0f);
+        if (bare + in.high > 1118.0f)
+        {
+            in = within(source, t, w - 64.0f, true);
+        }
+        const float high = bare + (in.high > 0.0f ? in.high + 12.0f : 0.0f);
         const float y = std::clamp(middle - high * 0.5f, 60.0f, std::max(60.0f, 1190.0f - high));
         sheetOf(x, y, w, high);
         figure(t, x + 16.0f, y + 24.0f, 172.0f, 140.0f);
-        Draw::text(t.name, x + 196.0f, y + 40.0f, Draw::fit(t.name, kTitle.at(32.0f, 40.0f), w - 226.0f));
+        Draw::text(t.name, x + 196.0f, y + 40.0f, Draw::fit(t.name, kTitle.at(32.0f, 40.0f).in(t.color), w - 226.0f));
         std::wstring sub = subtitle(t, source);
         sub = sub.empty() ? std::wstring(Words::of(Word::Worn)) : sub + L" \u00B7 " + Words::lower(Words::of(Word::Worn));
         Draw::text(sub, x + 196.0f, y + 80.0f, Draw::fit(sub, kSmallPale, w - 226.0f));
@@ -472,13 +816,18 @@ namespace Panels::Cards
                 at += 29.0f;
             }
         }
+        if (in.high > 0.0f)
+        {
+            Draw::rule(x + 26.0f, at + 2.0f, w - 52.0f);
+            drawWithin(in, Words::of(Word::InSlots), x + 32.0f, at + 11.0f, w - 64.0f);
+        }
     }
 
     void skill(Source& source, const Hero& hero, int id, float x, float y)
     {
         const float w = 640.0f;
         const int level = std::max(hero.skill(id), 0);
-        const Lore::Entry* lore = Lore::skill(source.language(), id, hero.kind);
+        const Lore::Entry* lore = Lore::skill(source, id, hero.kind);
         const std::span<const Curves::Effect> effects = Curves::of(id);
         const Style lead = kText.at(30.0f, 35.0f), tip = kText.at(26.0f, 31.0f).in(Ink::Soft);
         const std::vector<std::wstring> says = Draw::wrap(lore ? lore->says : source.word(Game::SkillText + static_cast<uint32_t>(id)), lead, w - 64.0f);
@@ -528,7 +877,7 @@ namespace Panels::Cards
                 next += 37.0f + labels[k].more;
                 for (int i = 0; i < 3; ++i)
                 {
-                    Draw::textRight(Curves::shown(effects[k], levels[i]), edges[i] - 190.0f, row, 190.0f, kText.in(i == 0 ? Ink::White : i == 1 ? Ink::Green : Ink::Pale));
+                    Draw::textRight(Curves::shown(effects[k], levels[i], hero.level), edges[i] - 190.0f, row, 190.0f, kText.in(i == 0 ? Ink::White : i == 1 ? Ink::Green : Ink::Pale));
                 }
             }
             at += tableHigh;

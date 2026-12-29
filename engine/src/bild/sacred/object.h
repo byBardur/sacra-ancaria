@@ -24,13 +24,15 @@ namespace Sacred
         uint32_t type;              // the record of Items.pak it is made from; the text of the same number is its name
         uint8_t _14[0x1C - 0x14];
         int32_t x, y;               // world position (the walk at ENG 004FB7E0 steps it)
+        uint8_t floor;              // 0: the map's own ground; of a house 1 is the lowest
+        uint8_t _25[3];
 
         // This object as a cCreature, nullptr if it is none (MSVC's dynamic_cast on the game's type descriptors).
         cCreature* asCreature();
     };
     static_assert(offsetof(cObject::Vtable, pickCategory) == 0x24);
     static_assert(offsetof(cObject, id) == 0x0C && offsetof(cObject, type) == 0x10);
-    static_assert(offsetof(cObject, x) == 0x1C && offsetof(cObject, y) == 0x20);
+    static_assert(offsetof(cObject, x) == 0x1C && offsetof(cObject, y) == 0x20 && offsetof(cObject, floor) == 0x24);
 
     struct cCreature : cObject
     {
@@ -38,7 +40,7 @@ namespace Sacred
 
         // The hero's portrait (ENG 006D73D0) shows health / maxHealth and pulses below a quarter (the low-health
         // mark; the options object's +8, default 0.25, is the same mark). ENG 00549460 reads +0x4D0 + 4 * i.
-        uint8_t _24[0x4D4 - sizeof(cObject)];
+        uint8_t _28[0x4D4 - sizeof(cObject)];
         int32_t maxHealth;
         int32_t health;
 

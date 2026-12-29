@@ -1,6 +1,7 @@
 #include "smoke.h"
 #include "ddrawrhi/luce.h"
 #include "render/snowfall.h"
+#include "render/sunbeams.h"
 #include "render/world_light.h"
 #include "settings/config/render.h"
 
@@ -18,15 +19,23 @@ namespace
 
     // The drawings (mixed.pak) that smoke: the chimneys of 14 houses, 54 of which stand in the world, and the grills with their embers painted.
     // The mouth and half its width, in the pixels of the packs' pictures (two for one of the game's). Found by eye in the views of all the houses.
+    // The same chimneys in what is drawn of those houses while the hero is in them, where they are still in view (motore/luce/camini.py): the smoke went out
+    // when he walked in.
     struct Mouthed
     {
-        uint16_t number, x, y, width;
+        uint16_t number, x;
+        int16_t y;                  // of one the drawing begins under: over it
+        uint16_t width;
         bool grill = false;
     };
     constexpr Mouthed kMouths[] = {
-        {20029, 266, 898, 14}, {20078, 266, 557, 14}, {20126, 49, 886, 14}, {21059, 584, 27, 13}, {22065, 343, 27, 13}, {24978, 87, 54, 13, true},
-        {24979, 71, 42, 11, true}, {28739, 119, 24, 13}, {28755, 41, 465, 13}, {30511, 546, 26, 17}, {30512, 448, 45, 17}, {30613, 706, 247, 15},
-        {31295, 265, 32, 34}, {31311, 317, 212, 12}, {31431, 547, 162, 17}, {31432, 33, 23, 17},
+        {20029, 266, 898, 14}, {20039, 68, 754, 14}, {20078, 266, 557, 14}, {20089, 60, 537, 14}, {20107, 198, 463, 14}, {20126, 49, 886, 14},
+        {20137, 147, 726, 14}, {21059, 584, 27, 13}, {21074, 130, 27, 13}, {21094, 112, 27, 13}, {22065, 343, 27, 13}, {22099, 201, 27, 13},
+        {22116, 227, 27, 13}, {23384, 119, 24, 13}, {23400, 109, 24, 13}, {23427, 109, 24, 13}, {24978, 87, 54, 13, true}, {24979, 71, 42, 11, true},
+        {25372, 308, -10, 13}, {25405, 308, -10, 13}, {25446, 121, 27, 13}, {28739, 119, 24, 13}, {28755, 41, 465, 13}, {30511, 546, 26, 17}, {30512, 448, 45, 17}, {30528, 140, 23, 17},
+        {30547, 68, 24, 17}, {30557, 74, 24, 17}, {30560, 172, 23, 17}, {30613, 706, 247, 15}, {30632, 140, 17, 15}, {30663, 228, 17, 15},
+        {30713, 420, 47, 15}, {31295, 265, 32, 34}, {31300, 93, 32, 34}, {31311, 317, 212, 12}, {31416, 203, 212, 12}, {31431, 547, 162, 17},
+        {31432, 33, 23, 17}, {31440, 195, 22, 17}, {31443, 149, 23, 17}, {31465, 53, 22, 17}, {31468, 51, 23, 17},
     };
 
     const Mouthed* find(uint32_t number)
@@ -249,6 +258,7 @@ void Smoke::gather(DDrawRhi::Luce::View& v, float width, float height, double no
     v.puffs = 0;
     std::erase_if(g.clouds, [&](const Cloud& c) { return !(now >= c.born) || now - c.born > 2.0; });
     std::erase_if(g.leaves, [&](const Leaf& l) { return !(now >= l.born - 5.0) || now - l.born > (l.row - l.y) / l.falls + kLies; });
+    Sunbeams::gather(v, width, height, now, g.puffs);
     if (v.dungeon || !v.placed)
     {
         g.leaves.clear();
@@ -268,15 +278,17 @@ void Smoke::gather(DDrawRhi::Luce::View& v, float width, float height, double no
     const float gust = static_cast<float>(std::sin(now * 0.45) + 0.6 * std::sin(now * 0.173 + 2.0));
     const auto leans = [&](float own) { return 1.7f * v.wind * (1.0f + 0.22f * gust) + 0.07f * (own - 0.5f); };
 
+    size_t chimneys = 0;
     for (const Source& c : g.sources)
     {
         const float x = across(c.x), y = down(c.y), own = chance(c.x, c.y, 11u);
-        if (g.puffs.size() >= 12 || !seen(x, y, 200.0f * v.art, 200.0f * v.art))
+        if (chimneys >= 12 || !seen(x, y, 200.0f * v.art, 200.0f * v.art))
         {
             continue;
         }
         const float burns = c.grill ? 0.26f : 0.46f * hearth(v.hour, own, std::min(1.6f * cold(c.x, c.y), 1.0f));
         g.puffs.push_back({x, y, down(c.row), c.width * v.art, burns, leans(own), 1.0f + 60.0f * own, c.grill ? 1.0f : 0.0f});
+        ++chimneys;
     }
     // The fires on the ground (WorldLight's gatherLamps): those the game's own table has, and the large flames it draws as objects.
     size_t fires = 0;
@@ -321,7 +333,7 @@ void Smoke::gather(DDrawRhi::Luce::View& v, float width, float height, double no
             continue;
         }
         const float freezes = std::clamp((cold(b.out.x, b.out.row) - 0.25f) * 3.0f, 0.0f, 1.0f);
-        if (freezes < 0.02f || WorldLight::underRoof(b.out.x, b.out.row))      // indoors it is warm
+        if (freezes < 0.02f || WorldLight::underRoof(b.out.x, b.out.row + v.kHalfTile))      // indoors it is warm
         {
             continue;
         }
@@ -391,8 +403,8 @@ void Smoke::gather(DDrawRhi::Luce::View& v, float width, float height, double no
             && down(t.y) < height && cold(t.x + 0.5 * t.width, t.row) < 0.3f)
         {
             // Now and then a gust shakes off a few of them.
-            const int many = roll() < 0.28f ? 2 + static_cast<int>(3.0f * roll()) : 1;
-            for (int i = 0; i < many; ++i)
+            const int torn = roll() < 0.28f ? 2 + static_cast<int>(3.0f * roll()) : 1;
+            for (int i = 0; i < torn; ++i)
             {
                 comesOff(t, now + i * (0.2 + 0.5 * roll()));
             }

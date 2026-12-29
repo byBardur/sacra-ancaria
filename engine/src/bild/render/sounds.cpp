@@ -93,7 +93,7 @@ namespace
     }
 }
 
-Sounds::Playing Sounds::play(uint32_t sound, float speed, float volume, float pan)
+Sounds::Playing Sounds::play(uint32_t sound, float speed, float volume, float pan, bool loop)
 {
     Playing p{sound};
     cMSS* const s = system();
@@ -107,7 +107,7 @@ Sounds::Playing Sounds::play(uint32_t sound, float speed, float volume, float pa
     Addr::cMutex_lock(&s->mutex);
     const float effects = s->effects;
     s->effects = loud;
-    p.channel = Addr::cMSS_play(s, sound, 0, 0.5f, pan, 0, -1, 1.0f, 0, 0);
+    p.channel = Addr::cMSS_play(s, sound, 0, 0.5f, pan, 0, -1, 1.0f, loop, 0);
     s->effects = effects;
     if (const Sample on = sample(*s, p); on.of)
     {

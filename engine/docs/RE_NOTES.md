@@ -586,6 +586,11 @@ held by the cursor (`0x655550` get, `0x655580` set, `0x6556F0` clear). Reads of 
 world code, the other 72 in the UI (55 `cMouse_instance()` followed by reads of +4/+8 only, 6 `getX`, 6 `getY`,
 5 `getCursorPos` `0x655810`), two of them outside the UI code range (`cInventoryEntry` `0x5DC310`, `0x5DC430`).
 
+### Messages on the screen
+
+`cUI_TextLines` (vtable `0x00897180`, UI manager `*0x017EEBBC` +0x14C) shows the game's messages; `0x007237D0` adds a line and `0x00723030` draws them. For its
+first 1.05 seconds a new line is written 64 times over itself, each a little aside: that is the white and pink flash the game's announcements start with.
+
 ### SacredBild UI canvas
 
 Per-window re-anchoring does not work: children are absolute, many renderers draw at absolute
@@ -887,6 +892,10 @@ What Sacred Gear's Lua API stands on. The code is in `gear/` (`src/gear/engine/g
 - Hero files: `0x0061D0F0` (path, id, 0) loads one into hero `id` (it also sets the game byte `0x0182EE50` from the file: Gear keeps the running game's value), `0x0061CD00` (path) writes the controlled hero; header record 0xC3 holds level, class and name.
 - The inventory window's backpack page (cUI_InventoryTab, vtable `0x008965C4`, in the tab panel at window +0x154, pages in its inner window at +0x78) keeps the hero id it shows at +0x154 / +0x158: a switch rewrites it. So does the taskbar (UI manager +0x80, cUI_Taskbar2 `0x00896AC0`: weapon and combat art slots, belt): a switch calls its setHero `0x006E0070` (hero id, 0).
 - Equipped items: creature +0x1A4, 19 dword item ids.
+- What lasts on a creature: in the stats block (+0x3A8) the vector at +0x11A (first) .. +0x11E (end) has 32 bytes an entry: +0x00 the kind, +0x04 the value as a
+  whole number, +0x14 the value as a float, +0x18 the seconds that are left (float; 0 or less: for good), +0x1C the combat art or spell it comes from (0: none).
+- An object's place is 16 bytes at +0x18: uint16 sector number, int32 x, int32 y, byte floor (+0x24): 0 on the map's own ground, 1 on the lowest floor of a house,
+  2 and up on those above it.
 
 ### Items, inventories and pickup
 
@@ -985,3 +994,41 @@ looks for its gameserver's window class (`SACREDGAMESERVERCLASS`, LAN games).
 - Spell overlay: creature +0x60 the overlay the hero is drawn with (6 Lichtschild, 7 Steinhaut stone, 10 Flammenhaut), +0x68 the seconds left (float, the engine counts it down and clears it). Writing it onto any hero shows the look; it changes no values.
 - Mode-2 spells (target_mode 2: heals, Steinhaut ...) cast only on the caster: an ability order onto another creature is accepted, then dropped within ~0.1 s; the game's own AI (0x5481F0) also aims them at itself. Spells report ready (regen 0) while they regenerate.
 - Weapon slots (keys 1-5, taskbar 0x6E1690 (taskbar, slot, 1)): kept in the hero's container (inventory manager *0xAD4448 + id * 0x1180, as its backpack) at +0xC18 + slot * 0x18 (+0 main hand, +0xC off hand: item ids), the active slot u16 at +0xD58, +0x1162 bit 0 locked. The switch: order 0x114 (+0x10 1, +0x14 slot, +0x18 off, +0x1C main) to the hero, unequip 12 / 13 (0x556A30 thiscall (creature, slot, 1)), select (0x5D9860 thiscall (container, slot, 0, 0, 1)), equip (0x555E00 thiscall (creature, slot, item, 1)); a two-weapon hero (+0x1D8) takes the off-hand weapon in 12 too. Works for companions (gear creature:use_weapon_slot).
+
+## Scripts
+
+- **The interpreter** is one function, `0x00475680`, thiscall on the scripts' object `0x00AACF80`: (buffer, int32 *position, int32 number, object, u8 a, u8 b), `ret 0x18`.
+  With `*position` -1 the buffer is an open `FILE*`, else it is memory and `position` goes on by the length of what was read. It runs one record per call and returns
+  1 when that is done. A record is {u16 command, u16 length of all of it, labels}; `src/bild/game/script.h` builds them. Jump table `0x004784C0`, commands 0..0x8C.
+  Commands used from here: 1 CreateNPC (`0x00482510`), 8 CreateObj (`0x00485C10`), 21 SetUpQuest (`0x0048F7F0`), 46 Teleport (`0x00491D40`), 48 CreateTrigger,
+  50 TriggerPatch, 78 FillChest (`0x004A02A0`; its object is the chest whose lid was opened).
+- **Teleport** without a name moves the hero, on foot or mounted: `0x0054D9D0` thiscall (creature; column, row, layer, 1), and if that refuses, the object is taken
+  out of the world and put back (`0x005FC8B0`, `0x005FCCB0`).
+  Mounted, it is the mount that is moved, and none goes where the region forbids it (`0x0063D1C0`), as under the ground: both stay then, and the function returns 1 all
+  the same. `0x00552050` thiscall (hero) gets him off at once, the mount stays where it stands; the game does so before it puts a hero back at the stone of his
+  resurrection (`0x00541381`). Who rides has the mount's id at +0x1EC. Not to be taken for it: `0x004E8DA0` (creature; 1, 2) kills.
+- **Quests**: a vector at `0x00AABF18` of 0x124-byte records {i32 number; char name[256]; i32 functions[7]; u32 state at +0x120}. SetUpQuest looks the number up and calls
+  `0x0046DB20` (index, object, flag), which does nothing if bit 0 of the state is set, else sets it and runs the functions at +0x114 and +0x10C. A number that is
+  not there is taken for index 0, so look first.
+
+## Floors of a house
+
+The tiles of the map under a house are its walls all over (nature 0x?1): what can be walked on inside is in tables of its own, one for each floor.
+
+- A tile of a building (mark 1) says at +0x1C / +0x1D (signed bytes) how many tiles from it the building's object stands. In that tile's chain of static objects
+  (first id at +0x04, next at record +0x1F) the building is the one with flag 0x10 (+0x08). `0x006354D0` (thiscall on the map data (place, floor)) does all this.
+- The building's record: +0x17 the id of its lowest floor's record; the next floor's is that one's +0x1F (`0x00635400` counts them). A floor's record: +0x0C uint16
+  the sector that has its tiles, +0x2D byte which of that sector's floors it is, +0x33 byte how high it lies, 28 units each.
+- Map data: +0x240 the sectors by their numbers (count at +0x8284, null or flag 0x10000 at sector +0x30 clear: not in memory). A sector: +0x70 uint16 the highest
+  index, +0x74 the floors (36 bytes each: int32 column and row of the first tile, int16 columns, int16 rows), +0x78 + 4 * index their tiles, 32 bytes each as the map's.
+  `0x00634C50` (thiscall on the map data (place, floor record's id)) returns the tile.
+- The low half of such a tile's nature: 0 one can walk there, 1 a wall, 2 furniture, 9 the doorway, 10 the doorstep outside; a byte of 0: not of the house.
+- In `World\sectors.wldx` block 12 of a sector is that table (its size is the count) and the uint32 at +0x10 of an entry is where in the sector's data its tiles are.
+
+## Rooms without a door
+
+Found by `motore\\porte\\piante.py` and `stanze.py` (outside of this repository): rooms of the world's map no stairs table and no script leads to, and mouths of caves with
+nothing behind them. The pairs, the tiles that let through and where one comes out stand in `src/bild/game/doors_places.inc`, written by `motore\\porte\\scegli.py`. In the scripts
+the sectors of the mine, the armoury, the hall and the shrine arm type 355 (`dwarf_skeleton.grn`): that is who was to live there. The falls have the queen of the crabs
+(type 348 at 5789, 6235), the grotto of lights two gargoyles, three robbers and a mage. Who comes riding goes in on foot; his mount waits a few steps aside, for on
+the steps he couldn't reach it without going in again. From outside only who halts on the steps goes in: past the mine and the shrine leads a way.

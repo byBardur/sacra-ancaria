@@ -1,4 +1,5 @@
 #include "ui/panels/windows.h"
+#include "game/caravan.h"
 
 #include <climits>
 
@@ -254,7 +255,8 @@ namespace Panels
         cellTints(source, scene, true);
         drawTopBar(kStallCells - 13.0f, 1000.0f);
         drawUpperTabs(scene, {&source.word(Game::Weapons), &source.word(Game::Armor), &source.word(Game::Miscellaneous)}, 24.0f);
-        drawKeeper(source, Piece::Merchant, source.word(Game::Merchant));
+        const std::wstring* const caravan = Caravan::trades();
+        drawKeeper(source, caravan ? Piece::WandererFace : Piece::Merchant, caravan ? *caravan : source.word(Game::Merchant));
     }
 
     void drawUpperTabs(const Scene& scene, std::initializer_list<const std::wstring*> words, float y)

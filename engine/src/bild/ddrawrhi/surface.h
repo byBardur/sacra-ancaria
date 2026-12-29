@@ -162,6 +162,10 @@ namespace DDrawRhi
         uint32_t eyes();
         // One of the map's pictures of the land: how much snow its corners take, a byte each (TextureStream::Source::snows). 0: none, or another picture.
         uint32_t snows() const { return m_snows; }
+        // One of the pictures of the spells: its color (TextureStream::Source::shines). 0: another picture.
+        uint32_t shines() const { return m_shines; }
+        // One of the map's pictures (TextureStream::Source::ofMap).
+        bool ofMap() const { return m_ofMap; }
         // A streamed texture whose pixels are not there yet (it draws as transparent).
         bool pending() const;
         // Once a frame: the pictures of the world's objects that are unpacked go to the graphics card, drawn or not, some at a time
@@ -302,6 +306,8 @@ namespace DDrawRhi
         bool m_wearsMade = false;
         uint8_t m_hints = Figures::kUnknown;            // what the texture's name tells of it
         uint32_t m_snows = 0;                           // snows()
+        uint32_t m_shines = 0;                          // shines()
+        bool m_ofMap = false;                           // ofMap()
         nvrhi::TextureHandle m_stale[2];                // a picture's textures the CPU took the place of: let go by ensureGpu
         Surface* m_depth = nullptr;                     // attached z-buffer (holds a reference)
         nvrhi::StagingTextureHandle m_staging;          // render target read-back

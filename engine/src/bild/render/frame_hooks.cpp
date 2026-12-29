@@ -12,6 +12,9 @@
 #include "hidden_star.h"
 #include "mounts.h"
 #include "rain_sound.h"
+#include "sound/echo.h"
+#include "sound/harp.h"
+#include "sound/space.h"
 #include "world_labels.h"
 #include "world_light.h"
 #include "world_map.h"
@@ -21,7 +24,13 @@
 #include "granny_async.h"
 #include "granny_parallel.h"
 #include "display/resolution.h"
+#include "ddrawrhi/texture_stream.h"
 #include "engine/build.h"
+#include "game/autosave.h"
+#include "game/caravan.h"
+#include "game/doors.h"
+#include "game/treasures.h"
+#include "game/lost_quest.h"
 #include "game/screenshot.h"
 #include "game/view_edge.h"
 #include "engine/sacred_addr.h"
@@ -312,6 +321,22 @@ namespace
         return ok;
     }
 
+    // More than a screen from one frame to the next: a portal, a door, a game that was loaded.
+    void leaps()
+    {
+        static double s_x = 0.0, s_y = 0.0;
+        static bool s_was = false;
+        double x = 0.0, y = 0.0, zoom = 1.0;
+        const bool is = g_engine != nullptr && WorldLight::middle(x, y, zoom);
+        if (is && (!s_was || std::abs(x - s_x) > Resolution::width() * zoom || std::abs(y - s_y) > Resolution::height() * zoom))
+        {
+            DDrawRhi::TextureStream::leapt();
+        }
+        s_was = is;
+        s_x = x;
+        s_y = y;
+    }
+
     int __fastcall hookFlip(dxDriver7* self, void* edx)
     {
         // Menus flip from the UI thread, the game world from the engine render thread.
@@ -339,6 +364,7 @@ namespace
         MenuPages::beforeFlip(self);
         Pointer::endFrame();
         Screenshot::beforeFlip();
+        leaps();
         int hr;
         {
             D3DStats::Scope s{D3DStats::TFlip};
@@ -370,6 +396,9 @@ namespace
         WorldMap::onFrame();
         MenuTour::onFrame();
         RainSound::onFrame();
+        Space::onFrame();
+        Echo::onFrame();
+        Harp::onFrame();
         Mounts::onFrame();
         logGameState();
         if (DeviceProxy* proxy = DeviceProxy::instance())
@@ -508,7 +537,7 @@ namespace
         GroundMesh::settle();
         HiddenStar::beginFrame(self->zoom);
         // [Render] Luce: the same target, drawn for Ancaria's light.
-        const float lightArt = WorldLight::beginFrame(self, device, Config::render.worldScale), scale = lightArt > 0.0f ? WorldLight::scale() : Config::render.worldScale;
+        const float larger = WorldLight::larger(Config::render.worldScale), lightArt = WorldLight::beginFrame(self, device, larger), scale = lightArt > 0.0f ? WorldLight::scale() : larger;
         const bool ownWorld = Config::ddraw.nvrhi && (scale > 1.0f || lightArt > 0.0f) && proxy && device == proxy;
         if (ownWorld)
         {
@@ -541,6 +570,11 @@ namespace
         WorldLabels::begin();
         g_origWorldRender(self, edx, device);
         Crowd::rest();
+        Caravan::frame();
+        Doors::frame();
+        Treasures::frame();
+        LostQuest::frame();
+        WorldLight::rest();
         // The batch's last draw (the world's last statics) goes out before the world view ends: drawn after it, it
         // was sampled as the interface is (the game's mip filter: the nearest level, not SpriteMips' blend).
         if (proxy && device == proxy)
@@ -557,13 +591,19 @@ namespace
             proxy->syncBatch();
             DDrawRhi::World::end(proxy->real(), WorldLight::endFrame());
         }
-        // [Render] Filter: under the names, whose colours tell what a thing is worth.
+        // [Render] Filter: under the names, whose colours tell what a thing is worth. And without the light the edges of the characters now, before the
+        // game wipes the depth that says where they are.
         g_worldSmooth = false;
-        if (Filter::chosen() != Filter::None && Config::ddraw.nvrhi && proxy && device == proxy)
+        const bool filtered = Filter::chosen() != Filter::None && Config::ddraw.nvrhi && proxy && device == proxy;
+        if (filtered || (rhiDevice && rhiDevice->modelsDepth()))
         {
             smoothWorld(proxy);
+        }
+        if (filtered)
+        {
             Filter::apply(proxy->real(), self);
         }
+        AutoSave::frame();      // its picture is the finished world without the names and the interface: before the light ended the frame, it was black
         WorldLabels::draw();
         D3DStats::addTime(D3DStats::TWorldProxy, D3DStats::total(D3DStats::TProxy) - proxyTime);
         D3DStats::mark(D3DStats::TGameAfterWorld);

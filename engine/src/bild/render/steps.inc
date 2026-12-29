@@ -1,0 +1,3 @@
+// Made by motore/luce/gradoni.py: the drawings (mixed.pak) of steps of rock painted with the stones of the ground above them. Sorted.
+21275, 21278, 21279, 22707, 22708, 22709, 22710, 22711, 22712, 22713, 22714, 22715, 22716, 22717, 22718, 22719, 22720, 22721, 22722, 22723,
+22724, 22725, 22726, 22727, 22728, 22729, 22730, 22731, 22732, 22733, 22734, 22735, 26575, 28045, 28046,

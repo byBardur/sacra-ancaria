@@ -53,6 +53,16 @@ namespace Panels
     // again), \gAARRGGBBnnnnnnnn (an image), \n.
     std::vector<Line> lines(std::wstring_view label);
 
+    // What lies in one of the sockets of a thing: only its kind is left of it, and what it adds.
+    struct Inside
+    {
+        uint32_t type = 0;
+        Kind kind = Kind::None;
+        int wide = 1, high = 1;                 // cells
+        std::wstring name;
+        std::vector<Line> lines;                // what it adds
+    };
+
     struct Thing
     {
         uint32_t id = 0, type = 0;
@@ -63,11 +73,15 @@ namespace Panels
         std::vector<Line> lines;                // the others
         std::array<uint8_t, 8> sockets = {};    // 1 bronze, 2 silver, 3 gold; 0: none
         int socketsTaken = 0;
+        std::vector<Inside> inside;             // of the first of them, one after the other
         int art = 0;                            // the art a rune teaches
         int price = -1;                         // what the label says
         int wide = 1, high = 1;                 // cells
         bool usable = true;                     // by this hero
 
+        // Five of the heroes have a piece of their own on where they wear nothing: hair, a hood, goggles, a belt. To the game that place is empty: the piece comes
+        // and goes by itself, and it never shows it.
+        bool ofHisOwn() const;
         int socketCount() const;
         int socketsFree() const;                // what can still go in
         const std::wstring* value(std::wstring_view label) const;   // of a line; null: there is none
@@ -179,6 +193,8 @@ namespace Panels
         void setRight(std::vector<Line>& lines);
         // What such a thing is held against: what he has on in its place, for a weapon the one he wields. Null: nothing.
         const Thing* rival(const Thing& thing);
+        // The rings, or the amulets, he wears: such a thing takes the place of any of them. None for other things.
+        std::vector<const Thing*> rivals(const Thing& thing);
         // Free sockets in what he wears.
         virtual int freeSockets() = 0;
         // A rune of this art in his backpack, 0: none.

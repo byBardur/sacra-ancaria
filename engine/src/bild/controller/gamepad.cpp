@@ -33,6 +33,10 @@ namespace
     std::atomic<bool> g_stop{false};
     std::mutex g_lock;
     std::vector<Reading> g_readings;
+    std::vector<std::pair<SDL_JoystickID, uint32_t>> g_tapped;      // the buttons that were down at any time since the last frame
+    std::atomic<bool> g_pretends{false};        // pretend()
+    std::atomic<uint32_t> g_pretendButtons{0};
+    std::atomic<int16_t> g_pretendX{0}, g_pretendY{0};
     // Rumble requests for the SDL thread: a new sequence number, its strength (0..0xFFFF) and length.
     std::atomic<uint32_t> g_rumbleRequest{0}, g_rumbleStrength{0}, g_rumbleMs{0};
 
@@ -48,6 +52,7 @@ namespace
     float g_deadzone = 0.24f;
 
     constexpr DWORD kIdleWaitMs = 100;      // the SDL thread's pace without frames (hot-plugging)
+    constexpr DWORD kPadWaitMs = 10;        // ... with a pad: a short tap between two frames of a slow computer counts too
     constexpr float kTriggerThreshold = 1.0f / 3.0f;
 
     struct Name
@@ -142,7 +147,7 @@ namespace
         std::vector<SDL_Gamepad*> pads;
         while (!g_stop.load())
         {
-            WaitForSingleObject(g_wake, kIdleWaitMs);
+            WaitForSingleObject(g_wake, pads.empty() && !g_pretends ? kIdleWaitMs : kPadWaitMs);
             SDL_Event e;
             while (SDL_PollEvent(&e))
             {
@@ -201,7 +206,28 @@ namespace
                 r.buttons = kind == 2 ? Gamepad::X : 0u;
                 readings.push_back(r);
             }
+            if (g_pretends)
+            {
+                Reading r;
+                r.id = 0xFA0F;
+                r.lx = g_pretendX;
+                r.ly = g_pretendY;
+                r.buttons = g_pretendButtons;
+                readings.push_back(r);
+            }
             std::scoped_lock lock(g_lock);
+            for (const Reading& r : readings)
+            {
+                const auto known = std::ranges::find(g_tapped, r.id, &std::pair<SDL_JoystickID, uint32_t>::first);
+                if (known != g_tapped.end())
+                {
+                    known->second |= r.buttons;
+                }
+                else if (r.buttons)
+                {
+                    g_tapped.emplace_back(r.id, r.buttons);
+                }
+            }
             g_readings.swap(readings);
         }
         for (SDL_Gamepad* pad : pads)
@@ -322,6 +348,12 @@ void Gamepad::poll()
     {
         std::scoped_lock lock(g_lock);
         readings = g_readings;
+        for (Reading& r : readings)
+        {
+            const auto tapped = std::ranges::find(g_tapped, r.id, &std::pair<SDL_JoystickID, uint32_t>::first);
+            r.buttons |= tapped != g_tapped.end() ? tapped->second : 0u;
+        }
+        g_tapped.clear();
     }
     if (g_wake)
     {
@@ -401,12 +433,21 @@ void Gamepad::stop()
     }
     g_started = false;
     g_readings.clear();
+    g_tapped.clear();
     g_previous.clear();
     g_current = 0;
     g_state = {};
     g_pressed = g_released = 0;
     g_taken = false;
     g_rests.clear();
+}
+
+void Gamepad::pretend(uint32_t buttons, float lx, float ly)
+{
+    g_pretendButtons = buttons;
+    g_pretendX = static_cast<int16_t>(32000.0f * lx);
+    g_pretendY = static_cast<int16_t>(32000.0f * ly);
+    g_pretends = true;
 }
 
 void Gamepad::rumble(float strength, uint32_t milliseconds)

@@ -93,12 +93,41 @@ namespace Panels
         const bool weapon = t.kind == Kind::Weapon;
         const uint32_t there = place == Place::None ? 0 : wornAt(place);
         const Thing* const other = there ? thing(there) : nullptr;
+        if (other && other->ofHisOwn())
+        {
+            return nullptr;
+        }
         if (other && (other->kind == Kind::Weapon) == weapon)
         {
             return other;       // and no shield against a bow
         }
         const uint32_t held = weapon && place != Place::None ? wielded() : 0;
         return held ? thing(held) : nullptr;
+    }
+
+    bool Thing::ofHisOwn() const
+    {
+        // The game's list, by class and place: the Seraphim's hair and the Vampiress's, the Battle Mage's hood, the Dwarf's goggles, the Gladiator's belt.
+        constexpr uint32_t kOwn[] = {4007, 4028, 3219, 3018, 4054};
+        return std::find(std::begin(kOwn), std::end(kOwn), type) != std::end(kOwn);
+    }
+
+    std::vector<const Thing*> Source::rivals(const Thing& t)
+    {
+        std::vector<const Thing*> all;
+        if (t.kind == Kind::Ring || t.kind == Kind::Amulet)
+        {
+            const Place first = t.kind == Kind::Ring ? Place::Ring1 : Place::Amulet1, last = t.kind == Kind::Ring ? Place::Ring4 : Place::Amulet2;
+            for (int p = static_cast<int>(first); p <= static_cast<int>(last); ++p)
+            {
+                const uint32_t id = wornAt(static_cast<Place>(p));
+                if (const Thing* const worn = id ? thing(id) : nullptr; worn && worn->kind == t.kind)
+                {
+                    all.push_back(worn);
+                }
+            }
+        }
+        return all;
     }
 
     int Source::artNow(int art)

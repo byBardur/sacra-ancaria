@@ -8,6 +8,7 @@
 #include "engine/sacred_addr.h"
 #include "controller/inject.h"
 #include "controller/input_mode.h"
+#include "controller/keys.h"
 #include "overlay/overlay.h"
 #include "render/frame_hooks.h"
 #include "render/world_map.h"
@@ -244,7 +245,7 @@ namespace
     // sees nothing pressed.
     SHORT WINAPI hookGetAsyncKeyState(int key)
     {
-        const SHORT state = g_origGetAsyncKeyState(key);   // also consumes the "pressed since last call" bit
+        const SHORT state = g_origGetAsyncKeyState(Keys::polled(key));   // also consumes the "pressed since last call" bit
         if (!active() || Overlay::isOpen() || (key > VK_XBUTTON2 && Panels::typing(key)))
         {
             return 0;
@@ -356,6 +357,10 @@ namespace
         if (Inject::unwrap(window, message, wParam, lParam, g_origWindowProc.load(), injected))
         {
             return injected;
+        }
+        if (Keys::message(window, message, wParam, lParam))
+        {
+            return 0;
         }
         LRESULT fitted = 0;
         if (WindowMode::message(window, message, wParam, lParam, fitted) || WindowFit::message(window, message, wParam, lParam, fitted))

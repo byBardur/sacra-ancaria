@@ -221,7 +221,7 @@ namespace SacraAncaria
     // never a picture of the memory. The name of the person and of the computer are taken out.
     public static class Report
     {
-        static readonly string[] Files = { "SacredBild.log", "SacredBild.prev.log", "SacredBild.prev2.log", "SacredBild.ini", "remaster\\sacred_motore.log", "remaster\\sacred_motore.ini", "remaster\\lingue.json", Engine.KEEP + "\\state.json" };
+        static readonly string[] Files = { "SacredBild.log", "SacredBild.prev.log", "SacredBild.prev2.log", "SacredBild-server.log", "SacredBild.ini", "remaster\\sacred_motore.log", "remaster\\sacred_motore_server.log", "remaster\\sacred_motore.ini", "remaster\\lingue.json", Engine.KEEP + "\\state.json" };
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetShortPathName(string path, StringBuilder to, int size);
         public static string Clean(string t)
         {
@@ -230,6 +230,11 @@ namespace SacraAncaria
                 if (!string.IsNullOrEmpty(x) && x.Length > 2) { t = Regex.Replace(t, Regex.Escape(x), "(...)", RegexOptions.IgnoreCase); t = Regex.Replace(t, Regex.Escape(x.Replace("\\", "\\\\")), "(...)", RegexOptions.IgnoreCase); }
             return t;
         }
+        // Who plays over the net finds in the engine's words the addresses of its friends and its own: only the first number stays (192 a home, 25 and 26 two well-known VPNs), it says enough to help. Not in the other files: there four numbers are a version.
+        const string N = @"(?:25[0-5]|2[0-4]\d|1?\d?\d)";
+        static readonly Regex Four = new Regex(@"(?<![\d.])(?!0\.)(" + N + @")\." + N + @"\." + N + @"\." + N + @"(?!\.?\d)"), Six = new Regex(@"(?<![\w:.])(?=[0-9a-f:]{2,39}(?![\w:]))(?=[0-9a-f:]*?(?:::|(?:[0-9a-f]{1,4}:){5}))([0-9a-f]{0,4}):[0-9a-f:]*", RegexOptions.IgnoreCase),
+            Named = new Regex(@"(?m)^([ \t]*(?:Hosts|Matchmaker)[ \t]*=[ \t]*)[^\s;][^\r\n]*", RegexOptions.IgnoreCase), Said = new Regex(@"(Net\.(?:Hosts|Matchmaker)=')[^'\r\n]+");
+        public static string Far(string t) { return Said.Replace(Named.Replace(Six.Replace(Four.Replace(t, "$1.(...)"), "$1:(...)"), "$1(...)"), "$1(...)"); }
         public static string Make(string game, string log, string dir, string facts)
         {
             string name = "Sacra Ancaria - " + DateTime.Now.ToString("yyyy-MM-dd HH.mm") + ".zip", to = Path.Combine(dir, name), tmp = to + ".sa-tmp";
@@ -243,7 +248,7 @@ namespace SacraAncaria
                 string guard; try { guard = Guard(); } catch (Exception e) { guard = "not readable: " + e.Message; }
                 add("windows.txt", string.Join("\r\n\r\n", new[] { card, power, falls, guard }.Select(x => x.TrimEnd())) + "\r\n");
                 if (File.Exists(log)) add("launcher.log", Tail(log));
-                if (game != null) foreach (var n in Files) if (File.Exists(Path.Combine(game, n))) add(Path.GetFileName(n), Tail(Path.Combine(game, n)));
+                if (game != null) foreach (var n in Files) if (File.Exists(Path.Combine(game, n))) add(Path.GetFileName(n), n.StartsWith("SacredBild") ? Far(Tail(Path.Combine(game, n))) : Tail(Path.Combine(game, n)));
             }
             if (File.Exists(to)) Util.Delete(to); Util.Move(tmp, to); return name;
         }

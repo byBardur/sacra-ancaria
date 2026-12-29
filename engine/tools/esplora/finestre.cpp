@@ -395,6 +395,29 @@ namespace Finestre
                 describe(t, labels[t.id], m_words[Game::Price]);
                 setRight(t.lines);
                 t.price = n(5) >= 0 ? n(5) : t.price;
+                // What lies in its sockets: "type,kind,wide,high,name~label=value~label;..."
+                for (std::string rest = f.size() > 15 ? f[15] : std::string(); !rest.empty();)
+                {
+                    const std::string one = rest.substr(0, rest.find(';'));
+                    rest.erase(0, one.size() + 1);
+                    Inside in;
+                    int kind = 0, read = 0;
+                    if (std::sscanf(one.c_str(), "%u,%d,%d,%d,%n", &in.type, &kind, &in.wide, &in.high, &read) < 4)
+                    {
+                        continue;
+                    }
+                    in.kind = static_cast<Kind>(kind);
+                    std::string says = one.substr(static_cast<size_t>(read));
+                    in.name = wide(says.substr(0, says.find('~')));
+                    while (says.find('~') != std::string::npos)
+                    {
+                        says.erase(0, says.find('~') + 1);
+                        const std::string line = says.substr(0, says.find('~'));
+                        const size_t is = line.find('=');
+                        in.lines.push_back({wide(line.substr(0, is)), is == std::string::npos ? std::wstring() : wide(line.substr(is + 1))});
+                    }
+                    t.inside.push_back(std::move(in));
+                }
                 if (f[9] == "worn")
                 {
                     m_worn[n(10)] = t.id;

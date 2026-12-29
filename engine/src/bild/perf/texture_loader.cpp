@@ -1,4 +1,5 @@
 #include "texture_loader.h"
+#include "render/glints.h"
 #include "ddrawrhi/surface.h"
 #include "ddrawrhi/texture_stream.h"
 #include "engine/sacred_addr.h"
@@ -141,25 +142,24 @@ namespace
     }
 
     // The map in the corner and the large one over the world are put together from the game's pictures of its sectors: Ancaria's snow lies on them as
-    // it does out there (ff.hlsl's innevata).
-    uint32_t snowsOn(std::string_view name)
+    // it does out there (ff.hlsl's innevata), and they are drawn in ink (inInk). Their names are MINIMAP, the column and the row, three figures each.
+    bool isOfMap(std::string_view name, int (&at)[2])
     {
         constexpr std::string_view kMap = "MINIMAP";
         if (name.size() < kMap.size() + 6 || _strnicmp(name.data(), kMap.data(), kMap.size()) != 0)
         {
-            return 0;
+            return false;
         }
-        int at[2] = {};
         for (size_t i = 0; i < 6; ++i)
         {
             const char c = name[kMap.size() + i];
             if (c < '0' || c > '9')
             {
-                return 0;
+                return false;
             }
             at[i / 3] = at[i / 3] * 10 + (c - '0');
         }
-        return Snowfall::takesPicture(at[0], at[1]);
+        return true;
     }
 
     // As cTextureLoader::load, but the pixels come later. False: nothing done, the game's loader takes it.
@@ -200,7 +200,10 @@ namespace
         source.offset = r.offset;
         source.size = r.size;
         source.hints = DDrawRhi::Figures::hintsOf(nameOf(r));
-        source.snows = snowsOn(nameOf(r));
+        source.shines = Glints::of(nameOf(r));
+        int sector[2] = {};
+        source.ofMap = isOfMap(nameOf(r), sector);
+        source.snows = source.ofMap ? Snowfall::takesPicture(sector[0], sector[1]) : 0;
         const uint32_t pixelBytes = uint32_t(r.width) * r.height * source.bytesPerPixel();
         if (!picture && ((packed ? r.size > pixelBytes * 2 : r.size < pixelBytes) || !r.size))
         {

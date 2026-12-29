@@ -65,22 +65,6 @@ namespace
         return s.empty() ? fallback : s;
     }
 
-    // The language of the words on the screen, for ours beside them. The game's code is DE also where settings.cfg is missing or names
-    // none of its codes, while the text is the exe's own, whatever that is: so its word for cancelling says it, where it is a known one.
-    std::string wordsLanguage()
-    {
-        const std::string code = Language::code();
-        const std::wstring cancel = Language::text("UI_CANCEL"), high = Language::text("UI_CFG_HIGH");
-        if (cancel.empty() || Language::wasChosen())
-        {
-            return code;
-        }
-        const auto begins = [](const std::wstring& word, std::wstring_view a) { return _wcsnicmp(word.c_str(), a.data(), a.size()) == 0; };
-        return begins(cancel, L"Annull") ? "IT" : begins(cancel, L"Annul") ? "FR" : begins(cancel, L"Cancela") ? "ES" : begins(cancel, L"Cancel") ? "US"
-            : begins(cancel, L"Abbr") || begins(high, L"Hoch") ? "DE" : begins(cancel, L"Anuluj") ? "PL" : begins(cancel, L"M\u00E9g") ? "HU"
-            : begins(cancel, L"\u041E\u0442\u043C") ? "RU" : begins(cancel, L"Zru") || begins(cancel, L"Storno") ? "CZ" : code == "DE" ? "US" : code;
-    }
-
     // ---- The game window's controls ----
 
     bool checked(const cUI_Control2* c)
@@ -799,7 +783,7 @@ namespace
         Overlay::setGamepadNavigation(false);
         if (page)
         {
-            OptionsPage::open(wordsLanguage());
+            OptionsPage::open(Language::ofTheWords());
         }
         Overlay::open(&draw, page);
         LOG("{}, {} in hand", page ? "Options page: open" : "Controller: options as SacredBild's screen", InputMode::controller() ? "the controller" : "the mouse");

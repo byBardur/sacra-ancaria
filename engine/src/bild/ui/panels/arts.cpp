@@ -7,6 +7,11 @@ namespace Panels
     {
         constexpr float kLeft = 10.0f, kWide = 1184.0f, kTop = 744.0f, kHigh = 464.0f;
 
+        // The spells of the Battle Mage stand by what they are made of, two above two: fire, water, earth, air, the mind. That far from each other.
+        constexpr size_t kBlock = 2;
+        constexpr float kApart = 9.0f;
+        bool inBlocks(int hero) { return hero == 3; }
+
         struct Layout
         {
             float cell, row, disc;
@@ -39,7 +44,7 @@ namespace Panels
             {},
             {{1070, 1071, 1069, 1017, 1020, 1054, 1018, 1019}, {22, 21, 18, 19, 20, 15, 13, 17}},
             {{1058, 1059, 1057, 1010, 1003}, {1012, 1013, 1014, 1015, 1016}},
-            {{5, 11, 24, 23, 26, 34, 35, 27, 2, 25}, {28, 29, 33, 1, 7, 32, 30, 31, 16, 4}},
+            {{5, 11, 34, 35, 26, 2, 28, 29, 7, 32}, {24, 23, 27, 4, 25, 16, 33, 1, 30, 31}},
             {{1065, 1066, 1067, 1042, 1043, 1044, 1047, 1048}, {1045, 1046, 1049, 1050, 1051, 1052, 1053}},
             {{1062, 1061, 1063, 1006, 1007, 1008, 1004, 1005}, {42, 36, 37, 38, 39, 40, 41, 3}},
             {{1074, 1075, 1073, 1024, 1026, 1028, 1022}, {1032, 1030, 1031, 1033, 1034, 1035, 1036, 1037}},
@@ -53,9 +58,26 @@ namespace Panels
     std::vector<int> artPages(const Hero& hero, Scene::Shown shown)
     {
         std::vector<int> all;
-        for (const auto& r : artRows(hero.kind))
+        const auto& rows = artRows(hero.kind);
+        size_t longest = 0;
+        for (const auto& r : rows)
         {
-            std::copy_if(r.begin(), r.end(), std::back_inserter(all), [&](int art) { return shown == Scene::Shown::All || isSpell(art) == (shown == Scene::Shown::Spells); });
+            longest = std::max(longest, r.size());
+        }
+        // Row by row, or block by block.
+        const size_t wide = inBlocks(hero.kind) ? kBlock : longest;
+        for (size_t from = 0; from < longest; from += wide)
+        {
+            for (const auto& r : rows)
+            {
+                for (size_t i = from; i < std::min(from + wide, r.size()); ++i)
+                {
+                    if (shown == Scene::Shown::All || isSpell(r[i]) == (shown == Scene::Shown::Spells))
+                    {
+                        all.push_back(r[i]);
+                    }
+                }
+            }
         }
         return all;
     }
@@ -128,7 +150,8 @@ namespace Panels
         const float small = std::min(1.0f, l.cell / 148.0f);
         const Style names = kSmall.at(std::max(19.0f, 23.0f * small), 25.0f * std::max(small, 0.84f));
         // Where there are fewer of them their names have more room.
-        cell = std::min(kWide / static_cast<float>(arts.size()), l.cell * 1.25f);
+        cell = inBlocks(hero) ? (kWide - kApart * static_cast<float>(arts.size() / kBlock - 1)) / static_cast<float>(arts.size()) :
+            std::min(kWide / static_cast<float>(arts.size()), l.cell * 1.25f);
         std::vector<Named> said(arts.size());
         const auto between = [&](const Named& a, const Named& b)
         {
@@ -205,15 +228,23 @@ namespace Panels
             const float top = kTop + 8.0f + static_cast<float>(r) * l.row;
             float cell = 0.0f;
             const std::vector<Named> said = artNames([&](int art) { return source.artName(source.artNow(art)); }, hero->kind, r, cell);
-            const float from = kLeft + (kWide - static_cast<float>(rows[r].size()) * cell) * 0.5f;
-            if (r)
+            const bool blocks = inBlocks(hero->kind);
+            const float from = blocks ? kLeft : kLeft + (kWide - static_cast<float>(rows[r].size()) * cell) * 0.5f;
+            if (r && !blocks)
             {
                 Draw::rule(22.0f, top - 12.0f, 1156.0f);
+            }
+            else if (blocks && !r)
+            {
+                for (size_t i = kBlock; i < rows[r].size(); i += kBlock)
+                {
+                    Draw::ruleDown(std::round(from + static_cast<float>(i) * cell + (static_cast<float>(i / kBlock) - 0.5f) * kApart), kTop + 2.0f, kHigh - 18.0f);
+                }
             }
             for (size_t i = 0; i < rows[r].size(); ++i)
             {
                 const int id = rows[r][i];
-                const float x = from + static_cast<float>(i) * cell, disc = x + (cell - l.disc) * 0.5f;
+                const float x = from + static_cast<float>(i) * cell + (blocks ? static_cast<float>(i / kBlock) * kApart : 0.0f), disc = x + (cell - l.disc) * 0.5f;
                 const Hero::Known* known = hero->art(id);
                 const uint32_t rune = source.runeOf(id);
                 const Color tint = known ? Ink::None : rune ? 0xF2FFFFFF : 0xB8FFFFFF, ring = known ? Ink::None : rune ? 0xE6FFFFFF : 0x99FFFFFF;

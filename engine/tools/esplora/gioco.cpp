@@ -2,6 +2,7 @@
 #include "dati.h"
 
 #include "ddrawrhi/ancaria_pack.h"
+#include "ddrawrhi/context.h"
 #include "ddrawrhi/hdr.h"
 #include "ddrawrhi/smaa.h"
 #include "ddrawrhi/moves.h"
@@ -301,7 +302,7 @@ namespace
             s_x = settings.x;
             s_y = settings.y;
         }
-        addLight(static_cast<int32_t>(s_x), static_cast<int32_t>(s_y) + 24, 2 * radius);
+        addLight(static_cast<int32_t>(s_x), static_cast<int32_t>(s_y) + 24, settings.heroDark ? 1 : 2 * radius);
         for (const auto& l : settings.tableLights)
         {
             addLight(static_cast<int32_t>(settings.x) + l[0], static_cast<int32_t>(settings.y) + l[1] + 24, l[2] ? l[2] : radius);
@@ -350,6 +351,42 @@ namespace
     int houseOf(const uint8_t* tile, int column, int row)
     {
         return tile[0x1E] & 1 ? (column + static_cast<int8_t>(tile[0x1C])) << 16 | (row + static_cast<int8_t>(tile[0x1D])) : -1;
+    }
+
+    // The game's own table of what is open (cMapData::houses), for the module to ask.
+    void tellHouses(cWorldView* v)
+    {
+        static std::vector<House> s_houses;
+        for (House& h : s_houses)
+        {
+            h.storey = 1;
+        }
+        const Tile* const stands = g_openHouse >= 0 ? v->tileAt(g_openHouse >> 16, g_openHouse & 0xFFFF) : nullptr;
+        uint32_t id = stands ? stands->statics : 0;
+        for (int k = 0; id && k < 256; ++k)
+        {
+            const uint8_t* r = Dati::staticRecord(id);
+            if (!r)
+            {
+                break;
+            }
+            if (at<uint32_t>(r, 8) & 0x10)
+            {
+                const size_t number = at<uint32_t>(r, 0x27);
+                if (number >= s_houses.size() && number < 0x100000)
+                {
+                    s_houses.resize(number + 1, House{{}, 1, {}});
+                }
+                if (number < s_houses.size())
+                {
+                    s_houses[number].storey = static_cast<uint16_t>(1u << settings.floor);
+                }
+                break;
+            }
+            id = at<uint32_t>(r, 0x1F);
+        }
+        v->mapData->houses = s_houses.data();
+        v->mapData->housesEnd = s_houses.data() + s_houses.size();
     }
 
     void prepareView()
@@ -428,6 +465,7 @@ namespace
         {
             g_openHouse = settings.house;
         }
+        tellHouses(v);
         const double halfW = settings.width * 0.5, halfH = settings.height * 0.5;
         g_corner = {settings.x - std::floor(halfW * settings.zoom), settings.y - std::floor(halfH * settings.zoom)};
         for (auto& l : g_lists)
@@ -683,7 +721,9 @@ namespace
         }
         farTiles(INT_MAX, 0);
         self->rowLength = full;
+        DDrawRhi::Context::part("terra");
         self->drawTileLayers(device);
+        DDrawRhi::Context::part("acqua");
         for (const Entry& e : g_liquid)
         {
             ++counts.liquid;
@@ -705,6 +745,7 @@ namespace
             Statics::water();
         }
         setRenderFlag(0x1, true);
+        DDrawRhi::Context::part("oggetti");
         for (const auto& list : g_lists)
         {
             for (const Entry& e : list)

@@ -11,6 +11,7 @@ static const Sig::Entry kAddressSigs[] = {
     {"activateAppResumeAnd", "8B 94 24 B8 02 00 00 25 FF FF FD FF", 7, Sig::Take::Match, &Sacred::Addr::activateAppResumeAnd}, // 00812D95, 00812445, 00812445, 00811D15
     {"activateAppPauseOr", "6A 04 6A 0C E8 ?? ?? ?? ?? 8B C8 E8 ?? ?? ?? ?? EB 3D 0B C7", 18, Sig::Take::Match, &Sacred::Addr::activateAppPauseOr}, // 00812DC8, 00812478, 00812478, 00811D48
     {"getClientCursorPos", "83 EC 18 56 8B 74 24 24 57 56 FF 15 ?? ?? ?? ??", 0, Sig::Take::Match, &Sacred::Addr::getClientCursorPos}, // 0066E280, 0066E500, 0066E500, 0066DF90
+    {"saveLevel", "6A 09 03 C8 57 8D 54 24 ?? 51 52 55 E8 ?? ?? ?? ?? 83 C4 14 85 C0", 0, Sig::Take::Match, &Sacred::Addr::saveLevel}, // 006075C3
     {"zlibUncompress", "83 EC 38 8B 4C 24 48 8B 44 24 44 8B 54 24 3C 56 57 8B 7C 24 48 89 4C 24 0C 89 44 24 08", 0, Sig::Take::Match, &Sacred::Addr::zlibUncompress}, // 0066E160, 0066E3E0, 0066E3E0, 0066DE70
     {"fontDrawTextW", "FF 15 ?? ?? ?? ?? 68 A8 00 00 00 68 FF 03 00 00", 2, Sig::Take::Abs32, &Sacred::Addr::fontDrawTextW}, // 00A23FAC, 00A21F2C, 00A21F2C, 00A21E2C
     {"fontCopyGlyph", "8D 94 24 70 01 00 00 51 52 8B CE E8 ?? ?? ?? ??", 12, Sig::Take::Rel32, &Sacred::Addr::fontCopyGlyph}, // 0064E860, 0064E9C0, 0064E9C0, 0064E370
@@ -194,6 +195,7 @@ static const Sig::Entry kAddressSigs[] = {
     {"cMSS_ctor", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 81 EC 14 01 00 00", 0, Sig::Take::Match, &Sacred::Addr::cMSS_ctor}, // 00676200, 006764E0, 006764E0, 00675F80
     {"g_soundPakPath", "68 ?? ?? ?? ?? E8 ?? ?? ?? ?? 83 C4 08 3B C3 89 86 F0 B7 00 00", 1, Sig::Take::Abs32, &Sacred::Addr::g_soundPakPath}, // 009D760C, 009D5624, 009D5624, 009D5604
     {"g_pSound", "A1 ?? ?? ?? ?? 85 C0 75 48 68 A0 BD 00 00 E8", 1, Sig::Take::Abs32, &Sacred::Addr::g_pSound}, // 017E9FA4
+    {"cMSS_set3D", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 83 EC 08 A0 ?? ?? ?? ?? 53 8B D9 56 84 C0 57 89 5C 24 0C 0F 85", 0, Sig::Take::Match, &Sacred::Addr::cMSS_set3D}, // 006928B0
     {"cMSS_play", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 A0 ?? ?? ?? ?? 64 89 25 00 00 00 00 83 EC 3C 84 C0 53 55 56 57 8B D9 0F 85 ?? ?? ?? ?? A0", 0, Sig::Take::Match, &Sacred::Addr::cMSS_play}, // 00693510
     {"g_language", "EB 21 8B 94 24 04 02 00 00 A1 ?? ?? ?? ?? 6A 01", 10, Sig::Take::Abs32, &Sacred::Addr::g_language}, // 017E7D34, 017E5CB4, 017E5CB4, 017E5BAC
     {"g_languageCodes", "68 ?? ?? ?? ?? C7 84 24 E8 00 00 00 08 01 00 00", 1, Sig::Take::Abs32, &Sacred::Addr::g_languageCodes}, // 00899394, 00897394, 00897394, 0089736C
@@ -231,7 +233,11 @@ static const Sig::Entry kAddressSigs[] = {
 };
 // Entries that builds may lack (counted apart from kAddressSigs).
 static const Sig::Entry kOptionalAddressSigs[] = {
+    {"cMSS_isOn", "A0 ?? ?? ?? ?? 84 C0 75 ?? A0 ?? ?? ?? ?? 84 C0 74 ?? 8A 41 11 84 C0 75 ?? 8A 81 89 00 00 00", 0, Sig::Take::Match, &Sacred::Addr::cMSS_isOn}, // 006934A0
+    {"killStatistics", "83 C0 40 3D ?? ?? ?? ?? 7C E6 B9 ?? ?? ?? ?? E8 ?? ?? ?? ?? B8 ?? ?? ?? ?? 5B C3", 21, Sig::Take::Abs32, &Sacred::Addr::killStatistics}, // 00AA5598
     {"cSaveEvent_vtable", "8B F1 8B 46 20 C7 06 ?? ?? ?? ?? 85 C0 74 09 50", 7, Sig::Take::Abs32, &Sacred::Addr::cSaveEvent_vtable}, // 00890B38, 0088EB38
+    {"cUI_Savegame_vtable", "33 C0 8D BE 68 01 00 00 C7 06 ?? ?? ?? ?? F3 AB 6A 01 8B CE", 10, Sig::Take::Abs32, &Sacred::Addr::cUI_Savegame_vtable}, // 008970E4
+    {"cUI_Savegame_command", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 64 89 25 00 00 00 00 81 EC 4C 03 00 00 53 55 56 57 8B BC 24 6C 03 00 00 8B E9 33 DB 33 F6 66 39 9D 56 01 00 00 75 1D", 0, Sig::Take::Match, &Sacred::Addr::cUI_Savegame_command}, // 0071CC90
     {"cTextTable_load", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 51 53 56 57 8B 3D ?? ?? ?? ??", 0, Sig::Take::Match, &Sacred::Addr::cTextTable_load}, // 0080E680, 0080DBF0
     {"textTableAllocCall", "E8 ?? ?? ?? ?? 89 73 04 83 C4 04 D1 EE 85 FF 89 03", 0, Sig::Take::Match, &Sacred::Addr::textTableAllocCall}, // 0080E6F0, 0080DC60
     {"cCreature_horseTip", "81 EC B0 00 00 00 53 55 8B E9 56 8B 0D ?? ?? ?? ?? 57 8B 45 10 50 E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? E8 ?? ?? ?? ?? 8B 55 00 6A 00 6A 0D 8B CD", 0, Sig::Take::Match, &Sacred::Addr::cCreature_horseTip}, // 0055C9F0
@@ -243,4 +249,5 @@ static const Sig::Entry kOptionalAddressSigs[] = {
     {"cMSS_mute", "C1 EA 04 80 E2 01 0F 94 C0 50 88 54 24 18 E8 ?? ?? ?? ?? 8B C8 E8 ?? ?? ?? ?? 8B 6C 24 14 55 E8 ?? ?? ?? ?? 8B C8 E8 ?? ?? ?? ?? 55 E8 ?? ?? ?? ?? 8B C8 E8 ?? ?? ?? ??", 22, Sig::Take::Rel32, &Sacred::Addr::cMSS_mute}, // 006902F0
     {"cMSS_turn", "C1 EA 04 80 E2 01 0F 94 C0 50 88 54 24 18 E8 ?? ?? ?? ?? 8B C8 E8 ?? ?? ?? ?? 8B 6C 24 14 55 E8 ?? ?? ?? ?? 8B C8 E8 ?? ?? ?? ?? 55 E8 ?? ?? ?? ?? 8B C8 E8 ?? ?? ?? ??", 39, Sig::Take::Rel32, &Sacred::Addr::cMSS_turn}, // 00678180
     {"cMSS_turnToo", "C1 EA 04 80 E2 01 0F 94 C0 50 88 54 24 18 E8 ?? ?? ?? ?? 8B C8 E8 ?? ?? ?? ?? 8B 6C 24 14 55 E8 ?? ?? ?? ?? 8B C8 E8 ?? ?? ?? ?? 55 E8 ?? ?? ?? ?? 8B C8 E8 ?? ?? ?? ??", 52, Sig::Take::Rel32, &Sacred::Addr::cMSS_turnToo}, // 006781A0
+    {"groundColor", "8B 44 24 04 25 FF 00 00 00 C1 E8 04 8B 84 81 ?? ?? 00 00 C2 04 00", 0, Sig::Take::Match, &Sacred::Addr::groundColor}, // 0041BA00
 };

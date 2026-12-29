@@ -32,4 +32,11 @@ namespace FarTiles
     };
     // In the order of the walk: by n, then by j. Good until the next call.
     const std::vector<Place>& find(const Sacred::cWorldView* view, const Walk& walk);
+
+    // The game has nine pieces of the world, three by three, and swaps three or five of them when the hero steps out of the middle one. What is tall
+    // and stands in those reaches into a corner of the farthest view, and came there at once, or went. It comes and goes softly: how much of an object
+    // is there, 0..1, by the number of its piece (WorldStatics::pieceOf).
+    float there(uint16_t piece);
+    // For test pictures (tools/esplora): the next view is another place, nothing to soften.
+    void jumped();
 }

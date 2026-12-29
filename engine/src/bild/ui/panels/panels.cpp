@@ -2,6 +2,7 @@
 #include "controller/inject.h"
 #include "ddrawrhi/device.h"
 #include "ddrawrhi/surface.h"
+#include "display/focus.h"
 #include "display/resolution.h"
 #include "engine/build.h"
 #include "game/beasts.h"
@@ -113,6 +114,15 @@ namespace Panels
             std::vector<Scene::TabAt> packTabs, stallTabs;
             int bookSkill = 0, bookArt = 0, bookStep = 0;
             Task task;
+            // Where the master exchanges runes: those of the backpack and the first of his places that is free (-1: none), as their windows have them. And one that is on
+            // its way there: since when, 0: none.
+            struct Rune
+            {
+                int id, x, y;
+            };
+            std::vector<Rune> runes;
+            int bayX = -1, bayY = -1, toX = 0, toY = 0;
+            DWORD carries = 0;
         };
         Shared g_shared;
         std::atomic<bool> g_live{false}, g_typing{false}, g_lift{false};
@@ -1212,6 +1222,113 @@ namespace Panels
             return s.left != Scene::Left::None || s.above != Scene::Above::None || s.sheet || s.book != Scene::Book::None || g_choosing || stable;
         }
 
+        // A rune that was clicked on with Ctrl: as soon as the hand has it, it goes to the master's place.
+        void carryOn()
+        {
+            std::scoped_lock lock(g_lock);
+            if (!g_shared.carries)
+            {
+                return;
+            }
+            const bool held = cMouse::instance()->heldItem != nullptr;
+            if (held && g_scene.above == Scene::Above::Master && g_scene.stall == 1)
+            {
+                click(W::master, g_shared.toX, g_shared.toY);
+            }
+            g_shared.carries = held || g_scene.above != Scene::Above::Master || GetTickCount() - g_shared.carries > 1500 ? 0 : g_shared.carries;
+        }
+
+        void runesNow()                                 // g_lock held
+        {
+            g_shared.runes.clear();
+            g_shared.bayX = g_shared.bayY = -1;
+            if (g_scene.above != Scene::Above::Master || g_scene.stall != 1 || g_scene.left != Scene::Left::Backpack)
+            {
+                return;
+            }
+            const auto middle = [](float from, float size) { return static_cast<int>(std::lround((from + 0.5f * size) / kUnit)); };
+            for (const Scene::Bay& b : g_scene.bays)
+            {
+                if (b.what == Scene::Bay::For::Rune && !b.full())
+                {
+                    g_shared.bayX = middle(b.x, b.w);
+                    g_shared.bayY = middle(b.y, b.h);
+                    break;
+                }
+            }
+            for (const Scene::Cell& c : g_scene.cells)
+            {
+                const Thing* const t = c.where == Word::InPack ? Live::source().thing(c.id) : nullptr;
+                if (t && t->kind == Kind::Rune)
+                {
+                    g_shared.runes.push_back({static_cast<int>(c.id), middle(c.x, c.w), middle(c.y, c.h)});
+                }
+            }
+        }
+
+        // --- What still lasts of the hero's arts, beside his portrait: the disc of each with the seconds that are left. The portrait is part of the game's minimap.
+
+        void drawLasting()
+        {
+            struct Shown
+            {
+                int art, seconds;
+                bool operator==(const Shown&) const = default;
+            };
+            struct Laid
+            {
+                std::vector<Shown> all;
+                int kind = 0;
+                float x = 0.0f, y = 0.0f, k = 0.0f, right = 0.0f;
+                bool operator==(const Laid&) const = default;
+            };
+            static Laid s_laid;
+            static Recording s_drawn;
+            Laid now;
+            for (const Live::Lasting& l : Live::lasting(now.kind))
+            {
+                now.all.push_back({l.art, static_cast<int>(std::ceil(l.left))});
+            }
+            DeviceProxy* const proxy = DeviceProxy::instance();
+            if (now.all.empty() || !proxy)
+            {
+                return;
+            }
+            const UiCanvas::Placement at = UiCanvas::placement();       // the minimap's own: this is drawn in its frame
+            now.x = at.originX;
+            now.y = at.originY;
+            now.k = at.scale / kUnit;
+            // The hero's sheet ends at the portrait: then they stand on its other side.
+            now.right = UiState::shown(W::stats) || UiState::shown(W::equipment) ? 1210.0f : 1734.0f;
+            if (!g_painted[static_cast<size_t>(Pass::Under)])
+            {
+                Draw::frame();
+            }
+            if (!(now == s_laid) || !Draw::good(s_drawn))
+            {
+                constexpr float kDisc = 56.0f, kStep = 70.0f, kTop = 92.0f;
+                constexpr Style kSeconds = kText.at(27.0f, 32.0f);
+                Draw::start(s_drawn);
+                Draw::place(now.x, now.y, now.k);
+                for (size_t i = 0; i < now.all.size(); ++i)
+                {
+                    Draw::art(now.kind, now.all[i].art, true, now.right - kDisc - static_cast<float>(i) * kStep, kTop, kDisc);
+                }
+                for (size_t i = 0; i < now.all.size(); ++i)
+                {
+                    const float x = now.right - kDisc - static_cast<float>(i) * kStep;
+                    const int s = now.all[i].seconds;
+                    Draw::piece(Piece::DiscRing, x, kTop, kDisc, kDisc);
+                    const std::wstring says = s < 100 ? std::to_wstring(s) : std::to_wstring(s / 60) + (s % 60 < 10 ? L":0" : L":") + std::to_wstring(s % 60);
+                    Draw::textCenter(says, x - 7.0f, kTop + kDisc + 1.0f, kStep, s > 5 ? kSeconds : kSeconds.in(Ink::Red));
+                }
+                Draw::finish();
+                s_laid = std::move(now);
+            }
+            proxy->syncBatch();
+            DDrawRhi::over(proxy->real(), [](nvrhi::ITexture* target) { safely("drawing what lasts", [target] { Draw::play(s_drawn, target); }); });
+        }
+
         // --- What takes the game more than a click.
 
         void goOn(const Hero& hero)
@@ -1820,6 +1937,7 @@ namespace Panels
             close();
             return;
         }
+        carryOn();
         g_open = true;
     }
 
@@ -1856,6 +1974,7 @@ namespace Panels
             g_shared.packTabs = g_scene.packTabs;
             g_shared.stallTabs = g_scene.stallTabs;
             g_shared.holding = g_holding;
+            runesNow();
         }
         g_live = true;
         g_on = false;
@@ -1958,6 +2077,10 @@ namespace Panels
 
     void after(const Owner& owner)
     {
+        if (owner.is(W::minimap) && Config::ui.lasting && Config::ui.panels && g_installed && g_ready && !g_broken && UiState::mode() == UiState::Mode::Game)
+        {
+            safely("telling what lasts", [] { drawLasting(); });
+        }
         if (std::exchange(g_hearing, false))
         {
             if (owner.is(W::stats))
@@ -2239,6 +2362,24 @@ namespace Panels
             return true;
         }
 
+        // Ctrl and a click where the master exchanges runes: the rune goes from the backpack to the first of his places that is free.
+        if (down && bit == 1 && zone.spot == Spot::Thing && !holding && (Focus::keyDown(VK_CONTROL) || Inject::held(VK_CONTROL)))
+        {
+            std::scoped_lock lock(g_lock);
+            const auto rune = std::find_if(g_shared.runes.begin(), g_shared.runes.end(), [&](const Shared::Rune& r) { return r.id == zone.id; });
+            if (rune != g_shared.runes.end() && g_shared.bayX >= 0)
+            {
+                g_shared.toX = g_shared.bayX;
+                g_shared.toY = g_shared.bayY;
+                g_shared.carries = std::max<DWORD>(GetTickCount(), 1);
+                click(W::inventory, rune->x, rune->y);
+                g_mine |= bit;
+                g_downOn = zone;
+                result = 1;
+                return true;
+            }
+        }
+
         // The tabs too: their plates are higher than the game's buttons.
         if (tab.w > 0.0f && (down || !(g_mine & bit)))
         {
@@ -2330,6 +2471,101 @@ namespace Panels
         }
         return true;
     }
+
+    std::vector<Stop> stops()
+    {
+        std::vector<Stop> out;
+        if (!g_live)
+        {
+            return out;
+        }
+        std::scoped_lock lock(g_lock);
+        for (const Zone& z : g_shared.zones)
+        {
+            // Not what only tells something, nor what lies below something else.
+            const bool stop = z.spot != Spot::None && z.spot != Spot::Wall && z.spot != Spot::Card && z.spot != Spot::Search && z.spot != Spot::Detail && z.spot != Spot::Attribute;
+            const Zone* const top = stop ? zoneAt(static_cast<int>(z.x + 0.5f * z.w), static_cast<int>(z.y + 0.5f * z.h)) : nullptr;
+            if (top && (top == &z || (z.spot == Spot::Skill && top->spot == Spot::SkillPoint)))
+            {
+                out.push_back({z.x, z.y, z.x + z.w, z.y + z.h});
+            }
+        }
+        return out;
+    }
+
+    bool packTab(int page, float& x, float& y)
+    {
+        if (!g_live)
+        {
+            return false;
+        }
+        std::scoped_lock lock(g_lock);
+        const auto at = std::find_if(g_shared.zones.begin(), g_shared.zones.end(), [&](const Zone& z) { return z.spot == Spot::Tab && z.id == page && z.top > 600.0f; });
+        if (at == g_shared.zones.end())
+        {
+            return false;
+        }
+        x = at->x + 0.5f * at->w;
+        y = at->y + 0.5f * at->h;
+        return true;
+    }
+
+    InBook bookEntry(int step, float& x, float& y)
+    {
+        std::scoped_lock lock(g_lock);
+        std::vector<const Zone*> all;
+        bool ours = false;
+        for (const Zone& z : g_shared.zones)
+        {
+            ours = ours || z.spot == Spot::BookMark;
+            if (z.pass == static_cast<uint8_t>(Pass::Book) && (z.spot == Spot::Skill || z.spot == Spot::Art))
+            {
+                all.push_back(&z);
+            }
+        }
+        if (!ours || !g_live)
+        {
+            return InBook::NotOurs;
+        }
+        // As one reads: row by row, in the arts' from left to right.
+        std::sort(all.begin(), all.end(), [](const Zone* a, const Zone* b) { return std::abs(a->y - b->y) > 0.4f * a->h ? a->y < b->y : a->x < b->x; });
+        const auto open = std::find_if(all.begin(), all.end(), [&](const Zone* z) { return z->spot == Spot::Art ? pageArt(z->id) == g_shared.bookArt : z->id == g_shared.bookSkill; });
+        const int to = (open == all.end() ? 0 : static_cast<int>(open - all.begin())) + step;     // none chosen yet: the book is open at the first
+        if (to < 0 || to >= static_cast<int>(all.size()))
+        {
+            return InBook::Nothing;
+        }
+        x = all[to]->x + 0.5f * all[to]->w;
+        y = all[to]->y + 0.5f * all[to]->h;
+        return InBook::There;
+    }
+
+    namespace
+    {
+        InBook inBook(Spot spot, bool open, float& x, float& y)
+        {
+            std::scoped_lock lock(g_lock);
+            InBook found = InBook::NotOurs;
+            const auto skill = [](const Zone& z) { return z.pass == static_cast<uint8_t>(Pass::Book) && z.spot == Spot::Skill; };
+            const auto first = std::ranges::find_if(g_shared.zones, skill);
+            const bool chosen = std::ranges::any_of(g_shared.zones, [&](const Zone& z) { return skill(z) && z.id == g_shared.bookSkill; });
+            const int at = chosen || first == g_shared.zones.end() ? g_shared.bookSkill : first->id;      // the skill the book is open at
+            for (const Zone& z : g_shared.zones)
+            {
+                if (z.pass == static_cast<uint8_t>(Pass::Book) && z.spot == spot && (!open || z.id == at))
+                {
+                    x = z.x + 0.5f * z.w;
+                    y = z.y + 0.5f * z.h;
+                    return InBook::There;
+                }
+                found = z.spot == Spot::BookMark ? InBook::Nothing : found;
+            }
+            return g_live ? found : InBook::NotOurs;
+        }
+    }
+
+    InBook bookLeaf(float& x, float& y) { return inBook(Spot::BookNext, false, x, y); }
+    InBook bookPlus(float& x, float& y) { return inBook(Spot::SkillPoint, true, x, y); }
 
     bool covers(int x, int y)
     {

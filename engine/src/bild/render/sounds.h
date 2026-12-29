@@ -12,8 +12,8 @@ namespace Sounds
         float rate = 0.0f;              // samples a second, as it was recorded
     };
 
-    // `speed`: 1 as it was recorded, less is slower and deeper; `volume`: 0..1 of the effects'; `pan`: 0 left, 1 right.
-    Playing play(uint32_t sound, float speed, float volume, float pan = 0.5f);
+    // `speed`: 1 as it was recorded, less is slower and deeper; `volume`: 0..1 of the effects'; `pan`: 0 left, 1 right; `loop`: again and again, until `end`.
+    Playing play(uint32_t sound, float speed, float volume, float pan = 0.5f, bool loop = false);
     bool on(const Playing& playing);    // it is still to be heard, and its channel hasn't gone to another sound
     void change(const Playing& playing, float speed, float volume, float pan = 0.5f);
     void end(Playing& playing);

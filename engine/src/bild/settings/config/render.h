@@ -67,6 +67,10 @@ namespace Config
         bool wildlife = true;
         // [Render] Leaves, with the light: a leaf falls from a tree in autumn now and then (render/leaves.inc).
         bool leaves = true;
+        // [Render] Brush, with the light: bushes and flowers give way to who walks past them, and spring back (render/brush.h).
+        bool brush = true;
+        // [Render] Sunbeams, with the light: the sun comes in through the windows of an open house, with the dust in it (render/sunbeams.h).
+        bool sunbeams = true;
         // [Render] Storms, with the light: lightning and thunder in some of the heaviest rains (render/storm.h).
         bool storms = true;
         // [Render] RainSound, with the light: the rain is heard, as loud as it falls (render/rain_sound.h).
@@ -75,6 +79,8 @@ namespace Config
         bool mountSounds = true;
         // [Render] MountSaddle, with the light and AsyncAnimation: whoever climbs one of them swings up to where its saddle is (render/saddle.h).
         bool mountSaddle = true;
+        // [Render] Idlers, with the light, GpuSkinning and AsyncAnimation: the game's people stand about as people do, each in its own time (render/idlers.h).
+        bool idlers = true;
         // [Render] Eyes, with the light: the eyes the game has painted burning shine in the dark (ddrawrhi/shaders/eyes.hlsl).
         bool eyes = true;
         // [Render] Variety, with the light: every creature has a size and a shade of its own (render/variety.h).
@@ -82,9 +88,18 @@ namespace Config
         // [Render] Crowd, with the light: the towns have the people towns have (render/crowd.h). 0 no, 1 yes, -1 in Sacra Ancaria only, with mods or without
         // (Crowd::on).
         int crowd = -1;
+        // [Render] Caravan: a merchant with a wagon comes to one of the towns now and then (game/caravan.h). 0 no, 1 yes, -1 in Sacra Ancaria only, where
+        // there are people, too (Caravan::on).
+        int caravan = -1;
+        // [Render] Doors: the caves that led nowhere lead to the rooms nobody could enter (game/doors.h). 0 no, 1 yes, -1 in Sacra Ancaria only.
+        int doors = -1;
+        // [Render] Treasures: now and then a drawing of a place where something lies buried (game/treasures.h). 0 no, 1 yes, -1 in Sacra Ancaria only.
+        int treasures = -1;
         // [Render] Aura, with the light: who wears enough against blows, fire, magic or poison shines along the outline, in the element's
         // color (aura in ff.hlsl); false: the game's own shimmer, a texture that runs over the whole body once for each of them.
         bool aura = true;
+        // [Render] SpellColors, with the light: what a spell throws on the land around it has the color of its sparks (glints.h); false: all like fire.
+        bool spellColors = true;
         // [Render] Sharpness, with the light: how crisp the lit world is made after its frames were gathered (Accumula in luce.hlsl), 0-100.
         int sharpness = 40;
         // [Render] GroundSharpness: how much of that the ground gets, in percent.
@@ -110,6 +125,9 @@ namespace Config
         // [Render] SmoothPictures, with the light: what the game shows as one picture after the other, waterfalls, banners, flames, water, is
         // drawn between two of them, as far as the time has gone (ddrawrhi/moves.h).
         bool smoothPictures = true;
+        // [Render] SmoothFlights: what a ball of fire, an arrow or a comet leaves behind goes along with it until the next puff is there, instead of
+        // standing still while its head goes on in jumps (render/flights.h).
+        bool smoothFlights = true;
         // [Render] Figures, with the light: how much relief and shine the characters get from what their textures show (ddrawrhi/figures.h), 0-200.
         int figures = 100;
         // [DDraw] Backend=nvrhi: SacredBild draws the draw lists' static objects (buildings, trees, props) itself

@@ -1,10 +1,11 @@
 #include "ui/options_page.h"
+#include "ui/page_kit.h"
 #include "ddrawrhi/anc.h"
-#include "ddrawrhi/context.h"
-#include "ddrawrhi/pagine.h"
+#include "controller/keys.h"
 #include "display/monitor.h"
 #include "display/resolution.h"
 #include "display/window_mode.h"
+#include "game/autosave.h"
 #include "game/film.h"
 #include "game/language.h"
 #include "log.h"
@@ -15,8 +16,11 @@
 #include "settings/config.h"
 #include "settings/config/ddraw.h"
 #include "settings/config/display.h"
+#include "settings/config/game.h"
 #include "settings/config/render.h"
+#include "settings/config/sound.h"
 #include "settings/config/ui.h"
+#include "sound/space.h"
 
 #include <imgui.h>
 
@@ -28,16 +32,13 @@
 #include <format>
 #include <initializer_list>
 #include <iterator>
-#include <memory>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace
 {
-#include "ui/options_pieces.inc"
-
+    using namespace PageKit;
     using OptionsPage::Answer;
     using OptionsPage::Slider;
 
@@ -45,7 +46,7 @@ namespace
 
     enum Text
     {
-        Light, LightTip, Night, NightTip, Hero, HeroTip, Snow, SnowTip, SnowGame, SnowSometimes, SnowAlways, Living, LivingTip, Crowds, CrowdsTip, WithLight, Sharp, SharpTip, Edges, EdgesTip, Look, LookKey, Off, Size, SizeTip, Large, Middle, Small, Windows, WindowsTip, WindowsNew, WindowsOld,
+        Light, LightTip, Night, NightTip, Hero, HeroTip, Snow, SnowTip, SnowGame, SnowSometimes, SnowAlways, Living, LivingTip, Crowds, CrowdsTip, WithLight, Sharp, SharpTip, Edges, EdgesTip, EdgesMost, EdgesMostTip, Look, LookKey, Off, Size, SizeTip, Large, Middle, Small, Windows, WindowsTip, WindowsNew, WindowsOld, Maps, MapsTip, MapsInk, MapsOld,
         Screen, Screens, ScreensTip,
         Automatic, Primary, Mode, ModeFull, ModeBorderless, ModeWindow, ModeResizable, FullTip, BorderlessTip, WindowTip, ResizableTip, Picture, PictureTip, Frames, FramesTip, AsMonitor, NoLimit, Sync, SyncTip, Films, FilmsTip, NextStart, AnimTip, By, textCount
     };
@@ -79,17 +80,17 @@ namespace
         {"Now and then", "Ogni tanto", "Ab und zu", "De temps en temps", "De vez en cuando"},
         {"Always", "Sempre", "Immer", "Toujours", "Siempre"},
         {"Living world", "Mondo vivo", "Lebendige Welt", "Monde vivant", "Mundo vivo"},
-        {"Wind, falling leaves, smoking chimneys, footprints in the snow, dust, butterflies, thunderstorms, and no two beasts alike.",
-            "Vento, foglie che cadono, camini che fumano, orme nella neve, polvere, farfalle, temporali, e mai due bestie uguali.",
-            "Wind, fallende Blätter, rauchende Kamine, Spuren im Schnee, Staub, Schmetterlinge, Gewitter, und kein Tier gleicht dem anderen.",
-            "Vent, feuilles qui tombent, cheminées qui fument, traces dans la neige, poussière, papillons, orages, et pas deux bêtes pareilles.",
-            "Viento, hojas que caen, chimeneas que humean, huellas en la nieve, polvo, mariposas, tormentas, y nunca dos bestias iguales."},
+        {"Wind, falling leaves, smoking chimneys, footprints in snow and sand, dust, butterflies, thunderstorms, and no two beasts alike.",
+            "Vento, foglie che cadono, camini che fumano, orme nella neve e nella sabbia, polvere, farfalle, temporali, e mai due bestie uguali.",
+            "Wind, fallende Blätter, rauchende Kamine, Spuren in Schnee und Sand, Staub, Schmetterlinge, Gewitter, und kein Tier gleicht dem anderen.",
+            "Vent, feuilles qui tombent, cheminées qui fument, traces dans la neige et le sable, poussière, papillons, orages, et pas deux bêtes pareilles.",
+            "Viento, hojas que caen, chimeneas que humean, huellas en la nieve y la arena, polvo, mariposas, tormentas, y nunca dos bestias iguales."},
         {"Crowded towns", "Città popolose", "Belebte Städte", "Villes animées", "Ciudades con vida"},
-        {"More people in towns and villages: at the market, at the well, on the benches, on their way home. Only to look at: nobody talks to them or fights them.",
-            "Più gente in città e villaggi: al mercato, al pozzo, sulle panchine, per strada. Si guarda e basta: non ci si parla e non si combatte.",
-            "Mehr Leute in Städten und Dörfern: auf dem Markt, am Brunnen, auf den Bänken, unterwegs. Nur zum Ansehen: Man kann sie weder ansprechen noch angreifen.",
-            "Plus de monde dans les villes et les villages : au marché, au puits, sur les bancs, en chemin. Pour le plaisir des yeux : on ne peut ni leur parler ni les attaquer.",
-            "Más gente en ciudades y pueblos: en el mercado, en el pozo, en los bancos, por la calle. Solo para verla: no se puede hablar ni luchar con ella."},
+        {"More people in towns and villages, only to look at: at the market, at the well, on the benches. And now and then a merchant with a wagon full of rare goods.",
+            "Più gente in città e villaggi, solo da guardare: al mercato, al pozzo, sulle panchine. E ogni tanto un mercante con un carro di merce rara.",
+            "Mehr Leute in Städten und Dörfern, nur zum Ansehen: auf dem Markt, am Brunnen, auf den Bänken. Und hin und wieder ein Händler mit einem Wagen voll seltener Ware.",
+            "Plus de monde dans les villes et les villages, pour le plaisir des yeux : au marché, au puits, sur les bancs. Et parfois un marchand avec un chariot d'objets rares.",
+            "Más gente en ciudades y pueblos, solo para verla: en el mercado, en el pozo, en los bancos. Y de vez en cuando un mercader con un carro de objetos raros."},
         {"Only with the new light on.", "Solo con la luce nuova accesa.", "Nur mit dem neuen Licht.", "Seulement avec la nouvelle lumière.", "Solo con la luz nueva encendida."},
         {"Sharpness", "Nitidezza", "Schärfe", "Netteté", "Nitidez"},
         {"How crisp the world looks: softer to the left, sharper to the right.", "Quanto è inciso il mondo: più morbido verso sinistra, più nitido verso destra.",
@@ -99,6 +100,12 @@ namespace
         {"Takes the steps off the outlines of people and things.", "Toglie gli scalini dai contorni di personaggi e oggetti.",
             "Glättet die Umrisse von Figuren und Gegenständen.", "Adoucit les contours des personnages et des objets.",
             "Suaviza los contornos de personajes y objetos."},
+        {"Maximum", "Massimo", "Maximal", "Maximum", "Máximo"},
+        {"The world is drawn larger than the screen and then brought back to size: the finest edges and details. For strong graphics cards; where it is too much, it goes back by itself.",
+            "Il mondo è disegnato più grande dello schermo e poi riportato a misura: bordi e dettagli più fini. Per schede video forti; se è troppo, torna indietro da solo.",
+            "Die Welt wird größer als der Bildschirm gezeichnet und dann verkleinert: feinste Kanten und Details. Für starke Grafikkarten; ist es zu viel, geht es von selbst zurück.",
+            "Le monde est dessiné plus grand que l'écran, puis ramené à sa taille : les contours et les détails les plus fins. Pour les cartes graphiques puissantes ; si c'est trop, il revient tout seul en arrière.",
+            "El mundo se dibuja más grande que la pantalla y luego se reduce: los bordes y los detalles más finos. Para tarjetas gráficas potentes; si es demasiado, vuelve atrás por sí solo."},
         {"Filter", "Filtro", "Filter", "Filtre", "Filtro"},
         {"While you play, Ctrl+F10 goes on to the next one.", "In partita Ctrl+F10 passa al successivo.", "Im Spiel schaltet Strg+F10 zum nächsten weiter.",
             "En jeu, Ctrl+F10 passe au suivant.", "En la partida, Ctrl+F10 pasa al siguiente."},
@@ -120,6 +127,14 @@ namespace
             "La mochila, la ficha del héroe, las artes, el libro, el mercader y el cofre dibujados de nuevo, con más que leer; o los del juego, como siempre."},
         {"New", "Nuove", "Neu", "Nouvelles", "Nuevas"},
         {"As ever", "Di sempre", "Wie immer", "Comme toujours", "Las de siempre"},
+        {"Maps", "Mappe", "Karten", "Cartes", "Mapas"},
+        {"The map of the world (M) and the one over the game (Tab), drawn by hand with ink and washes of colour; or the game's own, as they always were.",
+            "La mappa del mondo (M) e quella sopra il gioco (Tab), disegnate a mano con inchiostro e acquerello; oppure quelle del gioco, come sono sempre state.",
+            "Die Weltkarte (M) und die Karte über dem Spiel (Tab), von Hand mit Tinte und Aquarell gezeichnet; oder die des Spiels, wie sie immer waren.",
+            "La carte du monde (M) et celle qui se pose sur le jeu (Tab), dessinées à la main, à l'encre et à l'aquarelle ; ou celles du jeu, comme toujours.",
+            "El mapa del mundo (M) y el que se ve sobre el juego (Tab), dibujados a mano con tinta y acuarela; o los del juego, como siempre."},
+        {"By hand", "A mano", "Von Hand", "À la main", "A mano"},
+        {"As ever", "Di sempre", "Wie immer", "Comme toujours", "Los de siempre"},
         {"Screen", "Schermo", "Bildschirm", "Écran", "Pantalla"},
         {"Monitor", "Monitor", "Monitor", "Moniteur", "Monitor"},
         {"Automatic: the fastest one that is switched on.", "Automatico: il più veloce fra quelli accesi.", "Automatisch: der schnellste, der eingeschaltet ist.",
@@ -206,11 +221,11 @@ namespace
         {"Czasami", "Néha", "Иногда", "Občas", "Às vezes"},
         {"Zawsze", "Mindig", "Всегда", "Vždy", "Sempre"},
         {"Żywy świat", "Élő világ", "Живой мир", "Živý svět", "Mundo vivo"},
-        {"Wiatr, spadające liście, dymiące kominy, ślady na śniegu, kurz, motyle, burze i żadnych dwóch takich samych bestii.",
-            "Szél, hulló levelek, füstölő kémények, lábnyomok a hóban, por, lepkék, zivatarok, és nincs két egyforma fenevad.",
-            "Ветер, падающие листья, дымящие трубы, следы на снегу, пыль, бабочки, грозы, и нет двух одинаковых зверей.",
-            "Vítr, padající listí, kouřící komíny, stopy ve sněhu, prach, motýli, bouřky a žádné dvě stejné bestie.",
-            "Vento, folhas que caem, chaminés fumegantes, pegadas na neve, poeira, borboletas, tempestades, e não há duas feras iguais."},
+        {"Wiatr, spadające liście, dymiące kominy, ślady na śniegu i piasku, kurz, motyle, burze i żadnych dwóch takich samych bestii.",
+            "Szél, hulló levelek, füstölő kémények, lábnyomok a hóban és a homokban, por, lepkék, zivatarok, és nincs két egyforma fenevad.",
+            "Ветер, падающие листья, дымящие трубы, следы на снегу и песке, пыль, бабочки, грозы, и нет двух одинаковых зверей.",
+            "Vítr, padající listí, kouřící komíny, stopy ve sněhu i v písku, prach, motýli, bouřky a žádné dvě stejné bestie.",
+            "Vento, folhas que caem, chaminés fumegantes, pegadas na neve e na areia, poeira, borboletas, tempestades, e não há duas feras iguais."},
         {"Ludne miasta", "Nyüzsgő városok", "Людные города", "Rušná města", "Cidades movimentadas"},
         {"Więcej ludzi w miastach i wioskach: na targu, przy studni, na ławkach, w drodze do domu. Tylko do oglądania: nie można z nimi rozmawiać ani walczyć.",
             "Több ember a városokban és a falvakban: a piacon, a kútnál, a padokon, úton hazafelé. Csak látvány: nem lehet velük beszélni vagy harcolni.",
@@ -230,6 +245,12 @@ namespace
             "Убирает «лесенку» с контуров персонажей и предметов.",
             "Odstraní schodky z obrysů postav a předmětů.",
             "Tira os degraus dos contornos de personagens e objetos."},
+        {"Maksimum", "Maximális", "Максимум", "Maximum", "Máximo"},
+        {"Świat jest rysowany większy niż ekran, a potem zmniejszany: najdelikatniejsze krawędzie i szczegóły. Dla mocnych kart graficznych; gdy to za dużo, samo się cofa.",
+            "A világ a képernyőnél nagyobbra rajzolódik, majd visszakicsinyítjük: a legfinomabb élek és részletek. Erős videokártyákhoz; ha túl sok, magától visszavált.",
+            "Мир рисуется крупнее экрана, а затем уменьшается: самые тонкие края и детали. Для мощных видеокарт; если это слишком много, всё вернётся само.",
+            "Svět se kreslí větší než obrazovka a pak se zmenší: nejjemnější okraje a detaily. Pro silné grafické karty; když je to moc, samo se to vrátí.",
+            "O mundo é desenhado maior que a tela e depois reduzido: as bordas e os detalhes mais finos. Para placas de vídeo fortes; se for demais, volta atrás sozinho."},
         {"Filtr", "Szűrő", "Фильтр", "Filtr", "Filtro"},
         {"W grze Ctrl+F10 włącza następny.", "Játék közben a Ctrl+F10 a következőre vált.", "В игре Ctrl+F10 включает следующий.",
             "Ve hře Ctrl+F10 přepne na další.", "Durante o jogo, Ctrl+F10 passa para o próximo."},
@@ -250,6 +271,14 @@ namespace
             "Batoh, list hrdiny, bojová umění, kniha, obchodník a truhla nakreslené znovu, s více údaji; nebo ty ze hry, jako vždy.",
             "Mochila, ficha do herói, artes, livro, mercador e baú redesenhados, com mais para ler; ou os do jogo, como sempre foram."},
         {"Nowe", "Újak", "Новые", "Nová", "Novas"},
+        {"Jak zawsze", "Mint mindig", "Как всегда", "Jako vždy", "Como sempre"},
+        {"Mapy", "Térképek", "Карты", "Mapy", "Mapas"},
+        {"Mapa świata (M) i ta nad grą (Tab), narysowane ręcznie tuszem i akwarelą; albo te z gry, jak zawsze.",
+            "A világtérkép (M) és a játék fölötti térkép (Tab) kézzel, tussal és akvarellel rajzolva; vagy a játékéi, ahogy mindig voltak.",
+            "Карта мира (M) и карта поверх игры (Tab), нарисованные от руки тушью и акварелью; или те, что в игре, как всегда.",
+            "Mapa světa (M) a mapa přes hru (Tab), nakreslené ručně tuší a akvarelem; nebo ty ze hry, jako vždy.",
+            "O mapa do mundo (M) e o que aparece sobre o jogo (Tab), desenhados à mão com tinta e aquarela; ou os do jogo, como sempre foram."},
+        {"Ręcznie", "Kézzel", "От руки", "Ručně", "À mão"},
         {"Jak zawsze", "Mint mindig", "Как всегда", "Jako vždy", "Como sempre"},
         {"Ekran", "Képernyő", "Экран", "Obrazovka", "Tela"},
         {"Monitor", "Monitor", "Монитор", "Monitor", "Monitor"},
@@ -337,7 +366,7 @@ namespace
         "ときどき",
         "いつも",
         "生きた世界",
-        "風、舞い落ちる葉、煙突の煙、雪の足跡、土ぼこり、蝶、雷雨。まったく同じ姿の獣は二頭といません。",
+        "風、舞い落ちる葉、煙突の煙、雪や砂の足跡、土ぼこり、蝶、雷雨。まったく同じ姿の獣は二頭といません。",
         "にぎやかな町",
         "町や村に人が増えます。市場、井戸、ベンチ、家路につく人々。眺めるだけで、話しかけたり戦ったりはできません。",
         "「新しい光」がオンのときだけです。",
@@ -345,6 +374,8 @@ namespace
         "世界がどれだけくっきり見えるか：左へ行くほど柔らかく、右へ行くほど鮮明になります。",
         "アンチエイリアス",
         "人物や物の輪郭のギザギザをなくします。",
+        "最高",
+        "世界を画面より大きく描いてから縮小し、輪郭と細部を最も美しく見せます。高性能なグラフィックカード向けで、重すぎるときは自動で元に戻ります。",
         "フィルター",
         "プレイ中はCtrl+F10で次に切り替わります。",
         "オフ",
@@ -356,6 +387,10 @@ namespace
         "ウィンドウ",
         "バックパック、主人公の情報、戦闘技、本、商人、宝箱を描き直し、読める情報を増やしました。オリジナルを選ぶと、ゲーム本来の画面になります。",
         "新しいもの",
+        "オリジナル",
+        "地図",
+        "世界地図（M）とゲームに重なる地図（Tab）を、インクと水彩で手描きした姿にします。オリジナルを選ぶと、ゲーム本来の地図になります。",
+        "手描き",
         "オリジナル",
         "画面",
         "モニター",
@@ -389,6 +424,12 @@ namespace
     constexpr int kJapanese = 10;
     const char* text(Text t) { return g_language < 5 ? kTexts[t][g_language] : g_language < kJapanese ? kTextsMore[t][g_language - 5] : kTextsJapanese[t]; }
 
+#include "ui/options_keys.inc"
+    const char* text(KeyText t) { return kKeyTexts[t][std::clamp(g_language, 0, 10)]; }
+
+#include "ui/options_sound.inc"
+    const char* text(SoundText t) { return kSoundTexts[t][std::clamp(g_language, 0, 10)]; }
+
     std::string utf8(const std::wstring& w)
     {
         std::string s(static_cast<size_t>(std::max(WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr), 0)), '\0');
@@ -400,14 +441,18 @@ namespace
 
     struct Ours
     {
-        bool light = false, hero = false, living = false, crowd = false;
+        bool light = false, hero = false, living = false, echo = false;
+        int crowd = 0;          // 1: there, 2: and they say something
+        int space = 0;          // Config::sound
         int night = 0, snow = 0, sharpness = 0, edges = 0, size = 0;
         Filter::Kind look = Filter::None;
         size_t monitor = 0;     // in g_monitors
         WindowMode::Kind mode = WindowMode::Kind::Borderless;
         int width = 0, height = 0;      // 0: automatic
         int frames = 0;         // in g_frames
-        bool sync = false, films = false, windows = false;
+        bool sync = false, films = false, windows = false, maps = false;
+        int autoSave = 0;       // minutes
+        Keys::Map keys = Keys::same();
         bool operator==(const Ours&) const = default;
     };
     Ours g_ours, g_before;
@@ -415,6 +460,7 @@ namespace
     std::vector<Monitor::Info> g_plugged;
     std::vector<SIZE> g_sizes;          // of the picture, for that monitor and mode; the first is automatic (0 x 0)
     std::vector<int> g_frames;
+    int g_spaceNext = -1;               // [Sound] Space from the next start on, if that was changed
     bool g_films = false;               // whether there are any
     bool g_windows = false;             // the same for the windows' pictures (ui/panels)
     constexpr float kSizes[] = {1.0f, 0.8f, 0.62f};
@@ -462,8 +508,8 @@ namespace
         bool& on;
     };
     const Alive kLiving[] = {{L"Wind", Config::render.wind}, {L"Smoke", Config::render.smoke}, {L"Footprints", Config::render.footprints},
-        {L"Dust", Config::render.dust}, {L"Wildlife", Config::render.wildlife}, {L"Leaves", Config::render.leaves}, {L"Storms", Config::render.storms},
-        {L"Eyes", Config::render.eyes}, {L"Variety", Config::render.variety}};
+        {L"Dust", Config::render.dust}, {L"Wildlife", Config::render.wildlife}, {L"Leaves", Config::render.leaves}, {L"Sunbeams", Config::render.sunbeams}, {L"Brush", Config::render.brush}, {L"Storms", Config::render.storms},
+        {L"Eyes", Config::render.eyes}, {L"Variety", Config::render.variety}, {L"Idlers", Config::render.idlers}};
 
     void readOurs()
     {
@@ -471,11 +517,15 @@ namespace
         o.light = WorldLight::ready() ? WorldLight::on() : Config::render.luce;
         o.snow = std::clamp(Config::render.snow, 0, 2);
         o.living = std::ranges::any_of(kLiving, [](const Alive& l) { return l.on; });
-        o.crowd = Crowd::on();
+        o.crowd = Crowd::on() ? 1 + (Config::ui.voices ? 1 : 0) : 0;
+        o.echo = Config::sound.echo;
+        o.space = g_spaceNext >= 0 ? g_spaceNext : Config::sound.space;
+        o.autoSave = AutoSave::minutes();
+        o.keys = Keys::now();
         o.sharpness = Config::render.sharpness;
         o.night = Config::render.night;
         o.hero = Config::render.heroLight;
-        o.edges = std::clamp(Config::render.smaa, 0, 3);
+        o.edges = Config::render.smaa >= 3 && Config::render.worldScale > 1.0f ? 4 : std::clamp(Config::render.smaa, 0, 3);     // 4: and a larger world
         o.look = Filter::chosen();
         const float part = Config::ui.scale > 0.0f ? Config::ui.scale / std::max(fullSize(), 0.1f) : 1.0f;
         for (int i = 1; i < static_cast<int>(std::size(kSizes)); ++i)
@@ -533,194 +583,32 @@ namespace
         static const bool s_windows = GetFileAttributesW(DDrawRhi::Anc::path(L"finestre.anc", L"ANCARIA_FINESTRE").c_str()) != INVALID_FILE_ATTRIBUTES;
         g_windows = s_windows;
         o.windows = Config::ui.panels;
+        o.maps = Config::ui.worldMap && Config::ui.mapInk;
         g_ours = g_before = o;
     }
 
     // ---- The page ----
 
-    // The page's units: the game's 1024x768 in the middle of the screen, whole.
-    constexpr float kLeft = 28.0f, kRight = 528.0f, kBox = 468.0f, kTop = 42.0f, kGap = 23.0f;
-    constexpr float kRow = 29.4f, kHead = 25.0f, kFoot = 17.0f, kIn = 27.0f;
-    constexpr float kOrb = 36.0f, kOrbRim = 14.2f, kField = 238.0f;
-    constexpr float kLabel = 22.0f, kValue = 19.0f, kTitle = 16.5f, kTip = 18.0f;
+    constexpr float kField = 238.0f;
 
-    std::shared_ptr<DDrawRhi::Anc::Reading> g_reading;
-    nvrhi::TextureHandle g_pieces;
-    ImFont* g_font = nullptr;
-    ImGuiContext* g_fontOf = nullptr;
-
-    ImDrawList* g_list = nullptr;
-    float g_scale = 1.0f, g_x = 0.0f, g_y = 0.0f, g_alpha = 0.0f, g_step = 0.0f;
-    ImVec2 g_mouse;                 // in the page's units
-    bool g_click = false, g_down = false;
-    int g_clicks = 0, g_hits = 0;   // since the page was opened, for the log: does the mouse get here at all?
-    int g_wheel = 0;
-    std::array<float, 40> g_warm{}; // how much of the mouse's glow every row and button has
-    int g_drag = -1;
     std::string g_tip;
     float g_tipShown = 0.0f;
     std::string g_tipNow, g_noteNow, g_note;
-    bool g_first = true;
-
-    ImVec2 at(float x, float y) { return {g_x + x * g_scale, g_y + y * g_scale}; }
-    ImU32 color(float r, float g, float b, float a = 1.0f)
-    {
-        return ImGui::ColorConvertFloat4ToU32(ImVec4(r, g, b, std::clamp(a, 0.0f, 1.0f) * g_alpha));
-    }
-    float wide(Piece p) { return kPieces[static_cast<int>(p)].w / kPieceScale; }
-    float high(Piece p) { return kPieces[static_cast<int>(p)].h / kPieceScale; }
-
-    // `partX`, `partY`: only so much of the piece, from its left or top end.
-    void piece(Piece p, float x, float y, float w, float h, float light = 1.0f, bool flipX = false, bool flipY = false, float partX = 1.0f, float partY = 1.0f, float alpha = 1.0f)
-    {
-        const PieceAt& a = kPieces[static_cast<int>(p)];
-        ImVec2 uv0(a.x / kPiecesWide, a.y / kPiecesHigh), uv1((a.x + a.w * partX) / kPiecesWide, (a.y + a.h * partY) / kPiecesHigh);
-        if (flipX)
-        {
-            std::swap(uv0.x, uv1.x);
-        }
-        if (flipY)
-        {
-            std::swap(uv0.y, uv1.y);
-        }
-        const ImTextureRef texture(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(g_pieces.Get())));
-        g_list->AddImage(texture, at(x, y), at(x + w, y + h), uv0, uv1, color(light, light, light, alpha));
-    }
-    void piece(Piece p, float x, float y, float light = 1.0f, bool flipX = false, bool flipY = false) { piece(p, x, y, wide(p), high(p), light, flipX, flipY); }
-
-    // The piece over and over from x to `to`, the last one cut.
-    void along(Piece p, float x, float to, float y, float light = 1.0f, bool flipY = false)
-    {
-        for (float w = wide(p); x < to - 0.01f; x += w)
-        {
-            const float part = std::min((to - x) / w, 1.0f);
-            piece(p, x, y, w * part, high(p), light, false, flipY, part);
-        }
-    }
-
-    void glow(float x, float y, float radius, float r, float g, float b, float a)
-    {
-        const PieceAt& p = kPieces[static_cast<int>(Piece::Glow)];
-        const ImTextureRef texture(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(g_pieces.Get())));
-        g_list->AddImage(texture, at(x - radius, y - radius), at(x + radius, y + radius), ImVec2(p.x / kPiecesWide, p.y / kPiecesHigh),
-            ImVec2((p.x + p.w) / kPiecesWide, (p.y + p.h) / kPiecesHigh), color(r, g, b, a));
-    }
-
-    float textWide(const std::string& s, float size) { return g_font->CalcTextSizeA(size * g_scale, FLT_MAX, 0.0f, s.c_str()).x / g_scale; }
-
-    // `side`: 0 from x, 1 up to x, 0.5 around it; no wider than `room`.
-    void write(const std::string& s, float x, float middle, float size, float warm = 0.0f, float side = 0.0f, float room = 1000.0f, float alpha = 1.0f)
-    {
-        if (s.empty())
-        {
-            return;
-        }
-        float w = textWide(s, size);
-        if (w > room)
-        {
-            size *= room / w;
-            w = room;
-        }
-        const ImVec2 p = at(x - w * side, middle - size * 0.53f);
-        const ImVec2 to(std::round(p.x), std::round(p.y));
-        const float px = size * g_scale;
-        const float d = std::max(g_scale * 0.9f, 1.0f);
-        const ImU32 dark = color(0, 0, 0, 0.55f * alpha), softer = color(0, 0, 0, 0.28f * alpha);
-        g_list->AddText(g_font, px, ImVec2(to.x + d * 1.8f, to.y + d * 1.9f), softer, s.c_str());
-        g_list->AddText(g_font, px, ImVec2(to.x + d, to.y + d), dark, s.c_str());
-        g_list->AddText(g_font, px, ImVec2(to.x - d * 0.5f, to.y), softer, s.c_str());
-        g_list->AddText(g_font, px, to, color(0.955f + 0.045f * warm, 0.945f - 0.065f * warm, 0.915f - 0.315f * warm, alpha), s.c_str());
-    }
-
-    // What a line can end after: the words, and in Japanese every letter, but nothing that belongs to the one before it starts a line.
-    std::vector<std::pair<bool, std::string>> words(const std::string& s)       // first: with a space before it
-    {
-        static constexpr std::string_view kStays = "、。，．・：；？！」』）ーっゃゅょぁぃぅぇぉッャュョァィゥェォ々", kOpens = "「『（";
-        std::vector<std::pair<bool, std::string>> out;
-        bool space = false, ended = false, opened = false;
-        for (size_t i = 0; i < s.size();)
-        {
-            const uint8_t c = static_cast<uint8_t>(s[i]);
-            const std::string_view letter = std::string_view(s).substr(i, c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4);
-            i += letter.size();
-            if (c == ' ')
-            {
-                space = true;
-                continue;
-            }
-            const bool wide = letter.size() == 3 && c >= 0xE3;      // U+3000 and after
-            if (out.empty() || space || (!opened && (ended || wide) && !(wide && kStays.find(letter) != std::string_view::npos)))
-            {
-                out.emplace_back(space && !out.empty(), letter);
-            }
-            else
-            {
-                out.back().second += letter;
-            }
-            opened = wide && kOpens.find(letter) != std::string_view::npos;
-            ended = wide && !opened;
-            space = false;
-        }
-        return out;
-    }
-
-    bool over(float x, float y, float w, float h) { return g_mouse.x >= x && g_mouse.x < x + w && g_mouse.y >= y && g_mouse.y < y + h; }
-
-    float warmth(int id, bool hot)
-    {
-        float& v = g_warm[static_cast<size_t>(id)];
-        v += ((hot ? 1.0f : 0.0f) - v) * (1.0f - std::exp(-g_step * (hot ? 16.0f : 7.0f)));
-        return v;
-    }
-
-    // A box with the game's frame around it and its title on top; the first row's top comes back.
-    float box(float x, float y, int rows, const std::string& title)
-    {
-        const float h = kHead + kRow * static_cast<float>(rows) + kFoot, w = kBox;
-        const ImVec2 a = at(x + 13, y + 13), b = at(x + w - 13, y + h - 13);
-        g_list->AddRectFilledMultiColor(a, b, color(0.005f, 0.012f, 0.012f, 0.62f), color(0.005f, 0.012f, 0.012f, 0.62f), color(0, 0.004f, 0.004f, 0.76f), color(0, 0.004f, 0.004f, 0.76f));
-        g_list->AddRect(a, b, color(0.36f, 0.24f, 0.21f, 0.85f), 0.0f, 0, std::max(1.0f, 0.8f * g_scale));
-        const float c = wide(Piece::Corner), half = x + w * 0.5f;
-        along(Piece::Edge, x + c - 4, x + w - c + 4, y + 3);
-        along(Piece::Edge, x + c - 4, x + w - c + 4, y + h - 3 - high(Piece::Edge), 1.0f, true);
-        for (float t = y + c - 4, step = high(Piece::Side), end = y + h - c + 4; t < end - 0.01f; t += step)
-        {
-            const float part = std::min((end - t) / step, 1.0f);
-            piece(Piece::Side, x + 3, t, wide(Piece::Side), step * part, 1.0f, false, false, 1.0f, part);
-            piece(Piece::Side, x + w - 3 - wide(Piece::Side), t, wide(Piece::Side), step * part, 1.0f, true, false, 1.0f, part);
-        }
-        piece(Piece::Corner, x, y);
-        piece(Piece::Corner, x + w - c, y, 1.0f, true);
-        piece(Piece::Corner, x, y + h - c, 1.0f, false, true);
-        piece(Piece::Corner, x + w - c, y + h - c, 1.0f, true, true);
-        const float crown = wide(Piece::Crown), up = high(Piece::Crown) - 6.0f;
-        piece(Piece::Crown, half - crown, y - 3 - up);
-        piece(Piece::Crown, half, y - 3 - up, 1.0f, true);
-        piece(Piece::Crown, half - crown, y + h - 5 - high(Piece::Crown) + up, 1.0f, false, true);
-        piece(Piece::Crown, half, y + h - 5 - high(Piece::Crown) + up, 1.0f, true, true);
-        const float bar = std::max(textWide(title, kTitle) + 44.0f, 176.0f), end = wide(Piece::TitleLeft);
-        const float t = y + 1.0f;
-        piece(Piece::TitleLeft, half - bar * 0.5f, t);
-        along(Piece::TitleMiddle, half - bar * 0.5f + end, half + bar * 0.5f - end, t);
-        piece(Piece::TitleRight, half + bar * 0.5f - end, t);
-        write(title, half, t + 10.4f, kTitle, 0.0f, 0.5f, bar - 20.0f);
-        return y + kHead;
-    }
 
     // A row's name on the left; says whether the mouse is on it, and shows `tip` while it is.
     bool row(int id, float x, float y, const std::string& name, float room, const char* tip = nullptr, const char* note = nullptr)
     {
-        const bool hot = g_drag < 0 ? over(x + 14, y, kBox - 28, kRow) : g_drag == id;
+        const bool hot = kit.drag < 0 ? over(x + 14, y, kBox - 28, kRow) : kit.drag == id;
         const float warm = warmth(id, hot);
         if (warm > 0.01f)
         {
             const ImU32 full = color(0.80f, 0.62f, 0.30f, 0.115f * warm), none = color(0.80f, 0.62f, 0.30f, 0.0f);
             const float middle = x + kBox * 0.42f;
-            g_list->AddRectFilledMultiColor(at(x + 14, y + 1), at(middle, y + kRow - 1), none, full, full, none);
-            g_list->AddRectFilledMultiColor(at(middle, y + 1), at(x + kBox - 14, y + kRow - 1), full, none, none, full);
+            kit.list->AddRectFilledMultiColor(at(x + 14, y + 1), at(middle, y + kRow - 1), none, full, full, none);
+            kit.list->AddRectFilledMultiColor(at(middle, y + 1), at(x + kBox - 14, y + kRow - 1), full, none, none, full);
         }
         write(name, x + kIn, y + kRow * 0.5f, kLabel, warm, 0.0f, room);
-        g_hits += hot && g_click;
+        kit.hits += hot && kit.click;
         if (hot && tip)
         {
             g_tip = tip;
@@ -729,26 +617,17 @@ namespace
         return hot;
     }
 
-    void orb(Piece p, float cx, float cy, float warm, float alpha = 1.0f)
-    {
-        piece(p, cx - kOrb * 0.5f, cy - kOrb * 0.5f, kOrb, kOrb, 0.90f + 0.10f * warm, false, false, 1.0f, 1.0f, alpha);
-        if (warm > 0.01f)
-        {
-            glow(cx, cy, 17.0f, 0.62f, 0.80f, 1.0f, 0.26f * warm);
-        }
-    }
-
     // Where the round buttons of all rows end.
     float rightEnd(float x) { return x + kBox - kIn - kOrbRim; }
 
     void check(int id, float x, float y, const std::string& name, bool& value, const char* tip = nullptr, const char* note = nullptr)
     {
         const bool hot = row(id, x, y, name, kBox - 2 * kIn - 40, tip, note);
-        if (hot && g_click)
+        if (hot && kit.click)
         {
             value = !value;
         }
-        orb(value ? Piece::Check : Piece::Empty, rightEnd(x), y + kRow * 0.5f, g_warm[static_cast<size_t>(id)]);
+        orb(value ? Piece::Check : Piece::Empty, rightEnd(x), y + kRow * 0.5f, kit.warm[static_cast<size_t>(id)]);
     }
 
     // Two arrows with the value between them; -1, 0 or 1: the step asked for.
@@ -756,13 +635,13 @@ namespace
     {
         const float r = rightEnd(x), l = r - kField + 2 * kOrbRim, cy = y + kRow * 0.5f;
         const bool hot = row(id, x, y, name, l - kOrbRim - x - kIn - 8, tip, note);
-        const bool left = hot && std::hypot(g_mouse.x - l, g_mouse.y - cy) < kOrbRim + 3, right = hot && std::hypot(g_mouse.x - r, g_mouse.y - cy) < kOrbRim + 3;
-        const float warm = g_warm[static_cast<size_t>(id)];
+        const bool left = hot && std::hypot(kit.mouse.x - l, kit.mouse.y - cy) < kOrbRim + 3, right = hot && std::hypot(kit.mouse.x - r, kit.mouse.y - cy) < kOrbRim + 3;
+        const float warm = kit.warm[static_cast<size_t>(id)];
         // A dark field between the two.
         const ImU32 deep = color(0, 0, 0, 0.42f), none = color(0, 0, 0, 0.0f);
         const float m = (l + r) * 0.5f;
-        g_list->AddRectFilledMultiColor(at(l, cy - 11), at(m, cy + 11), none, deep, deep, none);
-        g_list->AddRectFilledMultiColor(at(m, cy - 11), at(r, cy + 11), deep, none, none, deep);
+        kit.list->AddRectFilledMultiColor(at(l, cy - 11), at(m, cy + 11), none, deep, deep, none);
+        kit.list->AddRectFilledMultiColor(at(m, cy - 11), at(r, cy + 11), deep, none, none, deep);
         orb(Piece::Left, l, cy, left ? warm : 0.0f);
         orb(Piece::Right, r, cy, right ? warm : 0.0f);
         write(value, m, cy, kValue, warm, 0.5f, r - l - 2 * kOrbRim - 8);
@@ -770,7 +649,7 @@ namespace
         {
             return 0;
         }
-        return g_click ? left ? -1 : right || g_mouse.x > l ? 1 : 0 : g_wheel > 0 ? -1 : g_wheel < 0 ? 1 : 0;
+        return kit.click ? left ? -1 : right || kit.mouse.x > l ? 1 : 0 : kit.wheel > 0 ? -1 : kit.wheel < 0 ? 1 : 0;
     }
 
     template <class T>
@@ -790,34 +669,34 @@ namespace
         }
         const float r = rightEnd(x), l = r - kField + 2 * kOrbRim, cy = y + kRow * 0.5f;
         const bool hot = row(id, x, y, name, l - kOrbRim - x - kIn - 8, tip, note);
-        const float warm = g_warm[static_cast<size_t>(id)];
-        const bool minus = hot && g_drag < 0 && std::hypot(g_mouse.x - l, g_mouse.y - cy) < kOrbRim + 2, plus = hot && g_drag < 0 && std::hypot(g_mouse.x - r, g_mouse.y - cy) < kOrbRim + 2;
+        const float warm = kit.warm[static_cast<size_t>(id)];
+        const bool minus = hot && kit.drag < 0 && std::hypot(kit.mouse.x - l, kit.mouse.y - cy) < kOrbRim + 2, plus = hot && kit.drag < 0 && std::hypot(kit.mouse.x - r, kit.mouse.y - cy) < kOrbRim + 2;
         const float from = l + kOrbRim + 9, to = r - kOrbRim - 9;
         const int step = std::max((s.max + 10) / 20, 1);
-        if (g_click && hot)
+        if (kit.click && hot)
         {
             if (minus || plus)
             {
                 s.value += plus ? step : -step;
             }
-            else if (g_mouse.x > l)
+            else if (kit.mouse.x > l)
             {
-                g_drag = id;
+                kit.drag = id;
             }
         }
-        if (hot && g_wheel)
+        if (hot && kit.wheel)
         {
-            s.value += g_wheel > 0 ? step : -step;
+            s.value += kit.wheel > 0 ? step : -step;
         }
-        if (g_drag == id)
+        if (kit.drag == id)
         {
-            s.value = static_cast<int>(std::lround(std::clamp((g_mouse.x - from) / (to - from), 0.0f, 1.0f) * static_cast<float>(s.max)));
+            s.value = static_cast<int>(std::lround(std::clamp((kit.mouse.x - from) / (to - from), 0.0f, 1.0f) * static_cast<float>(s.max)));
         }
         s.value = std::clamp(s.value, 0, s.max);
         along(Piece::Bar, l + 8, r - 8, cy - kOrb * 0.5f);
         const float k = from + (to - from) * static_cast<float>(s.value) / static_cast<float>(s.max);
         // What is chosen shines faintly along the groove.
-        g_list->AddRectFilledMultiColor(at(from - 7, cy - 1.6f), at(k, cy + 1.1f), color(0.55f, 0.75f, 0.95f, 0.05f), color(0.55f, 0.75f, 0.95f, 0.36f + 0.2f * warm),
+        kit.list->AddRectFilledMultiColor(at(from - 7, cy - 1.6f), at(k, cy + 1.1f), color(0.55f, 0.75f, 0.95f, 0.05f), color(0.55f, 0.75f, 0.95f, 0.36f + 0.2f * warm),
             color(0.55f, 0.75f, 0.95f, 0.36f + 0.2f * warm), color(0.55f, 0.75f, 0.95f, 0.05f));
         orb(Piece::Minus, l, cy, minus ? warm : 0.0f);
         orb(Piece::Plus, r, cy, plus ? warm : 0.0f);
@@ -826,123 +705,140 @@ namespace
         glow(k, cy, 12.0f, 0.62f, 0.80f, 1.0f, 0.30f * warm);
     }
 
-    bool button(int id, float cx, float cy, float w, const std::string& name)
-    {
-        const bool hot = g_drag < 0 && over(cx - w * 0.5f, cy - 17, w, 34);
-        const float warm = warmth(id, hot), light = 0.88f + 0.12f * warm, y = cy - 16.6f, x = cx - w * 0.5f;
-        const float l = wide(Piece::PlateLeft), r = wide(Piece::PlateRight);
-        along(Piece::PlateMiddle, x + l, x + w - r + 2.0f, y, light);
-        piece(Piece::PlateLeft, x, y, light);
-        piece(Piece::PlateRight, x + w - r + 2.0f, y, light);
-        glow(x + 8.4f, cy, 15.0f, 0.62f, 0.80f, 1.0f, 0.42f * warm);
-        glow(x + w - 9.8f, cy, 15.0f, 0.62f, 0.80f, 1.0f, 0.42f * warm);
-        write(name, cx, cy, kLabel, warm, 0.5f, w - 52);
-        g_hits += hot && g_click;
-        return hot && g_click;
-    }
+    // ---- The second page: which key does what, and how often the game saves by itself ----
 
-    // ImGui's context is made anew with the window: so is the font in it. The game's own, and Windows' letters for those it doesn't have.
-    void needFont()
+    bool g_keyPage = false;
+    int g_asks = -1;            // the row that waits for a key
+    bool g_refused = false;     // the last key was one that stays as it is
+    Keys::Map g_keysBefore;
+    int g_savesBefore = 0;
+
+    void keyRows(int side, float x, float y)
     {
-        if (g_fontOf == ImGui::GetCurrentContext() && g_font)
+        for (int i = 0; i < 15; ++i, y += kRow)
         {
-            return;
-        }
-        g_fontOf = ImGui::GetCurrentContext();
-        ImGuiIO& io = ImGui::GetIO();
-        g_font = GetFileAttributesW(L"font\\ANTQS__.TTF") != INVALID_FILE_ATTRIBUTES ? io.Fonts->AddFontFromFileTTF("font\\ANTQS__.TTF", 22.0f) : nullptr;
-        if (!g_font)
-        {
-            g_font = io.Fonts->Fonts[0];
-            return;
-        }
-        char windows[MAX_PATH] = {};
-        GetWindowsDirectoryA(windows, MAX_PATH);
-        const auto also = [&](std::initializer_list<const char*> names) {
-            for (const char* name : names)
+            const Does& d = kDoes[side][i];
+            const int id = 40 + side * 15 + i;
+            const float r = x + kBox - kIn, l = r - 168.0f, m = (l + r) * 0.5f, cy = y + kRow * 0.5f;
+            std::string name = d.name[std::clamp(g_language, 0, 10)];
+            if (const size_t at = name.find("{}"); at != std::string::npos)
             {
-                const std::string path = std::string(windows) + name;
-                if (GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES)
-                {
-                    ImFontConfig config;
-                    config.MergeMode = true;
-                    io.Fonts->AddFontFromFileTTF(path.c_str(), 22.0f, &config);
-                    break;
-                }
+                name.replace(at, 2, std::to_string(d.number));
             }
-        };
-        also({"\\Fonts\\pala.ttf", "\\Fonts\\georgia.ttf", "\\Fonts\\segoeui.ttf"});
-        if (g_language == kJapanese)    // 14 MB of the game's memory from the page's first opening on
-        {
-            also({"\\Fonts\\YuGothM.ttc", "\\Fonts\\meiryo.ttc", "\\Fonts\\msgothic.ttc"});
+            const bool hot = row(id, x, y, name, l - x - kIn - 8);
+            const uint8_t key = Keys::keyFor(g_ours.keys, d.key);
+            const ImU32 deep = color(0, 0, 0, 0.42f), none = color(0, 0, 0, 0.0f);
+            kit.list->AddRectFilledMultiColor(at(l, cy - 11), at(m, cy + 11), none, deep, deep, none);
+            kit.list->AddRectFilledMultiColor(at(m, cy - 11), at(r, cy + 11), deep, none, none, deep);
+            const bool asks = g_asks == id;
+            const float beat = asks ? 0.55f + 0.45f * std::sin(static_cast<float>(ImGui::GetTime()) * 5.0f) : 1.0f;
+            write(asks ? text(KeysPress) : Keys::label(key), m, cy, kValue, asks || key != d.key ? 1.0f : kit.warm[static_cast<size_t>(id)], 0.5f, r - l - 12, beat);
+            if (hot && kit.click)
+            {
+                g_asks = id;
+                g_refused = false;
+                Keys::listen(true);
+            }
+            else if (hot && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+            {
+                Keys::assign(g_ours.keys, d.key, d.key);
+                g_asks = -1;
+                Keys::listen(false);
+            }
         }
     }
 
-    // The pictures' file is read ahead, on a thread of its own.
-    void readPieces()
+    void drawKeys(const OptionsPage::Labels& l)
     {
-        if (!g_reading)
+        const bool asked = g_asks >= 0;
+        if (const int key = asked ? Keys::caught() : 0)
         {
-            g_reading = DDrawRhi::Anc::read("Options page", DDrawRhi::Anc::path(L"pagine.anc", L"ANCARIA_PAGINE"), {"pezzi"}, 0);
+            const int row = g_asks - 40;
+            g_refused = key != VK_ESCAPE && !Keys::allowed(static_cast<uint8_t>(key));
+            if (key != VK_ESCAPE && !g_refused)
+            {
+                Keys::assign(g_ours.keys, kDoes[row / 15][row % 15].key, static_cast<uint8_t>(key));
+            }
+            if (g_refused)
+            {
+                Keys::listen(true);     // another one
+            }
+            else
+            {
+                g_asks = -1;
+            }
+        }
+        keyRows(0, kLeft, box(kLeft, kTop, 15, text(KeysFight)));
+        keyRows(1, kRight, box(kRight, kTop, 15, text(KeysGame)));
+        const float under = kTop + kHead + kRow * 15 + kFoot + kGap;
+        static constexpr int kMinutes[] = {0, 5, 10, 15, 20, 30, 60};
+        int step = 0;
+        while (step + 1 < static_cast<int>(std::size(kMinutes)) && kMinutes[step] < g_ours.autoSave)
+        {
+            ++step;
+        }
+        std::string every = text(g_ours.autoSave ? SavesEvery : SavesNever);
+        if (const size_t at = every.find("{}"); at != std::string::npos)
+        {
+            every.replace(at, 2, std::to_string(g_ours.autoSave));
+        }
+        if (const int turned = choose(70, kRight, box(kRight, under, 1, text(Saves)), text(SavesRow), every, text(SavesTip)))
+        {
+            g_ours.autoSave = kMinutes[(step + turned + std::size(kMinutes)) % std::size(kMinutes)];
+        }
+        paragraph(g_refused ? text(KeysNot) : g_tip.empty() ? text(KeysTip) : g_tip, kLeft + kIn, under + 8.0f, kBox - 2 * kIn + 10, g_refused ? 0.9f : 0.12f, 0.95f);
+        if (button(71, kLeft + kBox * 0.5f, kButtons, 270.0f, text(KeysBack)))
+        {
+            g_ours.keys = Keys::same();
+        }
+        const bool cancel = button(20, kRight + kThird * 1.5f, kButtons, kThird - 4.0f, l.cancel) || (!asked && ImGui::IsKeyPressed(ImGuiKey_Escape, false));
+        const bool ok = button(21, kRight + kThird * 2.5f, kButtons, kThird - 4.0f, l.ok) || (!asked && ImGui::IsKeyPressed(ImGuiKey_Enter, false));
+        if (cancel)
+        {
+            g_ours.keys = g_keysBefore;
+            g_ours.autoSave = g_savesBefore;
+        }
+        if (cancel || ok)
+        {
+            Keys::listen(false);
+            g_asks = -1;
+            g_keyPage = g_refused = false;
         }
     }
+
 }
 
 bool OptionsPage::available()
 {
-    if (!Config::ui.optionsPage || !Config::ddraw.nvrhi || Config::ddraw.vulkan || !Config::ui.menuPages || !DDrawRhi::Pagine::available())
-    {
-        return false;
-    }
-    readPieces();
-    return g_reading->state >= 0;
+    return Config::ui.optionsPage && Config::ddraw.nvrhi && !Config::ddraw.vulkan && Config::ui.menuPages && PageKit::available();
 }
 
 void OptionsPage::open(const std::string& language)
 {
     g_language = Language::ofOurs(language);
     readOurs();
-    g_warm.fill(0.0f);
-    g_drag = -1;
-    g_clicks = g_hits = 0;
-    g_alpha = 0.0f;
+    PageKit::open(g_language == kJapanese);
+    g_keyPage = g_refused = false;
+    g_asks = -1;
     g_tipShown = 0.0f;
     g_tipNow.clear();
     g_noteNow.clear();
-    g_first = true;
 }
 
 OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
 {
-    readPieces();
-    if (!g_pieces && g_reading->state > 0 && !g_reading->pictures.empty())
+    const ImGuiIO& io = ImGui::GetIO();
+    if (const int there = PageKit::begin(); there <= 0)
     {
-        g_pieces = DDrawRhi::Anc::upload(DDrawRhi::Context::commands(), g_reading->pictures[0], "options pieces");
-    }
-    ImGuiIO& io = ImGui::GetIO();
-    if (!g_pieces)
-    {
-        return g_reading->state < 0 || ImGui::IsKeyPressed(ImGuiKey_Escape, false) ? Answer::Cancel : Answer::None;
-    }
-    needFont();
-    g_list = ImGui::GetBackgroundDrawList();
-    g_step = std::clamp(io.DeltaTime, 0.0f, 0.05f);
-    g_scale = std::min(io.DisplaySize.x / 1024.0f, io.DisplaySize.y / 768.0f);
-    g_x = std::floor((io.DisplaySize.x - 1024.0f * g_scale) * 0.5f);
-    g_y = std::floor((io.DisplaySize.y - 768.0f * g_scale) * 0.5f);
-    g_alpha = g_first ? 0.0f : std::min(g_alpha + g_step / 0.22f, 1.0f);
-    g_first = false;
-    g_mouse = ImGui::IsMousePosValid() ? ImVec2((io.MousePos.x - g_x) / g_scale, (io.MousePos.y - g_y) / g_scale) : ImVec2(-1e6f, -1e6f);
-    g_click = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
-    g_down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
-    g_clicks += g_click;
-    g_wheel = io.MouseWheel > 0.0f ? 1 : io.MouseWheel < 0.0f ? -1 : 0;
-    if (!g_down)
-    {
-        g_drag = -1;
+        return there < 0 || ImGui::IsKeyPressed(ImGuiKey_Escape, false) ? Answer::Cancel : Answer::None;
     }
     g_tip.clear();
     g_note.clear();
+    if (g_keyPage)
+    {
+        drawKeys(l);
+        return Answer::None;
+    }
     const auto after = [](float y, int rows) { return y + kHead + kRow * static_cast<float>(rows) + kFoot + kGap; };
     const char* later = text(NextStart);
     const char* dark = g_ours.light ? nullptr : text(WithLight);
@@ -962,8 +858,9 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     Slider sharp = {g_ours.sharpness, 100};
     slide(23, kLeft, y + 3 * kRow, text(Sharp), sharp, text(SharpTip));
     g_ours.sharpness = sharp.value;
-    const std::string edges[] = {text(Off), l.low, l.medium, l.high};
-    turn(g_ours.edges, choose(2, kLeft, y + 4 * kRow, text(Edges), edges[g_ours.edges], text(EdgesTip)), 4);
+    const std::string edges[] = {text(Off), l.low, l.medium, l.high, text(EdgesMost)};
+    turn(g_ours.edges, choose(2, kLeft, y + 4 * kRow, text(Edges), edges[g_ours.edges], text(g_ours.edges == 4 ? EdgesMostTip : EdgesTip)),
+        g_ours.edges == 4 || (Config::ddraw.nvrhi && WorldLight::larger(2.0f) > 1.0f) ? 5 : 4);
     const std::string look = std::string(Filter::says(g_ours.look, g_language)) + (g_language == kJapanese ? "" : " ") + text(LookKey);
     turn(g_ours.look, choose(29, kLeft, y + 5 * kRow, text(Look), Filter::name(g_ours.look, g_language), look.c_str()), Filter::kinds);
     top = after(top, 8);
@@ -1001,7 +898,8 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
 
     // On the right the sounds, the interface, the map and the help in the fight, the net.
     top = kTop;
-    y = box(kRight, top, 5, l.soundOptions);
+    const bool placed = Space::there();
+    y = box(kRight, top, 6 + (placed ? 1 : 0), l.soundOptions);
     check(9, kRight, y, l.sound, game.sound);
     slide(10, kRight, y + kRow, l.sfx, game.sfx);
     slide(11, kRight, y + 2 * kRow, l.speech, game.voice);
@@ -1014,8 +912,15 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
             turn(game.soundQuality, step, 3);
         } while (!game.qualityShown[game.soundQuality] && (game.qualityShown[0] || game.qualityShown[1] || game.qualityShown[2]));
     }
-    top = after(top, 5);
-    const int others = 6 + (g_windows ? 1 : 0) + (g_films ? 1 : 0) + (game.violenceShown ? 1 : 0);
+    check(34, kRight, y + 5 * kRow, text(EchoRow), g_ours.echo, text(EchoTip));
+    if (placed)
+    {
+        const char* spaces[] = {text(Off), text(SpaceSpeakers), text(SpaceHeadphones)};
+        turn(g_ours.space, choose(35, kRight, y + 6 * kRow, text(SpaceRow), spaces[g_ours.space], text(SpaceTip), later), 3);
+    }
+    top = after(top, 6 + (placed ? 1 : 0));
+    const bool maps = Config::ddraw.nvrhi;      // drawn by Direct3D 12 alone
+    const int others = 7 + (g_windows ? 1 : 0) + (maps ? 1 : 0) + (g_films ? 1 : 0) + (game.violenceShown ? 1 : 0);
     y = box(kRight, top, others, l.other);
     const char* sizes[] = {text(Large), text(Middle), text(Small)};
     turn(g_ours.size, choose(3, kRight, y, text(Size), sizes[g_ours.size], text(SizeTip), later), 3);
@@ -1024,31 +929,35 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
         y += kRow;
         g_ours.windows ^= choose(28, kRight, y, text(Windows), text(g_ours.windows ? WindowsNew : WindowsOld), text(WindowsTip)) != 0;
     }
+    if (maps)
+    {
+        y += kRow;
+        g_ours.maps ^= choose(32, kRight, y, text(Maps), text(g_ours.maps ? MapsInk : MapsOld), text(MapsTip)) != 0;
+    }
     if (g_films)
     {
         y += kRow;
         check(22, kRight, y, text(Films), g_ours.films, text(FilmsTip));
     }
     y += kRow;
-    check(27, kRight, y, text(Crowds), g_ours.crowd, text(CrowdsTip), dark);
+    const char* crowds[] = {text(Off), text(CrowdSilent), text(CrowdTalks)};
+    turn(g_ours.crowd, choose(27, kRight, y, text(Crowds), crowds[g_ours.crowd], g_ours.crowd == 2 ? text(CrowdTalksTip) : text(CrowdsTip), dark), 3);
     check(14, kRight, y + kRow, l.follow, game.autoTrack);
     check(15, kRight, y + 2 * kRow, l.autosave, game.autosave);
     check(16, kRight, y + 3 * kRow, l.explore, game.exploreMap);
     slide(17, kRight, y + 4 * kRow, l.mapAlpha, game.mapAlpha);
-    if (game.violenceShown)
-    {
-        check(18, kRight, y + 5 * kRow, l.violence, game.violence);
-    }
-    top = after(top, others);
-    y = box(kRight, top, 1, l.multiplayer);
-    if (choose(19, kRight, y, l.dataFlow, game.netSlow ? l.slow : l.fast))
+    if (choose(19, kRight, y + 5 * kRow, l.dataFlow, game.netSlow ? l.slow : l.fast))
     {
         game.netSlow = !game.netSlow;
+    }
+    if (game.violenceShown)
+    {
+        check(18, kRight, y + 6 * kRow, l.violence, game.violence);
     }
 
     // Underneath: what the row under the mouse does; without one, whose work this is.
     const bool same = g_tip == g_tipNow;
-    g_tipShown += ((same ? 1.0f : 0.0f) - g_tipShown) * (1.0f - std::exp(-g_step * (same ? 9.0f : 22.0f)));
+    g_tipShown += ((same ? 1.0f : 0.0f) - g_tipShown) * (1.0f - std::exp(-kit.step * (same ? 9.0f : 22.0f)));
     if (!same && g_tipShown < 0.06f)
     {
         g_tipNow = g_tip;
@@ -1061,31 +970,22 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     }
     else
     {
-        // Word by word into the box's width.
-        std::vector<std::string> lines(1);
-        for (const auto& [space, word] : words(g_tipNow))
-        {
-            if (!lines.back().empty() && textWide(lines.back() + (space ? " " : "") + word, kTip) > room)
-            {
-                lines.emplace_back();
-            }
-            lines.back() += (space && !lines.back().empty() ? " " : "") + word;
-        }
-        float at = below;
-        for (const std::string& line : lines)
-        {
-            write(line, kLeft + kIn, at, kTip, 0.12f, 0.0f, room, 0.95f * g_tipShown);
-            at += kTip * 1.12f;
-        }
+        const float at = paragraph(g_tipNow, kLeft + kIn, below, room, 0.12f, 0.95f * g_tipShown) + kTip * 1.12f;
         write(g_noteNow, kLeft + kIn, at, kTip, 1.0f, 0.0f, room, 0.95f * g_tipShown);
     }
 
-    const float line = 706.0f;
-    const bool cancel = button(20, kRight + kBox * 0.25f, line, 190.0f, l.cancel) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-    const bool ok = button(21, kRight + kBox * 0.75f, line, 190.0f, l.ok) || ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+    const float line = kButtons;
+    if (button(33, kRight + kThird * 0.5f, line, kThird - 4.0f, text(KeysButton)))
+    {
+        g_keyPage = true;
+        g_keysBefore = g_ours.keys;
+        g_savesBefore = g_ours.autoSave;
+    }
+    const bool cancel = button(20, kRight + kThird * 1.5f, line, kThird - 4.0f, l.cancel) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+    const bool ok = button(21, kRight + kThird * 2.5f, line, kThird - 4.0f, l.ok) || ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
     if (cancel || ok)
     {
-        LOG("Options page: {} clicks of the mouse, {} on something; it is at {:.0f},{:.0f} of the page, {:.0f}x{:.0f} pixels", g_clicks, g_hits, g_mouse.x, g_mouse.y,
+        LOG("Options page: {} clicks of the mouse, {} on something; it is at {:.0f},{:.0f} of the page, {:.0f}x{:.0f} pixels", kit.clicks, kit.hits, kit.mouse.x, kit.mouse.y,
             io.DisplaySize.x, io.DisplaySize.y);
     }
     return cancel ? Answer::Cancel : ok ? Answer::Accept : Answer::None;
@@ -1114,6 +1014,26 @@ void OptionsPage::apply()
         }
         WorldLight::turn(g_ours.light);
     }
+    if (g_ours.keys != g_before.keys)
+    {
+        saved &= Keys::write(g_ours.keys);
+        what += what.empty() ? "keys" : ", keys";
+    }
+    if (g_ours.autoSave != g_before.autoSave)
+    {
+        put(L"Game", L"AutoSave", std::to_wstring(g_ours.autoSave));
+        Config::game.autoSave = g_ours.autoSave;
+    }
+    if (g_ours.echo != g_before.echo)
+    {
+        put(L"Sound", L"Echo", g_ours.echo ? L"1" : L"0");
+        Config::sound.echo = g_ours.echo;
+    }
+    if (g_ours.space != g_before.space)
+    {
+        put(L"Sound", L"Space", std::to_wstring(g_ours.space));
+        g_spaceNext = g_ours.space;     // the library is loaded when the game starts, or not
+    }
     if (g_ours.snow != g_before.snow)
     {
         put(L"Render", L"Snow", std::to_wstring(g_ours.snow));
@@ -1131,12 +1051,22 @@ void OptionsPage::apply()
     {
         put(L"Render", L"Crowd", g_ours.crowd ? L"1" : L"0");
         Config::render.crowd = g_ours.crowd ? 1 : 0;
+        if (g_ours.crowd)
+        {
+            put(L"UI", L"Voices", g_ours.crowd == 2 ? L"1" : L"0");
+            Config::ui.voices = g_ours.crowd == 2;
+        }
     }
     if (g_ours.edges != g_before.edges)
     {
         constexpr const wchar_t* kNames[] = {L"Off", L"Low", L"Medium", L"High"};
-        put(L"Render", L"SMAA", kNames[g_ours.edges]);
-        Config::render.smaa = g_ours.edges;
+        Config::render.smaa = std::min(g_ours.edges, 3);
+        put(L"Render", L"SMAA", kNames[Config::render.smaa]);
+        if (const bool most = g_ours.edges == 4; most != (Config::render.worldScale > 1.0f))
+        {
+            put(L"Render", L"WorldScale", most ? L"2" : L"1");
+            WorldLight::enlarge(most ? 2.0f : 1.0f);
+        }
     }
     if (g_ours.night != g_before.night)
     {
@@ -1213,6 +1143,12 @@ void OptionsPage::apply()
     {
         put(L"UI", L"Panels", g_ours.windows ? L"1" : L"0");
         Config::ui.panels = g_ours.windows;
+    }
+    if (g_ours.maps != g_before.maps)
+    {
+        put(L"UI", L"WorldMap", g_ours.maps ? L"1" : L"0");
+        put(L"UI", L"MapInk", g_ours.maps ? L"1" : L"0");
+        Config::ui.worldMap = Config::ui.mapInk = g_ours.maps;
     }
     g_before = g_ours;
     LOG("Options page: {} ({} SacredBild.ini)", what, saved ? "saved to" : "could not all be written to");

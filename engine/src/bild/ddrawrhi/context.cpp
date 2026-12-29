@@ -413,7 +413,7 @@ namespace DDrawRhi
             {
                 nvrhi::Format color;
                 nvrhi::Format depth;
-                int mode;               // 0 copy, 1 fill, 2 mipDown, 3 fill with a stencil value
+                int mode;               // 0 copy, 1 fill, 2 mipDown, 3 fill with a stencil value, 5 a copy made smaller
                 bool writeColor;
                 bool writeDepth;
                 bool operator==(const BlitPipelineKey&) const = default;
@@ -593,7 +593,7 @@ namespace DDrawRhi
                 }
                 nvrhi::GraphicsPipelineDesc desc;
                 desc.VS = g_blitVS;
-                desc.PS = mode == 0 ? g_copyPS : mode == 2 ? g_mipDownPS : info.colorFormats.empty() ? nullptr : g_fillPS;
+                desc.PS = mode == 0 ? g_copyPS : mode == 5 ? g_showPS : mode == 2 ? g_mipDownPS : info.colorFormats.empty() ? nullptr : g_fillPS;
                 desc.primType = nvrhi::PrimitiveType::TriangleList;
                 desc.bindingLayouts = {g_blitLayout};
                 desc.renderState.rasterState.setCullNone().setScissorEnable(true);      // fill()'s rectangle is one
@@ -1410,6 +1410,73 @@ namespace DDrawRhi
             return g_nextSerial;
         }
 
+        namespace
+        {
+            struct Part
+            {
+                std::string name;
+                nvrhi::TimerQueryHandle timer;
+                uint64_t serial = 0;
+                bool busy = false;
+                double sum = 0.0;
+                uint32_t times = 0;
+            };
+            std::deque<Part> g_parts;
+            Part* g_part = nullptr;         // the one that runs
+            bool g_partsTimed = false;
+        }
+
+        void timeParts(bool on) { g_partsTimed = on; }
+
+        void part(const char* name)
+        {
+            if (!g_partsTimed)
+            {
+                return;
+            }
+            Cmd* cmd = commands();
+            if (g_part)
+            {
+                cmd->endTimerQuery(g_part->timer);
+                g_part->serial = recordingSerial();
+                g_part->busy = true;
+                g_part = nullptr;
+            }
+            if (!name)
+            {
+                return;
+            }
+            auto at = std::find_if(g_parts.begin(), g_parts.end(), [name](const Part& p) { return p.name == name; });
+            if (at == g_parts.end())
+            {
+                g_parts.push_back({name, Rhi::device()->createTimerQuery()});
+                at = g_parts.end() - 1;
+            }
+            if (at->timer && !at->busy)
+            {
+                g_part = &*at;
+                cmd->beginTimerQuery(at->timer);
+            }
+        }
+
+        std::vector<std::pair<std::string, float>> parts()
+        {
+            std::vector<std::pair<std::string, float>> all;
+            nvrhi::IDevice* dev = Rhi::device();
+            for (Part& p : g_parts)
+            {
+                if (p.busy && serialDone(p.serial) && dev->pollTimerQuery(p.timer))
+                {
+                    p.sum += dev->getTimerQueryTime(p.timer) * 1000.0;
+                    ++p.times;
+                    dev->resetTimerQuery(p.timer);
+                    p.busy = false;
+                }
+                all.emplace_back(p.name, p.times ? static_cast<float>(p.sum / p.times) : 0.0f);
+            }
+            return all;
+        }
+
         bool serialDone(uint64_t serial)
         {
             return gpuDone(serial, false);
@@ -1708,12 +1775,18 @@ namespace DDrawRhi
             const nvrhi::TextureDesc& s = src->getDesc();
             const nvrhi::TextureDesc& d = dst->getDesc();
             nvrhi::IFramebuffer* fb = framebuffer(dst, nullptr);
-            nvrhi::GraphicsPipelineHandle pipeline = blitPipeline(fb, 0, true, false);
+            // Made smaller, a pixel is the mean of what lies under it (psShow): the world drawn larger than it is shown.
+            const float across = static_cast<float>(srcRect.right - srcRect.left) / static_cast<float>(std::max(dstRect.right - dstRect.left, 1L));
+            const float down = static_cast<float>(srcRect.bottom - srcRect.top) / static_cast<float>(std::max(dstRect.bottom - dstRect.top, 1L));
+            const bool smaller = linear && std::max(across, down) > 1.26f;
+            nvrhi::GraphicsPipelineHandle pipeline = blitPipeline(fb, smaller ? 5 : 0, true, false);
             if (!pipeline)
             {
                 return;
             }
             BlitConstants c = {};
+            c.color[0] = across;
+            c.color[1] = down;
             c.dst[0] = dstRect.left * 2.0f / d.width - 1.0f;
             c.dst[1] = 1.0f - dstRect.top * 2.0f / d.height;
             c.dst[2] = dstRect.right * 2.0f / d.width - 1.0f;

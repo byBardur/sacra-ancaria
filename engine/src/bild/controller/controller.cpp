@@ -11,6 +11,7 @@
 #include "ui/ui_canvas.h"
 #include "ui_nav.h"
 #include "ui/ui_state.h"
+#include "ui/panels/panels.h"
 #include "bindings.h"
 #include "targeting.h"
 #include "gamepad.h"
@@ -703,6 +704,10 @@ namespace
         else if (entry)
         {
             Inject::call(&stepEntry, reinterpret_cast<void*>(static_cast<intptr_t>(entry)));
+        }
+        else if (down & Gamepad::A)
+        {
+            found = Panels::bookPlus(x, y) == Panels::InBook::There;     // a point for the skill the book is open at
         }
         if (found)
         {
@@ -1733,10 +1738,13 @@ void Controller::pointAt(int x, int y, unsigned long milliseconds)
     Inject::mouseMove();
 }
 
-void Controller::clickAt(int x, int y, bool right)
+void Controller::clickAt(int x, int y, bool right, bool twice)
 {
     const int button = right ? VK_RBUTTON : VK_LBUTTON;
     pointAt(x, y, 250);
-    Inject::button(button, true);
-    Inject::button(button, false);
+    for (int i = 0; i < (twice ? 2 : 1); ++i)
+    {
+        Inject::button(button, true, i > 0);
+        Inject::button(button, false);
+    }
 }

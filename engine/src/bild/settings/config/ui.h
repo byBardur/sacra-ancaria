@@ -44,10 +44,18 @@ namespace Config
         bool menuPages = true;
         // The world map over the whole screen (render/world_map.h), where its painting is (ancaria\\mappa.anc).
         bool worldMap = true;
+        // The map over the world (Tab) as a map maker would have drawn it, ink and washes on paper (ff.hlsl's inInk); 0: the game's pictures as they are.
+        bool mapInk = true;
         // Ancaria's windows in the place of the game's backpack, sheet, arts, book, merchant and chest (ui/panels), where their pictures are (ancaria\\finestre.anc).
         bool panels = true;
+        // With them: beside the hero's portrait the arts of his that last, each with the seconds that are left of it.
+        bool lasting = true;
+        // [UI] Voices, with the people of the towns ([Render] Crowd): what they say now and then, over their heads (ui/voices.h).
+        bool voices = true;
         // Ancaria's options in the place of the game's (ui/options_page.h): needs menuPages.
         bool optionsPage = true;
+        // Ancaria's page of the savegames in the place of the game's window (ui/saves_page.h): needs menuPages.
+        bool savesPage = true;
         // Ancaria's films (ancaria\\film, game/film.h) in the place of the game's.
         bool films = true;
         // The two logos the game opens with drawn live (ddrawrhi/apertura.h) over their films' sound, where their pictures are

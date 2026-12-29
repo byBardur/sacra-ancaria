@@ -12,6 +12,7 @@
 #include "ddrawrhi/texture_binding.h"
 #include "settings/config/debug.h"
 #include "settings/config/render.h"
+#include "settings/config/ui.h"
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/directdraw.h"
 #include "ddrawrhi/surface.h"
@@ -860,6 +861,11 @@ namespace DDrawRhi
         std::scoped_lock lock(m_lock);
         stateChanged();
         m_worldView = on;
+        if (on)
+        {
+            m_modelDepth = !m_inWorld && depthSurface();
+            m_depthWritten = false;
+        }
         m_band = 0;
         m_bandUsed = false;
         if (!on)
@@ -879,6 +885,9 @@ namespace DDrawRhi
         {
             return;
         }
+        m_corner[0] = corner[0];
+        m_corner[1] = corner[1];
+        m_cornerFrame = m_lightFrames;
         const Luce::Box before = m_worldFrame;
         m_worldFrame = Luce::settle(corner[0], corner[1], m_lightArt);
         m_worldDrawn = Luce::drawn(m_worldFrame, m_lightArt, m_lightPixel);
@@ -921,10 +930,10 @@ namespace DDrawRhi
         m_vsDirty = m_psDirty = true;
     }
 
-    void Device::setModel(float ground, float glow, float x, float y, const Look& look)
+    void Device::setModel(float ground, float glow, float x, float y, const Look& look, bool walks)
     {
         std::scoped_lock lock(m_lock);
-        if (ground == m_model[0] && glow == m_model[1] && x == m_model[2] && y == m_model[3] && look == m_look)
+        if (ground == m_model[0] && glow == m_model[1] && x == m_model[2] && y == m_model[3] && look == m_look && walks == m_walks)
         {
             return;
         }
@@ -934,8 +943,48 @@ namespace DDrawRhi
         m_model[2] = x;
         m_model[3] = y;
         m_look = look;
+        m_walks = walks;
         m_vsDirty = true;
         m_lightFire = m_lightFire || (m_light && glow > 0.0f);
+    }
+
+    void Device::setSunk(bool on)
+    {
+        std::scoped_lock lock(m_lock);
+        if (on != m_sunk)
+        {
+            stateChanged();
+            m_sunk = on;
+        }
+    }
+
+    void Device::setSign(bool on)
+    {
+        std::scoped_lock lock(m_lock);
+        bool stands = false;
+        Place place = {};
+        if (on && m_light && m_inWorld && m_cornerFrame == m_lightFrames && (Luce::jitter()[0] != 0.0f || Luce::jitter()[1] != 0.0f) && placeOfModels(place))
+        {
+            if (m_signsFrame != m_lightFrames)
+            {
+                m_signsBefore.swap(m_signs);
+                m_signs.clear();
+                if (m_signsFrame + 1 != m_lightFrames)
+                {
+                    m_signsBefore.clear();
+                }
+                m_signsFrame = m_lightFrames;
+            }
+            const std::array<double, 2> at = {m_corner[0] + place[3] / m_lightArt, m_corner[1] + place[7] / m_lightArt};
+            m_signs.push_back(at);
+            stands = std::ranges::any_of(m_signsBefore, [&at](const auto& was) { return std::abs(was[0] - at[0]) < 0.1 && std::abs(was[1] - at[1]) < 0.1; });
+        }
+        if (stands != m_sign)
+        {
+            stateChanged();
+            m_sign = stands;
+            m_vsDirty = true;
+        }
     }
 
     bool Device::writeBlock(const void* data, size_t bytes, uint32_t& at)
@@ -953,7 +1002,8 @@ namespace DDrawRhi
     Device::DrawWords Device::drawWords() const
     {
         const DrawConstants c = {m_vsBase, m_mapSnow ? m_mapSnow : m_boneBase, m_textureFactor,
-            m_alphaState | (m_spriteMips0 ? 64u : 0u) | (m_mapSnow ? 128u : 0u) | (m_light ? m_lightFine : 0u), m_stageState[0],
+            m_alphaState | (m_spriteMips0 ? 64u : 0u) | (m_mapSnow ? 128u : 0u) | (m_light ? m_lightFine : m_mapInk == OfMap::Piece ? 1u << 16 : m_mapInk == OfMap::Dark ? 1u << 17 : 0u),
+            m_stageState[0],
             m_stageState[1],
             m_stageState[2] | (m_light ? lightBits() : 0u), m_textureSlots, m_samplerSlots};
         static_assert(sizeof(c) == sizeof(DrawWords));
@@ -1107,7 +1157,9 @@ namespace DDrawRhi
                 const float vw = rhw ? w : static_cast<float>(m_viewport.dwWidth), vh = rhw ? h : static_cast<float>(m_viewport.dwHeight);
                 const float across = 1.0f / static_cast<float>(world.width), down = 1.0f / static_cast<float>(world.height);
                 const float x = static_cast<float>(m_worldFrame.left) + m_shift[0], y = static_cast<float>(m_worldFrame.top) + m_shift[1];
-                const float left = x + (vx + half) * s + (rhw ? 0.0f : m_model[2]), top = y + (vy + half) * s + (rhw ? 0.0f : m_model[3]);
+                const float* const beside = Luce::jitter();
+                const float left = x + (vx + half) * s + (rhw ? 0.0f : m_model[2] + (m_sign ? beside[0] : 0.0f)),
+                    top = y + (vy + half) * s + (rhw ? 0.0f : m_model[3] + (m_sign ? beside[1] : 0.0f));
                 c.materialSpecular[0] = vw * s * across;
                 c.materialSpecular[1] = vh * s * down;
                 c.materialSpecular[2] = (2.0f * left + vw * s) * across - 1.0f;
@@ -1214,6 +1266,7 @@ namespace DDrawRhi
             m_moves = between != 0;
             m_textureFactor = m_moves ? between : m_rs[D3DRENDERSTATE_TEXTUREFACTOR];
             m_mapSnow = m_light || skin || !m_textures[0] ? 0 : Luce::onMap(m_textures[0]->snows());
+            m_mapInk = m_light || skin || !Config::ui.mapInk ? OfMap::None : m_ofMap;
             m_alphaState = (m_rs[D3DRENDERSTATE_ALPHATESTENABLE] ? m_rs[D3DRENDERSTATE_ALPHAFUNC] & 15 : 0) |
                 (m_rs[D3DRENDERSTATE_SPECULARENABLE] ? 16u : 0u) | (m_psFilter ? 32u : 0u) |
                 (m_rs[D3DRENDERSTATE_ALPHAREF] & 0xFF) << 8;
@@ -1224,7 +1277,8 @@ namespace DDrawRhi
     {
         // The bits of a pipeline's key (Shared::PipelineKey).
         constexpr uint32_t kBlendTargetAlpha = 1u << 11;                                    // blend: the target has an alpha of its own
-        constexpr uint32_t kRasterWireframe = 4, kRasterSpriteArray = 8, kRasterLight = 16, kRasterMoves = 32;  // raster, beside the cull mode
+        constexpr uint32_t kRasterWireframe = 4, kRasterSpriteArray = 8, kRasterLight = 16, kRasterMoves = 32,  // raster, beside the cull mode
+            kRasterSunk = 64, kRasterSign = 128, kRasterHidden = 256, kRasterCovers = 512;
 
         // What a pipeline is, all of it from its key.
         nvrhi::GraphicsPipelineDesc describe(const Shared::PipelineKey& key)
@@ -1282,6 +1336,19 @@ namespace DDrawRhi
                     {
                         extra.setColorWriteMask(nvrhi::ColorMask::Alpha);
                     }
+                    if (i == 2 && key.raster & kRasterSign)
+                    {
+                        extra.setSrcBlendAlpha(nvrhi::BlendFactor::ConstantColor);  // it stands, but it beats (Luce::kSign)
+                    }
+                }
+            }
+            if (key.raster & kRasterSunk)
+            {
+                // Its color alone, and not the target's alpha: what shape is there, and how much water, stays as it was.
+                const auto color = nvrhi::ColorMask::Red | nvrhi::ColorMask::Green | nvrhi::ColorMask::Blue;
+                for (uint32_t i = 0; i <= Luce::kTargets; ++i)
+                {
+                    desc.renderState.blendState.targets[i].setColorWriteMask(i ? nvrhi::ColorMask(0) : color);
                 }
             }
             desc.inputLayout = inputLayout(fvf);
@@ -1303,6 +1370,15 @@ namespace DDrawRhi
                 }
                 desc.renderState.blendState.targets[0].setBlendEnable(true).setSrcBlend(blendFactor(src, targetAlpha)).setDestBlend(blendFactor(dst, targetAlpha))
                     .setSrcBlendAlpha(blendFactor(src, targetAlpha)).setDestBlendAlpha(blendFactor(dst, targetAlpha));
+            }
+            if (key.raster & kRasterHidden)
+            {
+                // Its one target is the shape (Luce::hidden), and that is there or not. The alpha says where something is hidden, whatever covers it.
+                desc.PS = Luce::shader(Luce::Draw::HiddenPixel);
+                desc.renderState.blendState = {};
+                desc.renderState.blendState.targets[0].setBlendEnable(true).setSrcBlend(nvrhi::BlendFactor::SrcAlpha).setDestBlend(nvrhi::BlendFactor::InvSrcAlpha)
+                    .setSrcBlendAlpha(nvrhi::BlendFactor::One).setDestBlendAlpha(nvrhi::BlendFactor::InvSrcAlpha)
+                    .setColorWriteMask(key.raster & kRasterCovers ? nvrhi::ColorMask::Red | nvrhi::ColorMask::Green | nvrhi::ColorMask::Blue : nvrhi::ColorMask::All);
             }
             nvrhi::DepthStencilState& ds = desc.renderState.depthStencilState;
             ds.setDepthTestEnable(key.depth != 0).setDepthWriteEnable((key.depth & 2) != 0).setDepthFunc(compare(key.depth >> 2)).setStencilEnable(key.stencil[0] != 0);
@@ -1378,6 +1454,11 @@ namespace DDrawRhi
             {
                 expect(u, lit, kRasterLight);
             }
+            expect({kSkinStreamFvf, kOver, kPlaced}, lit, kRasterLight | kRasterSunk);
+            nvrhi::FramebufferInfo hidden;
+            Luce::addHidden(hidden);
+            expect({0x1C4, kOver, 0}, hidden, kRasterLight | kRasterHidden);
+            expect({0x1C4, kOver, 0}, hidden, kRasterLight | kRasterHidden | kRasterCovers);
             if (Config::render.smoothPictures)
             {
                 Moves::prepare();
@@ -1415,17 +1496,20 @@ namespace DDrawRhi
     {
         const nvrhi::FramebufferInfoEx& info = fb->getFramebufferInfo();
         Surface* depth = depthSurface();
-        const bool zOn = depth && m_rs[D3DRENDERSTATE_ZENABLE] != D3DZB_FALSE;
-        const bool stencilOn = depth && m_rs[D3DRENDERSTATE_STENCILENABLE] && Format::stencil(depth->format());
+        const bool hidden = m_light && m_rs[Luce::kHidden];
+        const bool zOn = depth && !hidden && m_rs[D3DRENDERSTATE_ZENABLE] != D3DZB_FALSE;
+        const bool stencilOn = depth && !hidden && m_rs[D3DRENDERSTATE_STENCILENABLE] && Format::stencil(depth->format());
         Shared::PipelineKey key = {};
         key.fvf = fvf;
         key.prim = static_cast<uint32_t>(type);
         key.blend = m_rs[D3DRENDERSTATE_ALPHABLENDENABLE] ? 1u | (m_rs[D3DRENDERSTATE_SRCBLEND] & 31) << 1 |
             (m_rs[D3DRENDERSTATE_DESTBLEND] & 31) << 6 | (m_target->format() == d9::D3DFMT_A8R8G8B8 ? kBlendTargetAlpha : 0u) : 0u;
         key.depth = zOn ? 1u | (m_rs[D3DRENDERSTATE_ZWRITEENABLE] ? 2u : 0u) | (m_rs[D3DRENDERSTATE_ZFUNC] & 15) << 2 : 0u;
+        m_depthWritten |= (key.depth & 2u) != 0;
         const bool spriteArray = m_spriteArray0 && !groundKey(fvf) && fvf != kSkinStreamFvf;
         key.raster = (m_rs[D3DRENDERSTATE_CULLMODE] & 3) | (m_rs[D3DRENDERSTATE_FILLMODE] == D3DFILL_WIREFRAME ? kRasterWireframe : 0u) |
-            (spriteArray ? kRasterSpriteArray : 0u) | (m_light ? kRasterLight : 0u) | (m_moves ? kRasterMoves : 0u);
+            (spriteArray ? kRasterSpriteArray : 0u) | (m_light ? kRasterLight : 0u) | (m_moves ? kRasterMoves : 0u) |
+            (m_light && m_sunk ? kRasterSunk : 0u) | (m_light && m_sign ? kRasterSign : 0u) | (!hidden ? 0u : m_rs[Luce::kHidden] == 2 ? kRasterHidden | kRasterCovers : kRasterHidden);
         if (stencilOn)
         {
             key.stencil[0] = 1u | (m_rs[D3DRENDERSTATE_STENCILFUNC] & 15) << 1 | (m_rs[D3DRENDERSTATE_STENCILFAIL] & 15) << 5 |
@@ -1481,9 +1565,37 @@ namespace DDrawRhi
         return pipeline;
     }
 
+    void Device::keepBehindMap()
+    {
+        m_mapBegins = false;
+        nvrhi::ITexture* const target = m_target ? m_target->gpu() : nullptr;
+        if (!target)
+        {
+            return;
+        }
+        const nvrhi::TextureDesc& t = target->getDesc();
+        if (!m_behindMap || m_behindMap->getDesc().width != t.width || m_behindMap->getDesc().height != t.height || m_behindMap->getDesc().format != t.format)
+        {
+            if (m_behindMap)
+            {
+                Context::forget(m_behindMap);
+            }
+            m_behindMap = Context::device()->createTexture(nvrhi::TextureDesc().setWidth(t.width).setHeight(t.height).setFormat(t.format)
+                .setDebugName("what the map lies on").setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));
+        }
+        if (m_behindMap)
+        {
+            Context::commands()->copyTexture(m_behindMap, nvrhi::TextureSlice(), target, nvrhi::TextureSlice());
+        }
+    }
+
     nvrhi::IBindingSet* Device::textureBindings(bool model)
     {
         TextureBinding::Stages stages;
+        if (m_mapBegins && !m_light && Config::ui.mapInk)
+        {
+            keepBehindMap();
+        }
         // Whether a texture has smaller sizes of itself, and whether it is an array.
         const bool bindless = g_shared->binding->bindless();
         const auto kind = [bindless](nvrhi::ITexture* texture) {
@@ -1564,6 +1676,10 @@ namespace DDrawRhi
         if (m_light && m_rs[Moves::kState])
         {
             stages.samplers[1] = Context::sampler(D3DTADDRESS_CLAMP, D3DTADDRESS_CLAMP, true, true, D3DTFP_LINEAR, 0);
+        }
+        if (m_ofMap == OfMap::Dark && !m_light && m_behindMap)
+        {
+            stages.textures[1] = m_behindMap;
         }
         m_stages = stages;
         const TextureBinding::Prepared p = g_shared->binding->prepare(this, stages);
@@ -1868,7 +1984,7 @@ namespace DDrawRhi
     {
         // Kept between draws (making one clears about a kilobyte); what draws leave in it is taken out again.
         nvrhi::GraphicsState& state = m_drawState;
-        state.blendConstantColor = nvrhi::Color(Luce::kStirs);
+        state.blendConstantColor = nvrhi::Color(m_sign ? Luce::kSign : Luce::kStirs);
         state.viewport.viewports.resize(0);
         state.viewport.scissorRects.resize(0);
         state.vertexBuffers.resize(0);
@@ -2467,7 +2583,7 @@ namespace DDrawRhi
         bool overridden = false;
         bool band = false;
         if (m_worldView && Config::render.instanceSkinned && Config::render.batchSkinned && g_shared->binding->skinStreamShader(false) &&
-            depthSurface())
+            depthSurface() && !m_rs[Luce::kHidden])
         {
             const bool rhw = groundKey(fvf) || (!skinKey(fvf) && Fvf::pretransformed(fvf));
             if (rhw && !groundKey(fvf))
@@ -2541,7 +2657,12 @@ namespace DDrawRhi
             return false;       // its coordinates mean nothing without them
         }
         Surface* depth = depthSurface();
-        nvrhi::IFramebuffer* fb = m_light ? Luce::framebuffer(m_worldColor, depth ? m_worldDepth.Get() : nullptr)
+        const bool hidden = m_rs[Luce::kHidden] != 0;
+        if (hidden && (!m_light || m_spriteArray0 || groundKey(fvf) || skinKey(fvf) || !Fvf::pretransformed(fvf)))
+        {
+            return false;       // only the light sees it, and only pieces of a drawing can be drawn so
+        }
+        nvrhi::IFramebuffer* fb = hidden ? Luce::hidden(Context::commands()) : m_light ? Luce::framebuffer(m_worldColor, depth ? m_worldDepth.Get() : nullptr)
             : m_inWorld ? Context::framebuffer(m_worldColor, depth ? m_worldDepth.Get() : nullptr)
                         : Context::framebuffer(m_target->gpu(), depth ? depth->gpu() : nullptr);
         if (m_light && m_rs[D3DRENDERSTATE_ALPHABLENDENABLE] && m_rs[D3DRENDERSTATE_DESTBLEND] == D3DBLEND_ONE)
@@ -2586,6 +2707,12 @@ namespace DDrawRhi
             scissor.maxX = x1 < tw ? scissor.maxX + m_worldFrame.left : m_worldDrawn.right;
             scissor.minY = y0 > 0 ? scissor.minY + m_worldFrame.top : m_worldDrawn.top;
             scissor.maxY = y1 < th ? scissor.maxY + m_worldFrame.top : m_worldDrawn.bottom;
+            if (hidden)
+            {
+                // Half the size, and the middle of its pixel (x, y) on that of the world's (2x, 2y), the one of four the light reads.
+                vp = nvrhi::Viewport(0.25f, 0.25f + 0.5f * static_cast<float>(world.width), 0.25f, 0.25f + 0.5f * static_cast<float>(world.height), 0.0f, 1.0f);
+                scissor = nvrhi::Rect(scissor.minX / 2, (scissor.maxX + 1) / 2, scissor.minY / 2, (scissor.maxY + 1) / 2);
+            }
         }
         else if (rhw)
         {
@@ -2937,7 +3064,7 @@ namespace DDrawRhi
         Place place = {};
         const bool follows = m_light && draw.who && draw.normals && Luce::steady() && Figures::on() && placeOfModels(place);
         place = follows ? place : Place{};
-        if (draw.paletteId != m_paletteId || m_paletteEpoch != m_epoch || place != m_palettePlace)
+        if (draw.paletteId != m_paletteId || m_paletteEpoch != m_epoch || place != m_palettePlace || m_walks != m_paletteWalks)
         {
             m_palette.assign(draw.palette, draw.palette + paletteFloats);
             const Pose* last = nullptr;
@@ -2960,7 +3087,7 @@ namespace DDrawRhi
             }
             auto* rows = reinterpret_cast<float*>(block.data);     // write-combined: only written, in order
             // ff.hlsl's `went`: where the point of a model lies in the frame, by how much that is not where it lay in the last one, whether the
-            // bones it had there follow, where, and by what part of a pixel it is drawn beside its place.
+            // bones it had there follow (and whether it walks), where, and by what part of a pixel it is drawn beside its place.
             const Place& before = last ? last->place : place;
             const float* const beside = Luce::jitter();
             const auto put = [&rows](double a, double b, double c, double d) {
@@ -2973,7 +3100,7 @@ namespace DDrawRhi
             put(place[4], place[5], place[6], place[7] - before[7]);
             put(place[0] - before[0], place[1] - before[1], place[2] - before[2], 0.0);
             put(place[4] - before[4], place[5] - before[5], place[6] - before[6], 0.0);
-            put(last ? 1.0 : 0.0, draw.bones * 3.0, last ? beside[0] : 0.0, last ? beside[1] : 0.0);
+            put(last ? m_walks ? 2.0 : 1.0 : m_walks ? -1.0 : 0.0, draw.bones * 3.0, last ? beside[0] : 0.0, last ? beside[1] : 0.0);
             for (const float* palette : {draw.palette, last ? last->palette.data() : nullptr})
             {
                 for (uint32_t i = 0; palette && i < draw.bones; ++i)
@@ -2990,6 +3117,7 @@ namespace DDrawRhi
             }
             m_boneBase = block.offset / 16 + kPoseHead;
             m_palettePlace = place;
+            m_paletteWalks = m_walks;
             m_followed = last != nullptr;
             m_paletteId = draw.paletteId;
             m_paletteEpoch = m_epoch;
@@ -3307,6 +3435,12 @@ namespace DDrawRhi
         return m_target ? m_target->gpu() : nullptr;
     }
 
+    nvrhi::ITexture* Device::modelsDepth() const
+    {
+        const Surface* depth = m_modelDepth ? depthSurface() : nullptr;
+        return depth ? depth->gpu() : nullptr;
+    }
+
     void Device::endWorld(const Luce::View* view)
     {
         std::scoped_lock lock(m_lock);
@@ -3328,7 +3462,9 @@ namespace DDrawRhi
                         o.reach * m_worldScale, o.left};
                 }
                 Luce::openings(&where[0].x, static_cast<uint32_t>(std::find_if(where.begin(), where.end(), [](const Opening& o) { return !(o.reach > 0.0f); }) - where.begin()));
+                Context::part("luce");
                 picture = Luce::apply(cmd, m_worldColor, *view, m_lightFire || view->shines);
+                Context::part("copia");
             }
             m_light = false;
             m_vsDirty = m_psDirty = true;
@@ -3537,6 +3673,10 @@ namespace DDrawRhi
         if (!flags)
         {
             return D3D_OK;
+        }
+        if ((flags & D3DCLEAR_ZBUFFER) && m_depthWritten)
+        {
+            m_modelDepth = false;
         }
         // The viewport limits a clear, as in Direct3D 7 and 9.
         const LONG tw = static_cast<LONG>(m_target->width()), th = static_cast<LONG>(m_target->height());
@@ -4005,6 +4145,13 @@ namespace DDrawRhi
             Surface* const old = m_textures[stage];
             // A pixel's constants tell whether there is a texture, and what snow does to it if it is a piece of the map (m_mapSnow).
             m_psDirty = m_psDirty || (surface == nullptr) != (old == nullptr) || (stage == 0 && surface && surface->snows() != old->snows());
+            if (stage == 0 && surface)
+            {
+                const OfMap was = m_ofMap;
+                m_ofMap = surface->ofMap() ? OfMap::Piece : was != OfMap::None && surface->width() == 32 && surface->height() == 32 ? OfMap::Dark : OfMap::None;
+                m_mapBegins = m_ofMap != OfMap::None && (m_mapBegins || was == OfMap::None);
+                m_psDirty = m_psDirty || m_ofMap != was;
+            }
             if (surface)
             {
                 surface->AddRef();

@@ -12,8 +12,8 @@ namespace Panels::Cards
         float top = 8.0f;       // ... and no higher than this
     };
 
-    // A thing of the backpack, the chest or a stall. Too tall for the room over the backpack, it goes beside it (kAside).
-    void thing(Source& source, const Thing& thing, Word where, Place place);
+    // A thing of the backpack, the chest or a stall. Too tall for the room over the backpack, it goes beside it (kAside). `says`: a line of ours below it.
+    void thing(Source& source, const Thing& thing, Word where, Place place, const wchar_t* says = nullptr);
     // What the hero wears.
     void worn(Source& source, const Thing& thing, float x, float middle);
     void skill(Source& source, const Hero& hero, int id, float x, float y);

@@ -29,4 +29,16 @@ namespace Panes
     size_t of(uint32_t number, int32_t x, int32_t y, Pane (&panes)[kMost]);
     // That of a drawing, if it has one. Whether it is open now is not said: its leaf is a thing of the game.
     bool door(uint32_t number, Door& door);
+    // The hero in a house: the game draws its rooms and leaves out its front, and with it went the light its open door throws before the house. Which
+    // doors a piece of a room at `x`, `y` stands for: the drawing with the door, where its static stands, and its corner from there. How many.
+    // `whole`: he is upstairs, and the door is still in view.
+    struct Front
+    {
+        uint32_t number;
+        int32_t x, y;
+        float left, top;
+        bool whole;
+    };
+    constexpr size_t kFronts = 4;
+    size_t fronts(uint32_t number, int32_t x, int32_t y, Front (&fronts)[kFronts]);
 }

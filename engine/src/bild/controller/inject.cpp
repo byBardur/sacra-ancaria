@@ -48,18 +48,6 @@ namespace
         return static_cast<LPARAM>(l);
     }
 
-    // The character TranslateMessage would send for the key, with the held modifiers.
-    bool translated(int vk, LPARAM lParam, char& out)
-    {
-        BYTE keys[256] = {};
-        GetKeyboardState(keys);
-        Inject::merge(keys);
-        WORD chars = 0;
-        const int n = ToAscii(static_cast<UINT>(vk), (static_cast<UINT>(lParam) >> 16) & 0xFF, keys, &chars, 0);
-        out = static_cast<char>(chars & 0xFF);
-        return n == 1;
-    }
-
     WPARAM mouseKeys()
     {
         WPARAM keys = 0;
@@ -85,6 +73,11 @@ void Inject::key(int vk, bool down)
     }
     g_held[vk & 0xFF] = down;
     post(kKeyMessage, static_cast<WPARAM>(vk), keyParam(vk, down));
+}
+
+void Inject::type(int vk, bool down)
+{
+    post(down ? WM_KEYDOWN : WM_KEYUP, static_cast<WPARAM>(vk), keyParam(vk, down));
 }
 
 void Inject::hold(int vk, bool down)
@@ -150,6 +143,17 @@ void Inject::releaseAll()
 bool Inject::held(int vk)
 {
     return g_held[vk & 0xFF].load(std::memory_order_relaxed) != 0;
+}
+
+bool Inject::translated(int vk, LPARAM lParam, char& out)
+{
+    BYTE keys[256] = {};
+    GetKeyboardState(keys);
+    Inject::merge(keys);
+    WORD chars = 0;
+    const int n = ToAscii(static_cast<UINT>(vk), (static_cast<UINT>(lParam) >> 16) & 0xFF, keys, &chars, 0);
+    out = static_cast<char>(chars & 0xFF);
+    return n == 1;
 }
 
 void Inject::merge(BYTE* keys)

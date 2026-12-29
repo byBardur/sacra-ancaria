@@ -27,7 +27,7 @@ namespace Controller
 
     // A left click at `client` (client pixels) whatever drives the cursor: for SacredBild's screens to press the
     // game's buttons.
-    void clickAt(int x, int y, bool right = false);
+    void clickAt(int x, int y, bool right = false, bool twice = false);
     // Only the cursor there, for so many milliseconds ([Debug] Walk).
     void pointAt(int x, int y, unsigned long milliseconds);
 }

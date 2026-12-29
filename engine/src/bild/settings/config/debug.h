@@ -30,14 +30,21 @@ namespace Config
         int rain = -1;                 // the rain the light shows, 0..100, whatever the game's weather; -1 = that. Only for looking at it
         int storm = 0;                 // lightning every so many seconds, whatever the weather; 0 = when the rain has it
         float hour = -1.0f;            // the hour the light shows (22.3), whatever the game's clock says; -1 = the clock's. Only for looking at it
+        float hourRuns = 0.0f;         // ... and goes on from there, so many times as fast as the clock does; 0 = it stands still
         int day = -1;                  // the day it shows (the snow, the lit windows), counted from the first of a new game; -1 = the clock's. Only for looking at it
         int awake = 0;                 // of a hundred houses so many are lit in the evening (1000: all, all night); 0 = the usual share. Only for looking at it
         int look = 0;                  // instead of the lit world what the light reads of it (Luce::look): 3 height over the ground, 4 row, 6 kind and glass
         int aura = 0;                  // the hero shows a resistance to blows (1), fire (2), magic (4), poison (8), whatever is worn. Only for looking at it
         int silent = 0;                // 1: not a sound of the game's or the films': tests at night; more: so many thousandths of the volume (diag/silence.h)
+        int recordSound = 0;           // DSOAL plays into a file, told by ancaria\suono\prova.ini, whatever [Sound] Space says (sound/space.h); 2: without the music
+        // Voices: so many seconds from one line of the people's to the next, instead of as many as [UI] Voices takes; 0: as ever.
+        float voices = 0.0f;
+        int voicesIn = -1;             // ... and in which language, in the order of Language::ofOurs, whatever the game's is; -1 = that
+        int sheets = 0;                // these drawings of buried chests lie beside the map without the hero having found them, a bit for each (game/treasures.h); below 0: everybody he beats has one
         int lightBlink = 0;            // the light goes off and on by itself, as by its key, every so many ms
         int weatherRound = 0;          // the weather goes on to the next by itself, as by its key with Shift, every so many seconds
         int fright = 0;                // [Render] Crowd runs from the hero as from a monster: 1 whenever it is near, more: so many seconds of every minute
+        int caravan = 0;               // [Render] Caravan: he is there all the time, at this place of game/caravan_places.inc, 1 the first
         int driverFalls = 0;           // the graphics driver falls as the card is first used, unless that happens carefully: 1 from step 1 on, 2 from step 2 on
         bool gentleStart = false;      // the lit world starts with few frames a second after a pause, as with [DDraw] Careful
         int groundTrouble = 0;         // trouble for the ground on purpose, by bits: 1 odd states at its draws, 2 no buffers, 4 textures not to be had, 8 draws refused

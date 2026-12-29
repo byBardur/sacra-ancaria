@@ -7,7 +7,10 @@
 #include "controller/gamepad.h"
 #include "controller/input_mode.h"
 #include "settings/config/ddraw.h"
+#include "game/screenshot.h"
 #include "ui/note.h"
+#include "ui/sheets.h"
+#include "ui/voices.h"
 #include "ui/pointer.h"
 #include "log.h"
 
@@ -442,7 +445,12 @@ namespace
     {
         g_lastPresent = GetTickCount();
         rearmDemo();
-        return g_draw.load(std::memory_order_acquire) || Prompts::pending() || Note::pending();
+        const bool something = g_draw.load(std::memory_order_acquire) || Prompts::pending() || Voices::pending() || Sheets::pending() || Note::pending();
+        if (!something)
+        {
+            Screenshot::over(nullptr);
+        }
+        return something;
     }
 
     void renderRhi(nvrhi::ITexture* target, HWND window)
@@ -456,11 +464,14 @@ namespace
         }
         const bool keep = draw ? frame(draw, window) : true;
         Prompts::drawRhi(target);
+        Voices::drawRhi(target);
+        Sheets::drawRhi(target);
         Note::drawRhi(target);
         if (draw)
         {
             ImGuiRhi::render(ImGui::GetDrawData(), target);
         }
+        Screenshot::over(target);
         if (draw && !keep)
         {
             Overlay::DrawFn expected = draw;

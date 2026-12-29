@@ -1,11 +1,13 @@
 // SMAA 1x (Jimenez et al., src/bild/ddraw9/smaa/SMAA.hlsl, MIT) on the NVRHI backend (ddrawrhi/smaa.cpp): luma edge
-// detection, blending weights, neighborhood blending, each a full-screen triangle. The same passes as the Direct3D 9
-// backend's (ddraw9/smaa.hlsl) in shader model 6, with SMAA's macros mapped to textures and samplers at fixed registers.
+// detection, blending weights, neighborhood blending. The same passes as the Direct3D 9 backend's (ddraw9/smaa.hlsl) in
+// shader model 6, with SMAA's macros mapped to textures and samplers at fixed registers. Each only draws the squares of
+// 32 pixels something is to be smoothed in (SquaresCS): on a card that shares the computer's memory all of the picture
+// took more time than the world.
 // Compiled per preset by tools/re/gen_rhi_shaders.py (smaa_shaders.inc); SMAA_PRESET_* comes from the command line.
 //
-// b0: (1 / width, 1 / height, width, height) of the frame, and whether t1 (edges) and t4 (weights) say what stands still. t0 color (edges, blending) / edges (weights), t1 where to look
-// (edges) / area / blend, t2 the last frame's edges (edges) / search, t3 the last frame's weights (weights), t4 where to look
-// (weights); s0 linear clamp, s1 point clamp.
+// b0: (1 / width, 1 / height, width, height) of the frame; whether t1 (edges, squares) and t4 (weights) say what stands still, whether they are the
+// depth the characters left. t0 color (edges, blending) / edges (weights), t1 where to look (edges, squares) / area / blend, t2 the last frame's edges
+// (edges) / search, t3 the last frame's weights (weights), t4 where to look (weights), t5 the squares; s0 linear clamp, s1 point clamp.
 
 cbuffer SmaaConstants : register(b0)
 {
@@ -37,17 +39,62 @@ Texture2D t4 : register(t4);
 
 #include "../../ddraw9/smaa/SMAA.hlsl"
 
-// A triangle covering the target; texture coordinates 0..1 over it (y down).
-void fullScreen(uint id, out float4 position, out float2 texcoord)
+Texture2D<uint> squares : register(t5);
+RWTexture2D<uint> found : register(u0);
+#define SQUARE 32
+
+// Two triangles for every square with something in it, `margin` pixels larger on each side; texture coordinates 0..1 over the target (y down).
+void square(uint id, float margin, out float4 position, out float2 texcoord)
 {
-    texcoord = float2((id << 1) & 2, id & 2);
-    position = float4(texcoord * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
+    static const float2 kCorners[6] = {float2(0, 0), float2(1, 0), float2(0, 1), float2(0, 1), float2(1, 0), float2(1, 1)};
+    const uint across = ((uint)metrics.z + SQUARE - 1) / SQUARE;
+    const uint2 at = uint2(id / 6 % across, id / 6 / across);
+    const float2 corner = kCorners[id % 6];
+    texcoord = clamp((at + corner) * SQUARE + (2.0 * corner - 1.0) * margin, 0.0, metrics.zw) * metrics.xy;
+    position = squares.Load(int3(at, 0)) != 0 ? float4(texcoord * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0) : float4(-2.0, -2.0, 0.0, 1.0);
 }
+
+// Is there anything to smooth in the two by two pixels that meet at `at`? The depth: 1 where no character was drawn.
+bool here(float2 at)
+{
+    const float4 four = t1.GatherRed(PointSampler, at * metrics.xy);
+    return knows.y > 0.0 ? any(four < 1.0) : any(four >= 0.5);
+}
+
+groupshared uint anything;
+[numthreads(8, 8, 1)]
+void SquaresCS(uint3 group : SV_GroupID, uint3 at : SV_GroupThreadID, uint index : SV_GroupIndex)
+{
+    if (index == 0)
+        anything = 0;
+    GroupMemoryBarrierWithGroupSync();
+    const float2 corner = (group.xy * 8 + at.xy) * 4.0;
+    bool some = here(corner + float2(1, 1)) || here(corner + float2(3, 1)) || here(corner + float2(1, 3)) || here(corner + float2(3, 3));
+    // An edge is its right or its lower pixel's: with the depth a character that ends at the square's side counts here too.
+    [branch] if (knows.y > 0.0 && at.x == 0)
+        some = some || here(corner + float2(-1, 1)) || here(corner + float2(-1, 3));
+    [branch] if (knows.y > 0.0 && at.y == 0)
+        some = some || here(corner + float2(1, -1)) || here(corner + float2(3, -1));
+    if (some)
+        InterlockedOr(anything, 1u);
+    GroupMemoryBarrierWithGroupSync();
+    if (index == 0)
+        found[group.xy] = anything;
+}
+
+// The picture as it was, for the passes to read: around the squares too, as far as they look.
+void CopyVS(uint id : SV_VertexID, out float4 position : SV_Position)
+{
+    float2 texcoord;
+    square(id, 4.0, position, texcoord);
+}
+
+float4 CopyPS(float4 position : SV_Position) : SV_Target { return t0.Load(int3(position.xy, 0)); }
 
 void EdgeVS(uint id : SV_VertexID, out float4 position : SV_Position, out float2 texcoord : TEXCOORD0,
     out float4 offset[3] : TEXCOORD1)
 {
-    fullScreen(id, position, texcoord);
+    square(id, 0.0, position, texcoord);
     SMAAEdgeDetectionVS(texcoord, offset);
 }
 
@@ -60,7 +107,8 @@ float4 EdgePS(float4 position : SV_Position, float2 texcoord : TEXCOORD0, float4
 {
     // t1: the characters and what is about them (ddrawrhi/luce.h, moving()). The edges of the world are painted, soft as they are, and in the art
     // SMAA took every stone and blade of grass for a jagged one, others each time the view moved.
-    const float where = t1.SampleLevel(PointSampler, texcoord, 0).r;
+    // Without the light nobody says that, but only the characters leave a depth: the pixel's, or that of the ones to its left and above.
+    const float where = knows.y > 0.0 ? (here(position.xy - 0.5) ? 1.0 : 0.0) : t1.SampleLevel(PointSampler, texcoord, 0).r;
     if (where < 0.5)
         discard;
     // SMAALumaEdgeDetectionPS, but where nothing moves an edge the last frame had stays one until its contrast is clearly gone: next to a flame the
@@ -80,14 +128,14 @@ float4 EdgePS(float4 position : SV_Position, float2 texcoord : TEXCOORD0, float4
 void WeightVS(uint id : SV_VertexID, out float4 position : SV_Position, out float2 texcoord : TEXCOORD0,
     out float2 pixcoord : TEXCOORD1, out float4 offset[3] : TEXCOORD2)
 {
-    fullScreen(id, position, texcoord);
+    square(id, 0.0, position, texcoord);
     SMAABlendingWeightCalculationVS(texcoord, pixcoord, offset);
 }
 
 float4 WeightPS(float4 position : SV_Position, float2 texcoord : TEXCOORD0, float2 pixcoord : TEXCOORD1,
     float4 offset[3] : TEXCOORD2) : SV_Target
 {
-    const float where = t4.SampleLevel(PointSampler, texcoord, 0).r;
+    const float where = knows.y > 0.0 ? 1.0 : t4.SampleLevel(PointSampler, texcoord, 0).r;      // with the depth the edges say it
     [branch] if (where < 0.5)
         return 0.0;
     // Where nothing moves the last frames' weights count too: a pattern whose far end comes and goes does not show.
@@ -98,7 +146,7 @@ float4 WeightPS(float4 position : SV_Position, float2 texcoord : TEXCOORD0, floa
 void BlendVS(uint id : SV_VertexID, out float4 position : SV_Position, out float2 texcoord : TEXCOORD0,
     out float4 offset : TEXCOORD1)
 {
-    fullScreen(id, position, texcoord);
+    square(id, 1.0, position, texcoord);        // a pixel looks at the edges of the ones to its right and below
     SMAANeighborhoodBlendingVS(texcoord, offset);
 }
 

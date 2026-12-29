@@ -61,6 +61,15 @@ namespace Panels::Live
     // thing is asked for a few at a time; of the one the mouse is on, at once.
     void refresh(std::span<const int> containers, std::span<const uint32_t> things, uint32_t hovered);
 
+    // What still lasts of the hero's arts, a shield, an aura: which, by its place on the page, and how many seconds are left of it. The first he cast comes first.
+    // `kind`: what he is. Read anew at every call, whether a window is open or not.
+    struct Lasting
+    {
+        int art = 0;
+        float left = 0.0f;
+    };
+    std::vector<Lasting> lasting(int& kind);
+
     // The last of our windows is closed.
     void rest();
     Source& source();

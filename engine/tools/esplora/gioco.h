@@ -43,6 +43,7 @@ namespace Gioco
         std::vector<std::array<int, 3>> tableLights;    // more lights in the game's table: x, y from the hero, radius (0: the hero's)
         bool alone = false;         // no tiles beside the walk (render/far_tiles.h), as before 27/12/2026: --vicini
         bool heroWaits = false;     // the hero's light stays where it is while the view walks some steps (160 pixels): --lume-fermo
+        bool heroDark = false;      // the hero has no light: --senza-lume (to compare a closed house with the open one)
         bool heroOnCard = false;    // the hero skinned by bones on the graphics card, as SacredBild draws the game's characters
         bool heroDances = false;    // ... by bones that move: --eroe-balla
         double heroMoment = 0.0;    // ... where in the dance, in seconds

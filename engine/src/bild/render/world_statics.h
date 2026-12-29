@@ -23,5 +23,13 @@ namespace WorldStatics
     // How far the objects of a tile reach, `first` and those after it: their pictures and the light of their lamps in `box`, the shadows of the trees
     // wherever sun and moon stand in `shade`; left, top, right, bottom from the world's pixel (x, y). Nothing: right before left (far_tiles.h).
     void reach(const void* view, uint32_t first, int32_t x, int32_t y, int32_t (&box)[4], int32_t (&shade)[4]);
+    // The number of the piece of the world (64 x 64 tiles) that object belongs to.
+    uint16_t pieceOf(const void* view, uint32_t id);
     void flush(const void* view, IDirect3DDevice7* device);
+
+    // A world drawn without Ancaria's light has the game's own, and it falls on those of ours who are there too. What it is at a place (0x00RRGGBB;
+    // where that is as the entries of the draw lists have it), and the glow around a lamp whose middle is there in the frame, that far to each side, as
+    // the game has it at night; by day there is none. `strong`: how much of it there is.
+    uint32_t lightAt(float x, float y);
+    void glow(IDirect3DDevice7* device, float x, float y, float size, float strong);
 }

@@ -1,5 +1,6 @@
 #include "ui/panels/facts.h"
 #include "ui/panels/lore.h"
+#include "ui/panels/words.h"
 #include "ddrawrhi/anc.h"
 #include "log.h"
 
@@ -91,6 +92,36 @@ namespace Panels::Lore
             }
         }
 
+        // With the names the game has for them: without what is in brackets, and with a capital. A name it doesn't know leaves the whole word out.
+        std::wstring named(const std::wstring& text, Source& source)
+        {
+            std::wstring out;
+            for (size_t i = 0; i < text.size(); ++i)
+            {
+                const size_t end = text[i] == L'{' ? text.find(L'}', i) : std::wstring::npos;
+                if (end == std::wstring::npos)
+                {
+                    out += text[i];
+                    continue;
+                }
+                const int id = static_cast<int>(std::wcstol(text.c_str() + i + 2, nullptr, 10));
+                std::wstring name = text[i + 1] == L'a' ? source.artName(id) : source.word(Game::SkillName + static_cast<uint32_t>(id));
+                name.resize(std::min(name.size(), name.find_first_of(L"(/")));
+                while (!name.empty() && name.back() == L' ')
+                {
+                    name.pop_back();
+                }
+                if (name.empty())
+                {
+                    return std::wstring();
+                }
+                CharUpperBuffW(name.data(), 1);
+                out += name;
+                i = end;
+            }
+            return out;
+        }
+
         void read()
         {
             g_read = true;
@@ -131,8 +162,9 @@ namespace Panels::Lore
         }
     }
 
-    const Entry* skill(int language, int id, int hero)
+    const Entry* skill(Source& source, int id, int hero)
     {
+        const int language = source.language();
         hero = hero == 7 ? 6 : hero;        // the Vampiress by night
         if (!g_read)
         {
@@ -160,6 +192,7 @@ namespace Panels::Lore
         {
             e.tip = one->second.tip;
         }
+        e.tip = named(e.tip, source);
         const Entry& kept = s_whole.emplace(key, std::move(e)).first->second;
         return kept.says.empty() ? nullptr : &kept;
     }

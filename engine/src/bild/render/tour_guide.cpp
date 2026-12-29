@@ -2,6 +2,7 @@
 #include "render/tour_guide.h"
 #include "controller/aim_assist.h"
 #include "controller/controller.h"
+#include "controller/gamepad.h"
 #include "controller/inject.h"
 #include "display/focus.h"
 #include "display/resolution.h"
@@ -9,8 +10,10 @@
 #include "overlay/overlay.h"
 #include "game/movie.h"
 #include "game/screenshot.h"
+#include "game/script.h"
 #include "render/world_light.h"
 #include "render/world_map.h"
+#include "sacred/object.h"
 #include "sacred/render.h"
 #include "settings/config/debug.h"
 #include "settings/config/render.h"
@@ -20,10 +23,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <vector>
+
 
 namespace
 {
@@ -43,6 +49,7 @@ namespace
     enum class At { Free, Doing, Resting, Picturing } g_at = At::Free;
     double g_time = 0.0, g_sent = 0.0, g_rest = 0.0;
     int g_times = 0;                    // sent
+    bool g_typed = false;               // the key held down went to what lies over the game
     bool g_jumped = false, g_seen = false, g_showing = false;
     double g_x = 0.0, g_y = 0.0;        // the middle of the view at the last frame, the world's pixels
     double g_stall = 0.0, g_stallEvery = 0.0, g_sinceStall = 0.0;   // milliseconds, seconds
@@ -166,6 +173,51 @@ bool TourGuide::onFrame(bool world, double seconds)
                 ++g_times;
             }
         }
+        else if (is(s, "fallen"))
+        {
+            Sacred::cObjectManager* const objects = Sacred::cObjectManager::instance();
+            const Sacred::cCreature* const hero = objects ? objects->hero() : nullptr;
+            g_rest = 0.0;
+            done = g_time > s.seconds || (hero && hero->health <= 0);
+        }
+        else if (is(s, "path"))
+        {
+            static std::vector<double> s_way;       // column, row, column ...
+            static size_t s_next = 0;
+            if (first)
+            {
+                s_way.clear();
+                s_next = 0;
+                const char* from = s.text.c_str() + 4;
+                for (char* end = nullptr;; from = end)
+                {
+                    const double v = std::strtod(from, &end);
+                    if (end == from)
+                    {
+                        break;
+                    }
+                    s_way.push_back(v);
+                }
+                s_way.erase(s_way.begin(), s_way.begin() + std::min<size_t>(s_way.size(), 1));
+            }
+            double column = 0.0, row = 0.0;
+            tile(column, row);
+            const auto off = [&] { return std::max(std::abs(s_way[s_next] + 0.5 - column), std::abs(s_way[s_next + 1] + 0.5 - row)); };
+            done = s_way.size() < 2 || g_jumped || g_time > s.a;
+            while (!done && s_next + 3 < s_way.size() && off() < 3.0)
+            {
+                s_next += 2;
+                g_sent = -1.0;
+            }
+            g_rest = 0.8;
+            done = done || off() < 0.8;
+            if (!done && world && g_seen && (first || g_time > g_sent + 0.5))
+            {
+                g_sent = g_time;
+                send(s_way[s_next] + 0.5, s_way[s_next + 1] + 0.5, zoom);
+                ++g_times;
+            }
+        }
         else if (is(s, "fight"))
         {
             AimAssist::Target enemy;
@@ -178,7 +230,7 @@ bool TourGuide::onFrame(bool world, double seconds)
                 ++g_times;
             }
         }
-        else if (is(s, "click") || is(s, "right") || is(s, "over"))
+        else if (is(s, "click") || is(s, "right") || is(s, "double") || is(s, "over"))
         {
             const int x = static_cast<int>(s.a * Resolution::width()), y = static_cast<int>(s.b * Resolution::height());
             if (Overlay::isOpen() || g_times > 0)       // SacredBild's own pages listen to the window, not to the game's mouse
@@ -199,8 +251,44 @@ bool TourGuide::onFrame(bool world, double seconds)
             }
             else
             {
-                Controller::clickAt(x, y, is(s, "right"));
+                Controller::clickAt(x, y, is(s, "right"), is(s, "double"));
             }
+        }
+        else if (is(s, "pad"))
+        {
+            // Its buttons by their names, more than one with a +; LUp, LDown, LLeft, LRight: the left stick.
+            char names[32] = {};
+            double rest = 1.0;
+            std::sscanf(s.text.c_str(), "%*s %31s %lf", names, &rest);
+            uint32_t buttons = 0;
+            float x = 0.0f, y = 0.0f;
+            for (char *next = nullptr, *name = strtok_s(names, "+", &next); name; name = strtok_s(nullptr, "+", &next))
+            {
+                buttons |= Gamepad::fromName(name);
+                x += !_stricmp(name, "LRight") ? 1.0f : !_stricmp(name, "LLeft") ? -1.0f : 0.0f;
+                y += !_stricmp(name, "LUp") ? 1.0f : !_stricmp(name, "LDown") ? -1.0f : 0.0f;
+            }
+            done = g_time > 0.15;
+            Gamepad::pretend(done ? 0u : buttons, done ? 0.0f : x, done ? 0.0f : y);
+            g_rest = rest;
+        }
+        else if (is(s, "script"))
+        {
+            // script HEX...: a line of the game's scripts, as it stands in its files (agenti\\espansioni\\strumenti\\compila.py makes them).
+            std::vector<uint8_t> line;
+            for (const char* p = s.text.c_str() + 6; *p;)
+            {
+                char* end = nullptr;
+                const unsigned long b = std::strtoul(p, &end, 16);
+                if (end == p)
+                {
+                    break;
+                }
+                line.push_back(static_cast<uint8_t>(b));
+                p = end;
+            }
+            LOG("Guide: script line of {} bytes: {}", line.size(), GameScript::run(line) ? "done" : "refused");
+            g_rest = 0.2;
         }
         else if (is(s, "wheel"))
         {
@@ -222,13 +310,19 @@ bool TourGuide::onFrame(bool world, double seconds)
                 {
                     Inject::hold(VK_SHIFT, !done);
                 }
-                Inject::key(static_cast<int>(s.a), !done);
+                if (first)
+                {
+                    g_typed = Overlay::isOpen();
+                }
+                (g_typed ? &Inject::type : &Inject::key)(static_cast<int>(s.a), !done);
             }
             ++g_times;
         }
         else if (is(s, "down") || is(s, "up"))
         {
-            Inject::hold(static_cast<int>(s.a), is(s, "down"));
+            // The game asks for the state of these; of any other key it waits for the message.
+            const int vk = static_cast<int>(s.a);
+            (vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU ? &Inject::hold : &Inject::key)(vk, is(s, "down"));
         }
         else if (is(s, "film") || is(s, "whole"))
         {
@@ -240,9 +334,17 @@ bool TourGuide::onFrame(bool world, double seconds)
         {
             UiCanvas::traceNext();
         }
+        else if (is(s, "places"))
+        {
+            Screenshot::series("series", static_cast<int>(s.a), false);
+            g_rest = s.b;
+        }
         else if (is(s, "series"))
         {
-            Screenshot::series("series", static_cast<int>(s.a));
+            double x = 0.5, y = 0.5;
+            std::sscanf(s.text.c_str(), "%*s %*lf %*lf %lf %lf", &x, &y);
+            Screenshot::series("series", static_cast<int>(s.a), true, x, y);
+            g_rest = s.b;           // its first number is not the seconds
         }
         else if (is(s, "stall"))
         {
@@ -255,13 +357,29 @@ bool TourGuide::onFrame(bool world, double seconds)
         {
             Config::render.animationEnds = s.a != 0.0;
         }
+        else if (is(s, "idlers"))   // [Render] Idlers from here on: the same people with it and without
+        {
+            Config::render.idlers = s.a != 0.0;
+        }
         else if (is(s, "sky"))      // [Render] SkyShade from here on: the same spot with it and without
         {
             Config::render.skyShade = std::clamp(static_cast<int>(s.a), 0, 100);
         }
+        else if (is(s, "beams"))    // [Render] Sunbeams from here on: the same room with them and without
+        {
+            Config::render.sunbeams = s.a != 0.0;
+        }
+        else if (is(s, "look"))     // [Debug] Look from here on: what the light reads, in place of the picture (0: the picture again)
+        {
+            Config::debug.look = std::clamp(static_cast<int>(s.a), 0, 20);
+        }
         else if (is(s, "night"))    // [Render] Night from here on
         {
             Config::render.night = std::clamp(static_cast<int>(s.a), 0, 100);
+        }
+        else if (is(s, "rain"))     // [Debug] Rain from here on: 0 to 100; -1: the game's own
+        {
+            Config::debug.rain = std::clamp(static_cast<int>(s.a), -1, 100);
         }
         if (done)
         {

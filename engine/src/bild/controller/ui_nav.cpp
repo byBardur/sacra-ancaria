@@ -3,6 +3,7 @@
 #include "gear_nav.h"
 #include "ui/ui_canvas.h"
 #include "ui/ui_state.h"
+#include "ui/panels/panels.h"
 #include "patch.h"
 #include "sacred/net.h"
 #include "sacred/text.h"
@@ -844,6 +845,12 @@ namespace
                     add(UiState::window(w));
                 }
             }
+            // Ancaria's windows stand before the game's: their places count, not those below them.
+            std::erase_if(out, [](const Point& p) { return Panels::covers(static_cast<int>(p.x), static_cast<int>(p.y)); });
+            for (const Panels::Stop& s : Panels::stops())
+            {
+                out.push_back({0.5f * (s.left + s.right), 0.5f * (s.top + s.bottom), true, {s.left, s.top, s.right, s.bottom}});
+            }
         }
         addGear(out);
         return out;
@@ -1204,6 +1211,10 @@ bool UiNav::bookSection(int step, float& outX, float& outY)
 
 bool UiNav::bookPage(bool right, int step, float& outX, float& outY)
 {
+    if (const Panels::InBook ours = Panels::bookLeaf(outX, outY); ours != Panels::InBook::NotOurs)
+    {
+        return ours == Panels::InBook::There && step > 0;       // it goes round
+    }
     cUI_Diary* diary;
     cUI_Book* book = currentBook(diary);
     if (!book)
@@ -1225,6 +1236,10 @@ bool UiNav::bookPage(bool right, int step, float& outX, float& outY)
 
 bool UiNav::bookEntry(int step, float& outX, float& outY)
 {
+    if (const Panels::InBook ours = Panels::bookEntry(step, outX, outY); ours != Panels::InBook::NotOurs)
+    {
+        return ours == Panels::InBook::There;
+    }
     cUI_Diary* diary;
     cUI_Book* book = currentBook(diary);
     if (!book)
@@ -1317,6 +1332,10 @@ bool UiNav::inventoryTab(int step, float& outX, float& outY)
     {
         cUI_Control2* button = pages[i].button;
         float x, y;
+        if (button && visible(button) && Panels::packTab(i, outX, outY))
+        {
+            return true;
+        }
         if (button && visible(button) && center(button, x, y))
         {
             const Point p = screen(x, y + 2.0f, frameOf(inventory));   // the hit test starts 4 pixels lower

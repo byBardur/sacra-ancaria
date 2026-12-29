@@ -6,6 +6,7 @@
 #include "gpu_skin.h"
 #include "world_labels.h"
 #include "world_light.h"
+#include "ddrawrhi/device.h"
 #include "ddrawrhi/surface.h"
 #include "world_map.h"
 #include "game/pets.h"
@@ -17,6 +18,7 @@
 #include "ui/panels/panels.h"
 #include "render/fvf.h"
 #include "render/signs.h"
+#include "render/glints.h"
 #include "settings/config/ddraw.h"
 #include "settings/config/render.h"
 #include "settings/config/ui.h"
@@ -891,6 +893,27 @@ bool DeviceProxy::drawWorldSpace(D3DPRIMITIVETYPE type, DWORD fvf, const void* v
         out[i].u = in[i].u;
         out[i].v = in[i].v;
     }
+    // What is added to the picture shines: the spell's light takes its color (glints.h).
+    const DDrawRhi::Surface* shown = Glints::on() && m_texture0 ? DDrawRhi::Surface::from(m_texture0) : nullptr;
+    DWORD blends = 0, onto = 0, with = 0;
+    if (shown && shown->shines() && SUCCEEDED(m_batcher->getRenderState(D3DRENDERSTATE_ALPHABLENDENABLE, &blends)) && blends &&
+        SUCCEEDED(m_batcher->getRenderState(D3DRENDERSTATE_DESTBLEND, &onto)) && onto == D3DBLEND_ONE && SUCCEEDED(m_batcher->getRenderState(D3DRENDERSTATE_SRCBLEND, &with)))
+    {
+        if (const float (*eye)[4] = WorldLight::camera(this))
+        {
+            float low[2] = {1e9f, 1e9f}, high[2] = {-1e9f, -1e9f};
+            for (DWORD i = 0; i < count; ++i)
+            {
+                for (int a = 0; a < 2; ++a)
+                {
+                    const float at = eye[a][0] * out[i].x + eye[a][1] * out[i].y + eye[a][2] * out[i].z + eye[a][3];
+                    low[a] = std::min(low[a], at);
+                    high[a] = std::max(high[a], at);
+                }
+            }
+            Glints::add(shown->shines(), out[0].diffuse, with == D3DBLEND_SRCALPHA, low[0], low[1], high[0], high[1]);
+        }
+    }
     static const D3DMATRIX identity = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     m_batcher->setTransform(D3DTRANSFORMSTATE_WORLD, identity);
     const bool drawn = m_batcher->drawModel(type, kOut, m_particle.data(), count, nullptr, 0, flags);
@@ -1231,13 +1254,28 @@ HRESULT DeviceProxy::PreLoad(LPDIRECTDRAWSURFACE7 texture) { return m_real->PreL
 
 HRESULT DeviceProxy::DrawPrimitive(D3DPRIMITIVETYPE type, DWORD fvf, LPVOID verts, DWORD count, DWORD flags)
 {
-    if (count == 4 && Config::ddraw.nvrhi && Config::ui.labelShadow > 0 && Signs::is(type, fvf, verts, count))
+    if (count == 4 && !m_sign && Config::ddraw.nvrhi && Signs::is(type, fvf, verts, count))
     {
-        for (int i = 0; i < Signs::kCopies; ++i)
+        DDrawRhi::Device* const device = DDrawRhi::Device::from(m_real);
+        m_sign = true;
+        if (device)
+        {
+            syncBatch();
+            device->setSign(true);
+        }
+        for (int i = 0; Config::ui.labelShadow > 0 && i < Signs::kCopies; ++i)
         {
             std::array<Signs::Corner, 4> edge = Signs::edge(verts, i, 0.01f * static_cast<float>(Config::ui.labelShadow));
             DrawPrimitive(type, fvf, edge.data(), count, flags);
         }
+        const HRESULT hr = DrawPrimitive(type, fvf, verts, count, flags);
+        if (device)
+        {
+            syncBatch();
+            device->setSign(false);
+        }
+        m_sign = false;
+        return hr;
     }
     Scope p{TProxy};
     D3DStats::count(CDraw);
@@ -1523,6 +1561,10 @@ HRESULT DeviceProxy::DrawPrimitiveStrided(D3DPRIMITIVETYPE type, DWORD fvf, LPD3
 HRESULT DeviceProxy::DrawIndexedPrimitiveStrided(D3DPRIMITIVETYPE type, DWORD fvf, LPD3DDRAWPRIMITIVESTRIDEDDATA data,
     DWORD vertCount, LPWORD indices, DWORD indexCount, DWORD flags)
 {
+    if (m_unseen)
+    {
+        return D3D_OK;
+    }
     Scope p{TProxy};
     // Only the lit model meshes (FVF 0x112 / 0x152), not shadows and effect passes (0x142).
     if (TargetGlow::drawing && !m_inGlow && !m_inTint && !m_ui && (fvf == 0x112 || fvf == 0x152))
@@ -1600,17 +1642,7 @@ HRESULT DeviceProxy::DrawIndexedPrimitiveStrided(D3DPRIMITIVETYPE type, DWORD fv
     // The fish of a pond that is frozen over: under its ice, not on the snow.
     if (WorldLight::underIce() && !m_ui)
     {
-        IDirectDrawSurface7* texture = nullptr;
-        if (SUCCEEDED(GetTexture(0, &texture)) && texture)
-        {
-            DDrawRhi::Surface* ours = DDrawRhi::Surface::from(texture);
-            const bool fish = ours && (ours->shows("FISCHTEXTUR") || ours->shows("FISCH_TEXTUR"));
-            texture->Release();
-            if (fish)
-            {
-                return D3D_OK;
-            }
-        }
+        return D3D_OK;
     }
     D3DStats::count(CDrawIndexed);
     D3DStats::count(CVerts, vertCount);

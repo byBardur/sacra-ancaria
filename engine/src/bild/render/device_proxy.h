@@ -39,6 +39,9 @@ public:
     void beginLineBatch(bool ours = false);
     void endLineBatch();
     bool uiMode() const { return m_ui; }
+    // The models drawn from now on are reckoned by the game as ever, where the cursor finds them too, but none of them shows: another body
+    // stands there (crowd.h, instead).
+    void unseen(bool on) { m_unseen = on; }
 
     // Batching scope (see Batcher), around the world view.
     void beginBatch();
@@ -195,12 +198,13 @@ private:
     uint32_t m_foreignCalls = 0;
     DWORD m_foreignReportTick = 0;
     bool m_ui = false;
+    bool m_unseen = false;
     std::vector<uint8_t> m_quadList;        // drawUiQuads
     // A lit, unlit-rendered vertex quad (a particle: D3DLVERTEX with lighting off) moved into world space and drawn
     // into the model batch with an identity world matrix, so a system's particles merge into one draw. False: not one.
     bool drawWorldSpace(D3DPRIMITIVETYPE type, DWORD fvf, const void* verts, DWORD count, DWORD flags);
     std::vector<uint8_t> m_particle;
-    bool m_lineBatch = false, m_weatherOurs = false;
+    bool m_lineBatch = false, m_weatherOurs = false, m_sign = false;
     bool leftOut(D3DPRIMITIVETYPE type, DWORD fvf, const void* verts, DWORD count) const;
     std::vector<uint8_t> m_lines;
     DWORD m_linesFvf = 0, m_lineVerts = 0;

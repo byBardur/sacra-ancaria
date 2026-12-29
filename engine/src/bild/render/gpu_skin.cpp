@@ -2,6 +2,7 @@
 #include "diag/d3d_stats.h"
 #include "granny_mesh.h"
 #include "footprints.h"
+#include "idlers.h"
 #include "ddraw9/skin.h"
 #include "settings/config/ddraw.h"
 #include "settings/config/debug.h"
@@ -206,7 +207,10 @@ namespace
         }
         const int64_t start = Config::debug.d3dStats && t_poseDepth == 0 ? qpcNow() : 0;
         ++t_poseDepth;
-        g_origPose(skeleton, edx, a, b);
+        {
+            Idlers::Posing posing(skeleton);
+            g_origPose(skeleton, edx, a, b);
+        }
         --t_poseDepth;
         if (start)
         {
@@ -223,6 +227,7 @@ namespace
             return;
         }
         auto* skeleton = *static_cast<uint8_t**>(bones);
+        Idlers::noted(skeleton);
         PoseState& s = g_pose;
         // A character's pieces are deformed one after the other with the same skeleton: note it once per frame
         // (onFrame clears this), not once per piece.
@@ -243,7 +248,10 @@ namespace
             return;
         }
         ++t_poseDepth;
-        g_origPose(skeleton, nullptr, g_poseArgs[0], g_poseArgs[1]);
+        {
+            Idlers::Posing posing(skeleton);
+            g_origPose(skeleton, nullptr, g_poseArgs[0], g_poseArgs[1]);
+        }
         --t_poseDepth;
         // It (and any parent posed with it) now carries the current counter, which would make the next advance skip
         // them: stamp them as posed by the last advance instead.
@@ -771,7 +779,7 @@ void GpuSkin::install()
 
     // Skipped poses rely on the deform hook to pose a skeleton that is drawn after all.
     g_poseInterval = static_cast<uint32_t>(std::max(Config::render.offscreenPoses, 1));
-    if (Config::debug.d3dStats || g_poseInterval > 1)
+    if (Config::debug.d3dStats || g_poseInterval > 1 || Config::render.asyncAnimation)
     {
         const uintptr_t pose = findPose("GPU skinning", g_poseFrame);
         if (pose && g_poseFrame && Patch::hook(g_origPose, pose, &hookPose, "granny pose"))

@@ -10,6 +10,7 @@
 #include "settings/config/ddraw.h"
 #include "settings/config/debug.h"
 #include "settings/config/ui.h"
+#include "ui/sheets.h"
 #include "ui/ui_state.h"
 #include "log.h"
 #include "patch.h"
@@ -60,6 +61,7 @@ namespace
     uint32_t(__cdecl* g_lens)(LensArgs) = nullptr;
     uint32_t(__fastcall* g_frame)(cUI_Window2* map, void*, IDirect3DDevice7* device) = nullptr;
     constexpr float kEdgeSpeed = 480.0f;                        // units a second, at the screen's edges
+    constexpr float kGlide = 7.0f;                              // to where a drawing's place is: this much of what is left, a second
     constexpr int kJump = 48;                                   // a scroll of the game's own beyond this is a place it wants shown
 
     bool g_installed = false;
@@ -387,6 +389,18 @@ namespace
             g_x += kEdgeSpeed * dt * g_edgeX / g_zoom;
             g_y += kEdgeSpeed * dt * g_edgeY / g_zoom;
         }
+        // A drawing held up says where to look: the view goes there as far as that place is hidden under it, or not on the screen.
+        float mapX, mapY;
+        UiCanvas::Bounds into;
+        if (!drags && Sheets::leads(mapX, mapY, into))
+        {
+            const auto go = [&](float& at, float map, float from, float to) {
+                const float is = (map - at) * s, off = is < from ? is - from : is > to ? is - to : 0.0f;
+                at += std::copysign(std::min(std::max(std::abs(off) * (1.0f - std::exp(-kGlide * dt)), 1.0f), std::abs(off)), off) / s;
+            };
+            go(g_x, mapX, into.left, into.right);
+            go(g_y, mapY, into.top, into.bottom);
+        }
     }
 
     // The window's lens on the map: once, in the middle of the screen, over all parts.
@@ -640,6 +654,7 @@ uint32_t WorldMap::render(cUI_Control2* self, void* edx, IDirect3DDevice7* devic
     g_symbols.swap(g_symbolsNow);
     g_symbolsNow.clear();
     leave(self);
+    Sheets::onMap(g_x, g_y, scale(), x, y);
     return result;
 }
 
@@ -651,6 +666,11 @@ uint32_t WorldMap::receiveEvent(cUI_Control2* self, void* edx, cEvent* event, Ev
         return original(self, edx, event);
     }
     const int savedX = mouse->x, savedY = mouse->y;
+    // What lies on the map takes the press; the button is let go wherever it is.
+    if (const auto on = canvasNow(); event->vtable == Addr::cEventMouseDown_vtable && Sheets::over(savedX * on.scale + on.left, savedY * on.scale + on.top))
+    {
+        return 1;
+    }
     if (int own = savedY; controlAt(self, savedX, own))
     {
         mouse->y = own;

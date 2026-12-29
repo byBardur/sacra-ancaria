@@ -98,6 +98,20 @@ set(DDRAWRHI_SOURCES
   src/bild/four_gb.cpp
   src/bild/game/files.cpp
   src/bild/game/beasts.cpp
+  src/bild/game/caravan.cpp
+  src/bild/game/doors.cpp
+  src/bild/game/treasures.cpp
+  src/bild/game/lost_quest.cpp
+  src/bild/game/script.cpp
+  src/bild/game/saving.cpp
+  src/bild/game/savegames.cpp
+  src/bild/game/autosave.cpp
+  src/bild/sound/echo.cpp
+  src/bild/sound/harp.cpp
+  src/bild/sound/space.cpp
+  src/bild/ui/letters.cpp
+  src/bild/ui/voices.cpp
+  src/bild/ui/sheets.cpp
   src/bild/ddrawrhi/ancaria_pack.cpp
   src/bild/ddrawrhi/cmd.cpp
   src/bild/ddrawrhi/context.cpp
@@ -193,7 +207,10 @@ set(DDRAW_SOURCES
   src/bild/render/footprints.cpp
   src/bild/render/crowd.cpp
   src/bild/render/crowd_models.cpp
+  src/bild/render/flights.cpp
   src/bild/render/smoke.cpp
+  src/bild/render/brush.cpp
+  src/bild/render/sunbeams.cpp
   src/bild/render/storm.cpp
   src/bild/render/weather.cpp
   src/bild/render/filter.cpp
@@ -201,6 +218,7 @@ set(DDRAW_SOURCES
   src/bild/render/sounds.cpp
   src/bild/render/mounts.cpp
   src/bild/render/saddle.cpp
+  src/bild/render/idlers.cpp
   src/bild/ui/note.cpp
   src/bild/render/shoal.cpp
   src/bild/render/roofs.cpp
@@ -209,6 +227,7 @@ set(DDRAW_SOURCES
   src/bild/render/panes.cpp
   src/bild/render/cliffs.cpp
   src/bild/render/far_tiles.cpp
+  src/bild/render/glints.cpp
   src/bild/render/world_light.cpp
   src/bild/render/menu_pages.cpp
   src/bild/render/world_map.cpp
@@ -233,6 +252,7 @@ set(DDRAW_SOURCES
   src/bild/controller/click_walk.cpp
   src/bild/display/zoom.cpp
   src/bild/controller/options_screen.cpp
+  src/bild/controller/saves_screen.cpp
   src/bild/controller/layout_screen.cpp
   src/bild/controller/ui_nav.cpp
   src/bild/controller/gear_nav.cpp
@@ -249,6 +269,8 @@ set(DDRAW_SOURCES
   src/bild/ui/ui_canvas.cpp
   src/bild/ui/pointer.cpp
   src/bild/ui/options_page.cpp
+  src/bild/ui/page_kit.cpp
+  src/bild/ui/saves_page.cpp
   src/bild/ui/panels/letters.cpp
   src/bild/ui/panels/brush.cpp
   src/bild/ui/panels/curves.cpp
@@ -268,6 +290,7 @@ set(DDRAW_SOURCES
   src/bild/controller/bindings.cpp
   src/bild/controller/gamepad.cpp
   src/bild/controller/inject.cpp
+  src/bild/controller/keys.cpp
   src/bild/controller/input_mode.cpp
   src/bild/overlay/imgui_rhi.cpp
   src/bild/overlay/overlay.cpp

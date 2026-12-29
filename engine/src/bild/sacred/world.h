@@ -89,15 +89,31 @@ namespace Sacred
     struct Sector
     {
         static constexpr int size = 64;
+        static constexpr uint32_t kLoaded = 0x10000;
 
-        uint8_t _00[0x44];
+        // A floor of a house, which has tiles of its own: on those of the map under a house nobody gets through.
+        struct Floor
+        {
+            int32_t originX, originY;   // world tile of its tile 0
+            int16_t columns, rows;
+            uint8_t _0c[0x24 - 0x0C];
+        };
+        static_assert(sizeof(Floor) == 0x24);
+
+        uint8_t _00[0x30];
+        uint32_t flags;
+        uint8_t _34[0x44 - 0x34];
         int32_t originX;            // world tile column of its tile 0
         int32_t originY;            // world tile row of its tile 0
         uint8_t _4c[0x6C - 0x4C];
         Tile* tiles;                // size x size, row * size + column
+        uint16_t lastFloor;         // the highest index of the two below
+        uint8_t _72[0x74 - 0x72];
+        Floor* floors;
+        Tile* floorTiles[1];        // of each floor, row * columns + column
     };
     static_assert(offsetof(Sector, originX) == 0x44 && offsetof(Sector, originY) == 0x48);
-    static_assert(offsetof(Sector, tiles) == 0x6C);
+    static_assert(offsetof(Sector, tiles) == 0x6C && offsetof(Sector, floors) == 0x74 && offsetof(Sector, floorTiles) == 0x78);
 
     // A std::map<uint32_t, record> of the map data's record caches (as the exe's std::map lays it out).
     struct RecordMap
@@ -106,22 +122,39 @@ namespace Sacred
         uint32_t size;
     };
 
+    // A building as a whole: the object it stands on (flag 0x10, at the tile Tile::houseColumn, houseRow name) has its number (+0x27).
+    struct House
+    {
+        uint8_t _00[0x0A];
+        uint16_t storey;            // of what belongs to a storey only this one's is drawn: 1 seen from outside, else a bit for the floor the hero is on
+        uint8_t _0c[0x10 - 0x0C];
+    };
+    static_assert(sizeof(House) == 0x10 && offsetof(House, storey) == 0x0A);
+
     // The map data (constructor ENG 006335F0, clear 00633E80): tile definitions and record caches. Each record cache
     // is thiscall (id) -> record, 0 if id is 0. It looks the id up in its own RecordMap (Addr::recordMapFind),
     // stamps the node with the current time (Addr::g_recordStamp) on a hit, and on a miss reads the record from a
     // data file, inserts it and may evict the node with the oldest stamp.
     struct cMapData
     {
-        uint8_t _00[0x258];
+        uint8_t _00[0x240];
+        Sector** sectors;           // of the whole world, by their numbers; null: not in memory
+        uint8_t _244[0x258 - 0x244];
         TileDef* tileDefs;          // indexed by Tile::def
-        uint8_t _25c[0xDE50 - 0x25C];
+        uint8_t _25c[0x268 - 0x25C];
+        House* houses;              // a std::vector's (ENG 00634150)
+        House* housesEnd;
+        uint8_t _270[0x8284 - 0x270];
+        uint32_t sectorCount;
+        uint8_t _8288[0xDE50 - 0x8288];
         RecordMap records;          // recordCache's: the 64-byte records also used by game logic (stamp: node +0x54)
         uint8_t _de58[0xDE5C - 0xDE58];
         RecordMap layerRecords;     // layerRecordCache's (stamp: node +0x24)
 
         LayerRecord* layerRecord(uint32_t id) { return Addr::layerRecordCache(this, id); }
     };
-    static_assert(offsetof(cMapData, tileDefs) == 0x258);
+    static_assert(offsetof(cMapData, sectors) == 0x240 && offsetof(cMapData, tileDefs) == 0x258 && offsetof(cMapData, sectorCount) == 0x8284);
+    static_assert(offsetof(cMapData, houses) == 0x268 && offsetof(cMapData, housesEnd) == 0x26C);
     static_assert(offsetof(cMapData, records) == 0xDE50 && offsetof(cMapData, layerRecords) == 0xDE5C);
 
     // A world singleton (0x12E6C bytes, made on first use; also holds the view shake offsets at +0x9DC0).

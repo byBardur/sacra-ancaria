@@ -198,7 +198,7 @@ namespace Panels
             const int level = hero.skill(shown);
             const std::wstring& name = source.word(Game::SkillName + static_cast<uint32_t>(shown));
             heading(name, kRight);
-            const Lore::Entry* lore = Lore::skill(source.language(), shown, hero.kind);
+            const Lore::Entry* lore = Lore::skill(source, shown, hero.kind);
             const Style says = on(kText.at(33.0f, 38.0f), kInk), tip = on(kText.at(28.0f, 33.0f), kSepia);
             float at = paragraph(lore ? lore->says : source.word(Game::SkillText + static_cast<uint32_t>(shown)), kRight, 432.0f, kColumn, lore ? says : on(kText.at(28.0f, 33.0f), kInk), lore ? 4 : 8);
             if (lore && !lore->tip.empty())
@@ -224,7 +224,7 @@ namespace Panels
                 {
                     for (size_t i = 0; i < 5; ++i)
                     {
-                        values[i] = Curves::shown(e, levels[i]);
+                        values[i] = Curves::shown(e, levels[i], hero.level);
                     }
                     at += 40.0f + row(Words::capital(Words::of(e.what == Word::WeaponDamage || e.what == Word::SpellDamage ? Word::Damage : e.what)), values, at, 1490.0f, 87.0f);
                 }
@@ -237,7 +237,7 @@ namespace Panels
                 Draw::text(Words::with(Word::FromTo, source.word(Game::Defense), std::to_wstring(withAgility(hero, false, level)), std::to_wstring(withAgility(hero, false, level + 1))), kRight, at + 86.0f, on(kText, kInk));
                 at += 148.0f;
             }
-            if (!effects.empty())
+            if (!effects.empty() && Curves::bends(shown))
             {
                 paragraph(Words::of(Word::CurveBends), kRight, at, kColumn, tip, static_cast<size_t>(std::clamp((1084.0f - at) / tip.line, 0.0f, 3.0f)));
             }

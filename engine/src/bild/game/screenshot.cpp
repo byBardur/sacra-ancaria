@@ -1,6 +1,8 @@
 #include "game/screenshot.h"
+#include "ddrawrhi/context.h"
 #include "render/frame_hooks.h"
 #include "render/world_light.h"
+#include "settings/config/debug.h"
 #include "settings/config/screenshot.h"
 #include "log.h"
 #include "patch.h"
@@ -13,6 +15,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -135,10 +138,10 @@ namespace
         return hr;
     }
 
-    void save(Image image, int number, bool jpeg)
+    void save(Image image, const char* kind, int number, bool jpeg)
     {
         const char* extension = jpeg ? "jpg" : "png";
-        const std::string name = Fmt::format("Capture\\shot{:04}.{}", number, extension);
+        const std::string name = Fmt::format("Capture\\{}{:04}.{}", kind, number, extension);
         const std::wstring path(name.begin(), name.end());
         const auto start = std::chrono::steady_clock::now();
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -159,6 +162,7 @@ namespace
 
     // Screenshot::series
     int g_left = 0;
+    double g_seriesX = 0.5, g_seriesY = 0.5;
     FILE* g_frames = nullptr;       // null: without pictures
     FILE* g_places = nullptr;
     std::string g_lines;            // for it, written after the last frame
@@ -191,13 +195,16 @@ namespace
 
     void append(const uint8_t* bits, int pitch, int width, int height)
     {
-        const int w = std::min(width, 1280), h = std::min(height, 720), left = (width - w) / 2, top = (height - h) / 2;
+        const int w = std::min(width, 1280), h = std::min(height, 720);
+        const int left = std::clamp(static_cast<int>(g_seriesX * width) - w / 2, 0, width - w), top = std::clamp(static_cast<int>(g_seriesY * height) - h / 2, 0, height - h);
         for (int y = 0; y < h; ++y)
         {
             fwrite(bits + static_cast<ptrdiff_t>(top + y) * pitch + left * 4, 4, static_cast<size_t>(w), g_frames);
         }
         place();
     }
+
+    std::atomic<int> g_over{-1};        // Screenshot::over: beside which one
 
     // Copies the whole back buffer and saves it on a worker thread. False if its format is not one this handles
     // (the game's own capture runs then).
@@ -249,7 +256,8 @@ namespace
                     out[2] = in[red];
                 }
             }
-            std::thread(save, std::move(image), number, Config::screenshot.jpeg).detach();
+            std::thread(save, std::move(image), "shot", number, Config::screenshot.jpeg).detach();
+            g_over = Config::debug.guide.empty() ? -1 : number;
         }
         catch (const std::exception& e)     // 25 MB at 4K: a full memory costs the picture, not the game
         {
@@ -271,7 +279,7 @@ namespace
     }
 }
 
-void Screenshot::series(const char* name, int frames, bool pictures)
+void Screenshot::series(const char* name, int frames, bool pictures, double x, double y)
 {
     if (g_left > 0 || frames <= 0)
     {
@@ -292,7 +300,49 @@ void Screenshot::series(const char* name, int frames, bool pictures)
         return;
     }
     g_lines.reserve(static_cast<size_t>(frames) * 176);
+    g_seriesX = x;
+    g_seriesY = y;
     g_left = frames;
+}
+
+void Screenshot::over(nvrhi::ITexture* frame)
+{
+    const int number = g_over.exchange(-1);
+    if (!frame || number < 0)
+    {
+        return;
+    }
+    using namespace DDrawRhi;
+    const nvrhi::TextureDesc& desc = frame->getDesc();
+    const nvrhi::StagingTextureHandle copy = Context::device()->createStagingTexture(nvrhi::TextureDesc().setWidth(desc.width).setHeight(desc.height)
+        .setFormat(desc.format).setDebugName("picture for a test"), nvrhi::CpuAccessMode::Read);
+    if (!copy || desc.format != nvrhi::Format::BGRA8_UNORM)
+    {
+        return;
+    }
+    Context::commands()->copyTexture(copy, nvrhi::TextureSlice(), frame, nvrhi::TextureSlice());
+    Context::flush(true);
+    size_t pitch = 0;
+    const auto* const bits = static_cast<const uint8_t*>(Context::device()->mapStagingTexture(copy, nvrhi::TextureSlice(), nvrhi::CpuAccessMode::Read, &pitch));
+    if (!bits)
+    {
+        return;
+    }
+    Image image;
+    image.width = desc.width;
+    image.height = desc.height;
+    image.bgr.resize(size_t{image.width} * 3 * image.height);
+    uint8_t* out = image.bgr.data();
+    for (UINT y = 0; y < image.height; ++y)
+    {
+        const uint8_t* in = bits + y * pitch;
+        for (UINT x = 0; x < image.width; ++x, in += 4, out += 3)
+        {
+            std::copy_n(in, 3, out);
+        }
+    }
+    Context::device()->unmapStagingTexture(copy);
+    std::thread(save, std::move(image), "over", number, false).detach();
 }
 
 int Screenshot::seriesLeft()

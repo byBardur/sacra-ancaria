@@ -2,6 +2,7 @@
 #include "ddrawrhi/luce.h"
 #include "render/mounts.h"
 #include "render/smoke.h"
+#include "render/brush.h"
 #include "settings/config/debug.h"
 #include "settings/config/render.h"
 #include "log.h"
@@ -173,6 +174,7 @@ namespace
     {
         float x, y, dirX, dirY, halfLength, halfWidth, deep, round;
         double since;                   // the clock below
+        bool sand = false;              // no snow lay there
     };
 
     constexpr size_t kMost = 6144;      // in the whole world; the oldest go first
@@ -180,7 +182,7 @@ namespace
 
     struct State
     {
-        bool snow = false, cold = false, dust = false, drawing = false, found = false;
+        bool snow = false, cold = false, dust = false, sand = false, drawing = false, found = false;
         bool held = false;              // the prints were put there (add): they stay
         uint32_t frame = 0, id = 0, logged = 0, told = 0;
         const Mounts::Kind* kind = nullptr;     // of the one that is drawn, when it is a mount of ours
@@ -323,11 +325,12 @@ namespace
     }
 }
 
-void Footprints::frame(bool snow, bool cold, bool dust, float wet, float passed, float fills, bool anew)
+void Footprints::frame(bool snow, bool cold, bool dust, bool sand, float wet, float passed, float fills, bool anew)
 {
     g.snow = snow && Config::render.footprints;
     g.cold = cold;
     g.dust = dust;
+    g.sand = sand && Config::render.footprints;
     g.wet = wet;
     g.drawing = g.found = false;
     ++g.frame;
@@ -356,7 +359,7 @@ void Footprints::frame(bool snow, bool cold, bool dust, float wet, float passed,
 void Footprints::begin(uint32_t id, uint32_t type)
 {
     g.kind = Mounts::of(type);
-    g.drawing = (g.snow || g.cold || g.dust || (g.kind && Mounts::heard())) && id != 0;
+    g.drawing = (g.snow || g.sand || g.cold || g.dust || Config::render.brush || (g.kind && Mounts::heard())) && id != 0;
     g.found = false;
     g.id = id;
 }
@@ -455,6 +458,12 @@ bool Footprints::mouth(const Place& place, Smoke::Mouth& out)
 namespace
 {
     // One of the mounts of ours: its legs are those Mounts tells of, and what they do is heard as well as seen.
+    // How deep a foot goes in there, 0..1.
+    float deep(const Footprints::Place& place, float takes, float painted)
+    {
+        return std::clamp(std::max({takes, 2.5f * painted, g.sand ? place.sand : 0.0f}), 0.0f, 1.0f);
+    }
+
     void mount(const Footprints::Place& place, Walker& w, bool again, float takes, float painted)
     {
         const Mounts::Kind& kind = *g.kind;
@@ -576,13 +585,14 @@ namespace
             {
                 throwsUp(x[l], y[l], wentX, wentY, speed, std::clamp(3.0f * sole.halfLength * place.across, 14.0f, 48.0f), snow);
             }
-            if (g.snow && !place.roofed && kind.print >= 0.0f)
+            const bool sand = g.sand && place.sand > 0.0f;
+            if ((g.snow || sand) && !place.roofed && kind.print >= 0.0f)
             {
                 // To its left is (dy, -dx) here, where y goes down; which side this leg is on, the other one of its pair tells.
                 const float side = (x[l] - x[l ^ 1]) * dy - (y[l] - y[l ^ 1]) * flat * dx > 0.0f ? 1.0f : -1.0f;
                 const float ax = (dx * sole.ahead + side * dy * sole.out) * place.across, ay = (dy * sole.ahead - side * dx * sole.out) * place.across;
                 tread({x[l] + ax, y[l] + ay / flat, dx, dy, sole.halfLength * place.across, sole.halfWidth * place.across,
-                    std::clamp(std::max(takes, 2.5f * painted), 0.0f, 1.0f), kind.print, g.filled});
+                    deep(place, takes, painted), kind.print, g.filled, sand && std::max(takes, painted) < 0.05f});
             }
         }
     }
@@ -591,11 +601,31 @@ namespace
 void Footprints::end(const Place& place, float takes, float painted)
 {
     g.drawing = g.found = false;
+    if (!place.roofed)
+    {
+        // Where its feet are on the picture: on a hill that is higher than where the game says it is.
+        double x = 0.0, y = 0.0;
+        int feet = 0;
+        for (int l = 0; l < 4; ++l)
+        {
+            if (g.pose.has[l])
+            {
+                x += place.left + static_cast<double>(g.pose.ankle[l][0]) * place.across;
+                y += place.top + static_cast<double>(g.pose.ankle[l][1]) * place.down - static_cast<double>(place.ground) * place.up;
+                ++feet;
+            }
+        }
+        if (feet && std::hypot(x / feet - place.x, y / feet - place.y) < 600.0)
+        {
+            Brush::passes(g.id, x / feet, y / feet);
+        }
+    }
     if (place.roofed)
     {
         takes = painted = 0.0f;
     }
-    if (!g.snow && !g.dust && !(g.kind && Mounts::heard()))
+    const bool sand = g.sand && !place.roofed && place.sand > 0.0f;
+    if (!g.snow && !g.dust && !sand && !(g.kind && Mounts::heard()))
     {
         return;
     }
@@ -685,7 +715,7 @@ void Footprints::end(const Place& place, float takes, float painted)
         dx /= std::max(far_, 1e-3f);
         dy /= std::max(far_, 1e-3f);
         const float ahead = onFour ? 0.0f : -0.35f * size;
-        if (g.snow && !place.roofed)
+        if ((g.snow || sand) && !place.roofed)
         {
             // How long the print is, how wide, from the models' own soles: a shoe or a bare foot is 0.8 of these bones on either side of
             // the middle. On four legs they reach from the ankle down to the last joint, which stands as high as the hoof under it:
@@ -702,7 +732,8 @@ void Footprints::end(const Place& place, float takes, float painted)
                 longer = w.hoofs ? std::clamp(0.62f * hoof, 0.21f * size, 0.34f * size) : 0.33f * size;
                 wider = 0.86f * longer;
             }
-            tread({tx + dx * ahead, ty + dy * ahead / flat, dx, dy, longer, wider, std::clamp(std::max(takes, 2.5f * painted), 0.0f, 1.0f), claws ? 2.0f : onFour ? 1.0f : 0.0f, g.filled});
+            tread({tx + dx * ahead, ty + dy * ahead / flat, dx, dy, longer, wider, deep(place, takes, painted), claws ? 2.0f : onFour ? 1.0f : 0.0f, g.filled,
+                sand && std::max(takes, painted) < 0.05f});
         }
         if ((g.logged < 24 || (upright && g.logged < 60)) && (Config::debug.d3dStats || Config::debug.menuTour))
         {
@@ -724,15 +755,19 @@ void Footprints::gather(DDrawRhi::Luce::View& view, float width, float height)
     g.shown.clear();
     view.print = nullptr;
     view.prints = 0;
-    if (g.prints.empty() || !(view.cover > 0.0f || view.painted > 0.02f) || !Config::render.footprints)
+    // Where no snow lies those in the sand show.
+    const bool snow = view.cover > 0.0f || view.painted > 0.02f;
+    view.sand = view.dungeon ? 0.0f : 1.0f - std::min(50.0f * view.painted, 1.0f);
+    if (g.prints.empty() || !(snow || view.sand > 0.0f) || !Config::render.footprints)
     {
+        view.sand = 0.0f;
         return;
     }
     for (size_t i = g.prints.size(); i-- > 0 && g.shown.size() < DDrawRhi::Luce::kPrints;)
     {
         const Trodden& t = g.prints[(g.next + i) % g.prints.size()];        // the newest first
         const float left = 1.0f - static_cast<float>(g.filled - t.since);
-        if (!(left > 0.02f))
+        if (!(left > 0.02f) || !(snow || t.sand))
         {
             continue;
         }
@@ -748,4 +783,5 @@ void Footprints::gather(DDrawRhi::Luce::View& view, float width, float height)
     }
     view.print = g.shown.data();
     view.prints = static_cast<uint32_t>(g.shown.size());
+    view.sand = view.prints ? view.sand : 0.0f;
 }

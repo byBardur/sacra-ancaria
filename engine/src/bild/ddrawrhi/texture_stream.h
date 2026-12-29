@@ -34,6 +34,8 @@ namespace DDrawRhi::TextureStream
         uint32_t size = 0;      // of the data after the header
         uint8_t hints = Figures::kUnknown;      // what its name tells of what it is made of (figures.h)
         uint32_t snows = 0;     // one of the map's pictures of the land: how much snow its corners take (render/snowfall.h's takesPicture)
+        uint32_t shines = 0;    // one of the pictures of the spells: its color (render/glints.h's of)
+        bool ofMap = false;     // one of those, under the earth or above it ([UI] MapInk)
         const AncariaPack::Picture* picture = nullptr;  // Ancaria's picture in the entry's place (it may be larger)
 
         uint32_t bytesPerPixel() const { return type == 6 ? 4 : 2; }
@@ -105,6 +107,14 @@ namespace DDrawRhi::TextureStream
     // Once a frame. Sheets of the ground beyond the edge of the screen stay unpacked until it gets there: after a second the workers no
     // longer wait for them, and where little memory is left they are read again when they are drawn.
     void settle();
+    // The view has leapt to another place (a portal, a door, a game that was loaded). What stands there would come up in pieces: the window
+    // keeps what it shows until a frame has all of its pictures, for not quite half a second at most.
+    void leapt();
+    // Something is drawn whose picture has not come yet.
+    void absent();
+    // Asked once for every frame, before it is shown: not this one.
+    bool holds();
+
     // Memory ran out: everything unpacked that has not been drawn goes. It is read again when it is.
     void giveBack();
 

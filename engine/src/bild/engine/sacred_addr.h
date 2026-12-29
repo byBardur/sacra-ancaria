@@ -80,6 +80,8 @@ namespace Sacred::Addr
     inline Cdecl<void(HWND window, POINT* pt)> getClientCursorPos{}; // ENG 0066E280
     // zlib 1.2.1's uncompress (linked into the game): textures, maps and other packed files.
     inline Cdecl<int(uint8_t* dest, unsigned long* destLen, const uint8_t* source, unsigned long sourceLen)> zlibUncompress{}; // ENG 0066E160
+    // `push 9`: how tightly the savegame's writer has compress2 (ENG 00664CD0) pack each of its parts.
+    inline uintptr_t saveLevel = 0;                     // ENG 006075C3
     // The pointer cFontTTF2 calls DrawTextW through (the Unicode layer's; it resolves itself on the first call).
     inline uintptr_t fontDrawTextW{};                   // ENG 00A23FAC
     // The copy of a GDI glyph into a 16-bit font page (cdecl: dst lock, src lock, int dst[2], src {x, y, u16 w, u16 h}).
@@ -325,6 +327,14 @@ namespace Sacred::Addr
     // middle; `placed` and `place`: where in the world (0 and -1: nowhere).
     // ENG 00693510
     inline Thiscall<int16_t(cMSS* self, uint32_t sound, int force, float pitch, float pan, int placed, int32_t place, float unknown, int loop, int unknown2)> cMSS_play{};
+    // Has a 3D provider play the sounds of one channel, or stops that; what plays is stopped (thiscall).
+    inline Thiscall<void(cMSS* self, int on)> cMSS_set3D{};      // ENG 006928B0
+
+    // Whether anything is to be heard at all: the options, a driver, no film that plays.
+    inline Thiscall<bool(cMSS* self)> cMSS_isOn{};              // ENG 006934A0
+    // The block of what the hero has done: 0x300 records of 16 bytes, a type of creature and how many of it he has killed; all of them at +0x56F0
+    // (gear/world/killstat.h).
+    inline uintptr_t killStatistics{};                          // ENG 00AA5598
 
     // How loud its effects, its speech and the music are, 0..1: what plays already changes too. The game calls them when it starts and
     // while one of the three sliders of its options window is dragged (ENG 00716E00), not on OK.
@@ -342,6 +352,9 @@ namespace Sacred::Addr
     // object, kept in cMouse +0x6C) and by the world mouse handler (cEngine_worldMouse) for clicks.
     // ENG 00626C50
     inline Thiscall<uint32_t(cWorldView* self, int x, int y, uint32_t exclude, int32_t* rect)> worldPick{};
+    // The color (0xAARRGGBB) of what lies on a tile, by the high half of its `nature`, one of sixteen: sand, snow, grass, stone ... Only the battle mage's
+    // two spells of the wind ask for it (ENG 00524DD3, 00525088), for the dust they raise from the ground under him. ENG 0041BA00
+    inline Thiscall<uint32_t(void* self, uint32_t nature)> groundColor{};
     // Objects: *g_pObjectManager is the object manager; getData is thiscall (id) -> object, 0 if there is none;
     // hero is thiscall () -> the local player's hero as cCreature*, 0 if there is none.
     inline Global<cObjectManager*> g_pObjectManager{};  // ENG 00AD5C40
@@ -403,6 +416,9 @@ namespace Sacred::Addr
     // g_worldInputFlags bit 2 (like cEngine flags 0x4000) makes the world mouse handler ignore the mouse.
     inline Thiscall<void(cEngine* self, cCreature* creature, cOrder* order)> cEngine_sendOrder{}; // ENG 00617030
     inline uintptr_t cOrder_vtable{};                   // ENG 0089095C
+    inline uintptr_t cUI_Savegame_vtable{};             // ENG 008970E4
+    // The savegame window's commands (controller/saves_screen.cpp): 6 loads what is selected, 10 reads the folder again, 12 goes back.
+    inline Thiscall<void(cUI_Savegame* self, uint32_t what)> cUI_Savegame_command{}; // ENG 0071CC90
     inline uintptr_t cSaveEvent_vtable{};               // ENG 00890B38: the savegame window's request (diag/rescue.cpp)
     inline Global<uint8_t> g_worldInputFlags{};         // ENG 00AB73DC
 }

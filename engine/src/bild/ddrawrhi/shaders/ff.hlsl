@@ -42,7 +42,7 @@ struct DrawConstants
     uint vsBase;            // the vertex block: device.cpp's VertexConstants (16-byte elements of `data`)
     uint boneBase;          // FLAG_SKIN: the palette, 3 rows a bone; one of the map's pictures: how much snow lies at its corners, a byte each
     uint textureFactor;     // D3DCOLOR
-    uint alpha;             // alpha function | specular << 4 | 2D filter << 5 | sprite mips << 6 | snow on a map << 7 | reference << 8 | FINE << 16
+    uint alpha;             // alpha function | specular << 4 | 2D filter << 5 | sprite mips << 6 | snow on a map << 7 | reference << 8 | FINE << 16 (LUCE); a map in ink << 16, the dark on it << 17 (not LUCE)
     uint stage0;            // COLOROP | COLORARG1 << 8 | COLORARG2 << 16 | ALPHAOP << 24
     uint stage1;
     uint alphaArgs;         // per stage, 16 bits apart: ALPHAARG1 | ALPHAARG2 << 6 | texture bound << 12
@@ -258,7 +258,7 @@ struct VSOut
     // A plant in the wind: the row it stands on (target pixels), how far the wind bends it now, where the wave in its leaves is, and how
     // far that goes (the game's pixels; below zero a bush). 0: it doesn't move.
     nointerpolation float4 wind : WIND;
-    float2 went : WENT;         // a model whose last pose is known (ground.w): how far this point of it went since then, in target pixels; a plant: when its leaves stir
+    float2 went : WENT;         // a model whose last pose is known (ground.w): how far this point of it went since then, in target pixels; a plant: when its leaves stir; a room's wall: how far under here its line of the ground is, and 2 (1: under what its relief says)
 #endif
 };
 
@@ -307,6 +307,8 @@ float2 texCoord(uint stage, VSIn v)
 #define KIND_INSIDE 9       // added to an object's or a house's kind: a wall of such a room, or what stands in it
 #define KIND_CLIFF 12       // as KIND_FLAT, but it shows something upright: a cave's mouth in a cliff (render/cliffs.h)
 #define LOWER 100000.0      // on ground.x: not the tile's row, but how much lower the line of the relief lies
+#define LEANS_ZERO 1024.0   // ... of a piece of a room's wall (WorldLight::lean)
+#define INDOORS_ZERO 2048.0 // ... of what stands in a room: from here, for the floor of a room upstairs meets a wall high over its foot
 #define KIND_MODEL 9
 #endif
 
@@ -321,7 +323,7 @@ VSOut vsMain(VSIn v)
     VSOut o;
 #ifdef LUCE
     float3 modelNormal = v.normal, modelAt = v.position.xyz;
-    float4 posed = 0;       // is its last pose known; where the bones it had begin; by what part of a pixel it is drawn beside its place
+    float4 posed = 0;       // is its last pose known (1; 2 whoever walks; 0 no; -1 no, and it walks); where the bones it had begin; by what part of a pixel it is drawn beside its place
     float2 went = 0;
 #endif
 #ifdef SKIN_STREAM
@@ -499,7 +501,8 @@ VSOut vsMain(VSIn v)
         // The world's own quads (render/world_statics.cpp) say in the specular color, which nothing else uses there, what
         // they are and where they stand: kind << 24 | row of the piece's origin in half pixels of the frame + 0x4000.
         // With 0x40 on the kind the relief knows the line the drawing stands on, the lower 13 bits are how many pixels of the frame that
-        // lies lower here, the next one says a wall stands on rocks, and the 13 left are a house's volume or how wide a tree's cut is.
+        // lies lower here, the next one says a wall stands on rocks (in a room: that its line leans, and every corner has its own), and the 13
+        // left are a house's volume or how wide a tree's cut is.
         const uint what = (vsFlags & FLAG_SPECULAR) != 0 ? v.specular >> 24 : 0;
         uint kind = (what & 0x40) != 0 ? what & 15 : what;
         const bool cliff = kind == KIND_CLIFF;
@@ -510,8 +513,10 @@ VSOut vsMain(VSIn v)
         if (kind != 0 && kind < KIND_MODEL)
         {
             if ((what & 0x40) != 0)
-                o.ground.w = (float)((v.specular >> 14 & 0x3FF) | (v.specular >> 28 & 3) << 10 | v.specular >> 31 << 12 | (v.specular >> 13 & 1) << 13);
-            o.ground.x = (what & 0x40) != 0 ? LOWER + (float)(v.specular & 0x1FFF) * depthMap.z
+                o.ground.w = (float)((v.specular >> 14 & 0x3FF) | (v.specular >> 28 & 3) << 10 | v.specular >> 31 << 12 | (inside ? 0 : v.specular >> 13 & 1) << 13);
+            if (inside && (what & 0x40) != 0 && (v.specular >> 13 & 1) != 0)
+                o.went = float2(((float)(v.specular & 0xFFF) - LEANS_ZERO) * depthMap.z, (v.specular >> 12 & 1) != 0 ? 1.0 : 2.0);     // WorldLight::lean
+            o.ground.x = (what & 0x40) != 0 ? LOWER + ((float)(v.specular & 0x1FFF) - (inside ? INDOORS_ZERO : 0.0)) * depthMap.z
                 : ((float)(v.specular & 0xFFFF) - 16384.0) * 0.5 * (kind == KIND_WATER ? 1.0 : depthMap.z) + (kind == KIND_WATER ? 0.0 : frameAt.y);
             o.ground.z = (float)kind + (inside ? 0.25 : 0.0);
             // Of the lava's kind the lava, no flame (world_statics.cpp). What only adds its light goes over the newest picture as it is (luce.hlsl's Aria).
@@ -539,15 +544,17 @@ VSOut vsMain(VSIn v)
                 o.glow = (v.position.w - 2.0) / 255.0;      // a window or an open door drawn once more (render/panes.h): how dark it is
             if ((kind == KIND_OBJECT || kind == KIND_FLAT) && (vsFlags & FLAG_GROUND) == 0 && v.position.w > 1.5)
             {
-                // WorldLight::bent: the row it stands on (half pixels, 13 bits), when a gust gets there (6) and what it is; its middle is in z.
+                // WorldLight::bent: the row it stands on (half pixels, 13 bits), when a gust gets there (6) and what it is; its middle is in z, and with
+                // it how far who walks past pushes it aside (WorldLight::middle).
+                const float passes = floor((v.position.z + 8192.0) / 16384.0), middle = v.position.z - 16384.0 * passes, brushed = passes > 0.0 ? (passes - 64.0) / 60.0 : 0.0;
                 const uint code = (uint)(v.position.w + 0.5) - 2, plant = code >> 19;
                 const float when = (float)(code >> 13 & 63) * (6.2831853 / 64.0);
                 const float gust = 0.62 + 0.38 * sin(vento.w - when), sways = 0.62 * sin(vento.y + 3.0 * when) + 0.38 * sin(vento.z + 5.0 * when);
                 o.wind.x = ((float)(code & 8191) * 0.5 - 1024.0) * depthMap.z + frameAt.y + frameAt.w;
                 o.wind.y = vento.x * gust * (0.35 + sways) * (plant == 1 ? 1.5 : plant == 4 ? 1.2 : 0.8);
-                o.went.x = 2.0 * vento.z + 7.0 * when;
-                o.wind.z = o.went.x - (v.position.z * depthMap.z + frameAt.x + frameAt.z) * (0.165 / depthMap.w);
-                o.wind.w = abs(vento.x) * (0.5 + 0.5 * gust) * (plant == 1 ? 0.35 : plant == 2 ? 0.10 : -0.35) - (plant == 4 ? 8.0 : 0.0);     // over 4 below zero: a flower, see bends()
+                o.went = float2(2.0 * vento.z + 7.0 * when, brushed * (plant < 3 ? 0.0 : plant == 4 ? 4.5 : 6.0));
+                o.wind.z = o.went.x - (middle * depthMap.z + frameAt.x + frameAt.z) * (0.165 / depthMap.w);
+                o.wind.w = abs(vento.x) * (0.5 + 0.5 * gust) * (plant == 1 ? 0.35 : plant == 2 ? 0.10 : -0.35) - (plant == 4 ? 8.0 : 0.0) - (plant < 3 ? 0.0 : 0.5 * abs(brushed));     // over 4 below zero: a flower, see bends()
             }
         }
     }
@@ -859,7 +866,13 @@ float4 ownTile(Texture2DArray t, SamplerState s, float2 uv, float2 gx, float2 gy
 #define SAMPLELEVEL(t, uv) t.SampleGrad(samp0, arrayCoord(uv), gx, gy)
 #endif
 #else
+#ifdef HIDDEN
+#define PER_PIXEL 0.5       // what a step in the coordinates is worth: that target has half the size (psHidden)
+#define SAMPLE0(uv) tex0.SampleGrad(samp0, uv, PER_PIXEL * ddx(uv), PER_PIXEL * ddy(uv))
+#else
+#define PER_PIXEL 1.0
 #define SAMPLE0(uv) tex0.Sample(samp0, uv)
+#endif
 #define SAMPLE1(uv) tex1.Sample(samp1, uv)
 #define SAMPLELEVEL(t, uv) t.SampleLevel(samp0, uv, 0)
 #endif
@@ -1033,6 +1046,46 @@ float3 innevata(float3 c, float2 uv)
     const float3 snow = min(float3(0.80, 0.85, 0.93) * (0.50 + 0.85 * light), 0.97);
     return lerp(c, snow, 0.86 * lies * takes);
 }
+
+// [UI] MapInk: one of those pictures (256 by 256) as a map maker would have left it: washes of colour on old paper, and ink where light meets dark. A
+// place has the colour of the calmest of the four quarters around it, so that grass and tiles become flat and an edge stays one. What the game leaves
+// black, around the caves and the cellars, is paper nobody has drawn on.
+float4 inInk(float2 uv)      // a: how much of it is ink
+{
+    static const float3 kLight = float3(0.30, 0.59, 0.11), kPaper = float3(0.93, 0.84, 0.66), kInk = float3(0.23, 0.145, 0.075);
+    const float texel = 1.0 / 256.0, reach = 0.62 * texel, low = 0.5 * texel, high = 1.0 - low;
+    float3 all = 0.0;
+    float share = 0.0;
+    float4 lights = 0.0;        // of the quarters: top left, top right, bottom left, bottom right
+    [unroll] for (int q = 0; q < 4; ++q)
+    {
+        const float2 way = reach * float2((q & 1) != 0 ? 1.0 : -1.0, (q & 2) != 0 ? 1.0 : -1.0);
+        float3 mean = 0.0;
+        float squares = 0.0;
+        [unroll] for (int k = 0; k < 4; ++k)
+        {
+            const float3 c = tex0.SampleLevel(samp0, clamp(uv + way * float2((k & 1) != 0 ? 2.0 : 0.5, (k & 2) != 0 ? 2.0 : 0.5), low, high), 0).rgb;
+            const float l = dot(c, kLight);
+            mean += 0.25 * c;
+            squares += 0.25 * l * l;
+        }
+        lights[q] = dot(mean, kLight);
+        const float calm = 1.0 / (0.001 + 60.0 * max(squares - lights[q] * lights[q], 0.0));
+        all += calm * calm * mean;
+        share += calm * calm;
+    }
+    const float3 c = all / share;
+    const float light = dot(c, kLight);
+    // At the picture's edge a quarter reaches less far: what it lacks is made up for, or the lines would end there.
+    const float2 span = (min(uv + 1.25 * reach, high) - max(uv - 1.25 * reach, low)) / (2.5 * reach);
+    const float2 slope = 0.5 * float2(lights.y + lights.w - lights.x - lights.z, lights.z + lights.w - lights.x - lights.y) / max(span, 0.5);
+    const float water = smoothstep(0.03, 0.11, c.b - c.r) * smoothstep(-0.05, 0.01, c.b - c.g);
+    float3 wash = kPaper * min(0.40 + 1.15 * light, 1.02) + 0.62 * (c - light);
+    wash = lerp(wash, float3(0.56, 0.68, 0.67) * (0.70 + 0.55 * light), 0.85 * water);
+    const float brightest = max(max(lights.x, lights.y), max(lights.z, lights.w)), nothing = smoothstep(0.020, 0.006, brightest);
+    const float ink = max(0.92 * smoothstep(0.055, 0.19, length(slope)), 0.80 * smoothstep(0.17, 0.05, light)) * (1.0 - nothing);
+    return float4(saturate(lerp(lerp(wash, 0.80 * kPaper, nothing), kInk, ink)), ink);
+}
 #endif
 
 float4 psMain(VSOut i) : SV_Target
@@ -1055,6 +1108,9 @@ float4 psMain(VSOut i) : SV_Target
     alphaRef = float((DRAW.alpha >> 8) & 255);
     psFlags = ((DRAW.alpha & 16) != 0 ? FLAG_SPECULARON : 0) | ((DRAW.alpha & 32) != 0 ? FLAG_FILTER2D : 0);
     float4 current = i.diffuse;
+#if !defined(LUCE) && !defined(GROUND_ARRAY)
+    float4 drawn = 0.0;         // inInk's
+#endif
     if (stage0.x > 1)
     {
         float4 texel0 = stage0b.z == 0 ? float4(1, 1, 1, 1)
@@ -1082,6 +1138,11 @@ float4 psMain(VSOut i) : SV_Target
         if (ownSheet)
             texel0 = ownTexel;
 #elif !defined(GROUND_ARRAY)
+        [branch] if ((DRAW.alpha & 0x10000) != 0)
+        {
+            drawn = inInk(i.uv0);
+            texel0.rgb = drawn.rgb;
+        }
         [branch] if ((DRAW.alpha & 128) != 0)
             texel0.rgb = innevata(texel0.rgb, i.uv0);
 #endif
@@ -1094,6 +1155,14 @@ float4 psMain(VSOut i) : SV_Target
     }
     if ((psFlags & FLAG_SPECULARON) != 0)
         current.rgb = saturate(current.rgb + i.specular.rgb);
+#if !defined(LUCE) && !defined(GROUND_ARRAY)
+    // The paper hides more of the world than the game's picture would, the ink nearly all of it: at half and half neither can be read. The dark over
+    // what nobody has seen is where the paper ends, brown at its edge, with the world beyond.
+    if ((DRAW.alpha & 0x10000) != 0)
+        current.a = 1.0 - pow(saturate(1.0 - current.a), lerp(2.7, 5.0, drawn.a));
+    [branch] if ((DRAW.alpha & 0x20000) != 0)
+        current.rgb = lerp(float3(0.30, 0.20, 0.11), tex1.Load(int3(i.position.xy, 0)).rgb, smoothstep(0.50, 0.92, current.a));
+#endif
 #ifdef LUCE
     // What stirs covers the pixels of its edge a little more or a little less in every frame. By the game's test, nothing up to a quarter of a
     // pixel and from there on all of it, the tips of the leaves went on and off.
@@ -1144,7 +1213,9 @@ float2 bends(VSOut i)
     const float u = min(high * (tree ? 1.0 / 400.0 : flower ? 1.0 / 16.0 : 1.0 / 90.0), flower ? 1.2 : 1.6);
     const float leaves = (abs(i.wind.w) - (flower ? 8.0 : 0.0)) * saturate((high - (tree ? 80.0 : 6.0)) * (tree ? 1.0 / 110.0 : 1.0 / 30.0));
     const float wave = sin(i.position.x * (0.165 / art) + high * 0.11 + i.wind.z) * (0.65 + 0.35 * sin(high * 0.23 - i.went.x));      // both by the plant, not by the view: the leaves jumped as it scrolled
-    return float2(-(i.wind.y * u * sqrt(u) + leaves * wave) / 256.0, 0.0);
+    // Who walks through pushes the low part as well, not every stalk as far
+    const float aside = i.went.y * saturate(high * (flower ? 1.0 / 14.0 : 1.0 / 46.0)) * (0.72 + 0.28 * sin(2.0 * (i.position.x * (0.165 / art) + i.wind.z - i.went.x) + high * 0.19));
+    return float2(-clamp(i.wind.y * u * sqrt(u) + leaves * wave + aside, -6.0, 6.0) / 256.0, 0.0);
 }
 
 // A piece of one of Ancaria's sheets (two sizes, the smaller the exact half): sampled at the middle of the pixel (the game's
@@ -1170,13 +1241,19 @@ float4 texelOf(Texture2D sheet, float4 piece, inout float2 at, float2 corner, fl
     // corner, and never leaves a gap: at least as solid as there. Exactly where the rasterizer looks (1/128 of a pixel after the
     // corner, so never on the edge of a texel at the zoom steps): a hair further, a cut between the two is no longer this
     // drawing's and the next one's quad starts after it, a line through a roof for one place of the camera in 64.
-    if (texels > exp2(low) * (1.0 + 1.0 / 1024.0))
-        t.a = max(t.a, sheet.Load(int3(clamp(corner, piece.xy + a, piece.zw - a) * size * exp2(-low), (int)low)).a);
+    [branch] if (texels > exp2(low) * (1.0 + 1.0 / 1024.0))
+    {
+        const float there = sheet.Load(int3(clamp(corner, piece.xy + a, piece.zw - a) * size * exp2(-low), (int)low)).a;
+        // Solid only for its corner, a pixel is what lies there: its relief and its light are read there too, for beside the cut there are none.
+        if (t.a < 0.55 && there > t.a)
+            at = corner;
+        t.a = max(t.a, there);
+    }
     return t;
 }
 float4 sheetTexel(VSOut i, out float2 at, out float2 corner, out float lod)
 {
-    const float2 dx = ddx(i.uv0), dy = ddy(i.uv0);
+    const float2 dx = PER_PIXEL * ddx(i.uv0), dy = PER_PIXEL * ddy(i.uv0);
     at = i.uv0 + blown + (0.5 - 1.0 / 128.0) * (dx * FINE + dy * FINE);
     corner = i.uv0 + blown;
     return texelOf(tex0, i.piece, at, corner, dx, dy, lod);
@@ -1333,6 +1410,14 @@ float3 embersGlow(float2 uv)
     return painted * (0.75 * hot * step(0.2, frac(uv.y)));
 }
 
+// What the merchant with the wagon has of cold fire (WorldLight::stranger): his eyes, the flame in his lantern, the stones on his clasps.
+float3 coldGlow(float2 uv)
+{
+    const float3 painted = tex0.Sample(samp0, uv).rgb;
+    const float cold = min(painted.g, painted.b);
+    return painted * (saturate((cold - painted.r - 0.16) * 4.0) * saturate(cold * 1.6 - 0.2));
+}
+
 // The eyes the game has painted burning, a wolf's, a goblin's, a demon's: in the dark they shine, in their own color. They go out as their
 // owner falls to the ground.
 float3 eyesShine(VSOut i, float3 painted)
@@ -1343,6 +1428,8 @@ float3 eyesShine(VSOut i, float3 painted)
         return 0;
     if (line2 == 126)
         return embersGlow(i.uv0) * ((float)(what & 31) / 31.0);
+    if (line2 == 124)
+        return coldGlow(i.uv0) * ((float)(what & 31) / 31.0);
     const float4 at = kEyes[line2 - 2], round4 = kEyes[line2 - 1];
     float2 off = frac(i.uv0) - at.xy, turned = float2(1, 1);
     if (at.z > 0.0 && off.x + at.x < at.z)
@@ -1520,6 +1607,10 @@ LuceOut psLuce(VSOut i)
         i.uv0 += blown;
 #endif
 #endif
+    // One up to 250 says how much of a drawing is there: what comes and goes at the edge of what the game has loaded (render/far_tiles.h).
+    const float there = i.ground.z > 0.5 && i.ground.z != KIND_MODEL && i.ground.z != KIND_WATER && i.diffuse.a < 251.0 / 255.0 ? i.diffuse.a * (255.0 / 250.0) : 1.0;
+    if (there < 1.0)
+        i.diffuse.a = 1.0;
     o.color = psMain(i);
 #ifdef OWN_SHEETS
     const float slope = length(float2(ddx(o.color.a), 0.5 * ddy(o.color.a))) * i.ground.y;
@@ -1529,6 +1620,17 @@ LuceOut psLuce(VSOut i)
     float left = 1.0;
     bool stays = true;      // its shape, for the light: the same in every square of two by two pixels, as the light works at half the size
 #ifndef SKIN_STREAM
+    [branch] if (there < 1.0)
+    {
+        left = there;
+        // Its shape and its shadow in squares, more and more of them.
+        stays = there > frac(52.9829189 * frac(dot(floor(i.position.xy * 0.5), float2(0.06711056, 0.00583715)))) * 0.98 + 0.01;
+        o.color.a *= left;
+#if defined(OWN_SHEETS) && !defined(MOVES)
+        [branch] if (ownSheet)
+            o.color.a *= lerp(1.0, ownsPixel(tex0, i.piece, sheetCorner), saturate((1.0 - left) * 5.0));
+#endif
+    }
     // A drawing the hero may be behind says so with an alpha of 254 (render/world_statics.cpp).
     if (i.ground.z > 0.5 && i.ground.z != KIND_MODEL && i.ground.z != KIND_WATER && abs(i.diffuse.a * 255.0 - 254.0) < 0.25)
     {
@@ -1645,7 +1747,10 @@ LuceOut psLuce(VSOut i)
         }
 #endif
         o.relief = float4(n.xy, i.wind.x, solid);       // where others have their window glass: how much snow stays on it (luce.hlsl, spolvera); -1: a chest
-        o.shape = float4(max(i.normal.w, 0.0), i.ground.w > 0.5 ? packed(i.went, i.uv0) : 0.0, 2.25 + stuff, solid);      // where others have their thickness: how far it went
+        // Where others have their thickness: how far it went; below zero whoever walks, who is drawn where it is, between the pixels (luce.hlsl, cammina)
+        const float gone = i.ground.w > 0.5 ? packed(i.went, i.uv0) : 0.0;
+        const bool walks = abs(i.ground.w - 0.5) > 1.0;
+        o.shape = float4(max(i.normal.w, 0.0), walks ? -(gone > 0.0 ? gone : f16tof32(31700)) : gone, 2.25 + stuff, solid);
         o.fire = float4(o.color.rgb * (i.glow * cover), cover);
 #ifndef GROUND_ARRAY
         o.fire.rgb += eyesShine(i, o.color.rgb) * (0.95 * cover);
@@ -1664,7 +1769,8 @@ LuceOut psLuce(VSOut i)
     if (ownSheet)
     {
         const float stands = y + r.x * RELIEF_HEIGHT * unit;
-        const float row = i.ground.x > 0.5 * LOWER ? stands + (i.ground.x - LOWER) : max(i.ground.x, stands);
+        const bool leans = i.ground.z > (float)kind + 0.125 && i.went.y > 0.5;
+        const float row = leans ? (i.went.y > 1.5 ? y : stands) + i.went.x : i.ground.x > 0.5 * LOWER ? stands + (i.ground.x - LOWER) : max(i.ground.x, stands);
         const bool rocks = house && i.ground.w > 8191.5;    // WorldLight::kRocks, for the snow (luce.hlsl, imbiancaCosa): glass below zero
         float glass = kind == KIND_HOUSE ? saturate((r.y * 255.0 - 128.0) / 127.0) * (1.0 - i.glow) : house ? 0.0 : own;    // embers in a thing: the snow stays away
         if (rocks && glass < 0.01)
@@ -1672,7 +1778,7 @@ LuceOut psLuce(VSOut i)
         else if (kind == KIND_HOUSE_SHINES)
             glass = -0.45 * own;    // no window: what it gives off itself (luce.hlsl, suaLuce)
         o.relief = float4(n * (255.0 / 127.0) - 128.0 / 127.0, glass, solid);
-        o.shape = float4(max(row - y, 0.0), (house ? 140.0 : r.y > 0.5 ? 24.0 : r.y * 510.0) * unit, house ? 3.0 : i.ground.w > 8190.5 ? 2.0957 : i.ground.w > 8000.0 ? 2.0918 : 2.0 + min(i.ground.w * 0.0004, 0.085), solid);
+        o.shape = float4(max(row - y, 0.0), (house ? 140.0 : r.y > 0.5 ? 24.0 : r.y * 510.0) * unit, house ? 3.0 : i.ground.w > 8190.5 ? 2.0957 : i.ground.w > 8000.0 ? 2.0918 : i.ground.w > 7900.0 ? 2.0879 : leans ? 1.95 : 2.0 + min(i.ground.w * 0.0004, 0.085), solid);
         if (house && i.ground.w > 0.5)
         {
             const float2 volume = houseVolume((uint)(i.ground.w + 0.5) & 8191, o.shape.x, unit);
@@ -1697,6 +1803,18 @@ LuceOut psLuce(VSOut i)
         o.shape.y = -max(o.shape.y, 0.5);       // KIND_INSIDE: a thickness below zero
     return o;
 }
+
+// What an open house hides, its front and its roof (Luce::kHidden): only their shape, on a target of half the size, where a pixel is the one of four that
+// the light looks at (luce.hlsl, prepara). What is seen all the same and stands before them says so with its alpha (render/world_statics.cpp), here with 16 more.
+#ifdef HIDDEN
+float4 psHidden(VSOut i) : SV_Target0
+{
+    i.position.xy = floor(i.position.xy) * 2.0 + 0.5;
+    float4 shape = psLuce(i).shape;
+    shape.z += abs(i.diffuse.a * 255.0 - 252.0) < 0.25 ? 16.0 : 0.0;
+    return shape;
+}
+#endif
 #endif
 
 #ifdef GROUND_WALL

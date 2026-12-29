@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <tuple>
 
 #include "settings/config/debug.h"
 
@@ -26,6 +27,18 @@ namespace
         uint16_t number;
         int16_t x0, y0, x1, y1, height, sill, wall;
         uint8_t pane;
+    };
+    struct Fronted
+    {
+        uint16_t number;
+        int32_t x, y;
+        int16_t left, top;
+    };
+    struct Behind
+    {
+        uint16_t number;
+        int32_t x, y;
+        uint16_t front;
     };
 #include "render/windows.inc"
 
@@ -154,4 +167,18 @@ bool Panes::door(uint32_t number, Door& door)
     door = {0.5f * s->x0, 0.5f * s->y0, 0.5f * s->x1, 0.5f * s->y1, 0.5f * s->height, static_cast<float>(s->sill),
         static_cast<float>(s->wall), s->pane};
     return true;
+}
+
+size_t Panes::fronts(uint32_t number, int32_t x, int32_t y, Front (&fronts)[kFronts])
+{
+    const auto key = [](const Behind& b) { return std::make_tuple(uint32_t(b.number), b.x, b.y); };
+    const auto wanted = std::make_tuple(number, x, y);
+    size_t count = 0;
+    for (const Behind* b = std::lower_bound(std::begin(kBehind), std::end(kBehind), wanted, [&](const Behind& a, const auto& w) { return key(a) < w; });
+        b != std::end(kBehind) && key(*b) == wanted && count < kFronts; ++b)
+    {
+        const Fronted& f = kFronted[b->front & 0x7FFF];
+        fronts[count++] = {f.number, f.x, f.y, static_cast<float>(f.left), static_cast<float>(f.top), (b->front & 0x8000) != 0};
+    }
+    return count;
 }

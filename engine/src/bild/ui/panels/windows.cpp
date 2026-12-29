@@ -56,7 +56,8 @@ namespace Panels
                 Cards::art(source, *hero, pageArt(thing->art), place);
                 return;
             }
-            Cards::thing(source, *thing, cell->where, place);
+            const bool toExchange = scene.above == Scene::Above::Master && scene.stall == 1 && thing->kind == Kind::Rune && cell->where == Word::InPack;
+            Cards::thing(source, *thing, cell->where, place, toExchange ? Words::of(Word::ToExchange) : nullptr);
         }
 
         // A place of the smith's or the master's, and the row that tells of what lies there; of a thing or one of the hero's arts its card too.
@@ -246,13 +247,13 @@ namespace Panels
         const std::span<const Curves::Effect> effects = Curves::of(skill);
         for (const Curves::Effect& e : effects.first(std::min<size_t>(effects.size(), 2)))
         {
-            s += (s.empty() ? std::wstring() : std::wstring(between)) + Words::of(e.what) + L" " + Curves::shown(e, level);
+            s += (s.empty() ? std::wstring() : std::wstring(between)) + Words::of(e.what) + L" " + Curves::shown(e, level, hero.level);
         }
         if (!s.empty())
         {
             return s;
         }
-        if (const Lore::Entry* lore = Lore::skill(source.language(), skill, hero.kind); lore && !lore->brief.empty())
+        if (const Lore::Entry* lore = Lore::skill(source, skill, hero.kind); lore && !lore->brief.empty())
         {
             return lore->brief;
         }
@@ -430,7 +431,7 @@ namespace Panels
                 if (const Zone* zone = Zones::find(Spot::Worn, scene.overId); zone)
                 {
                     const uint32_t id = source.wornAt(static_cast<Place>(scene.overId));
-                    if (const Thing* thing = id ? source.thing(id) : nullptr)
+                    if (const Thing* thing = id ? source.thing(id) : nullptr; thing && !thing->ofHisOwn())
                     {
                         Draw::place(scene.rightX, scene.rightY, scene.scale);
                         drawChosen(zone->left, zone->top, zone->wide, zone->high);

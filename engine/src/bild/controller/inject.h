@@ -11,6 +11,8 @@ namespace Inject
 
     // WM_KEYDOWN / WM_KEYUP, with WM_CHAR for the key's character as TranslateMessage would; and the held state.
     void key(int vk, bool down);
+    // As the keyboard does it, also for what lies over the game and reads the window's messages (overlay/overlay.h).
+    void type(int vk, bool down);
     // The held state only, what GetAsyncKeyState / GetKeyboardState report (for Alt, whose message would open the
     // window menu).
     void hold(int vk, bool down);
@@ -27,6 +29,8 @@ namespace Inject
     void releaseAll();
 
     bool held(int vk);
+    // The character TranslateMessage would send for the key, with the held modifiers; false: none.
+    bool translated(int vk, LPARAM lParam, char& out);
     // Adds the held keys to a GetKeyboardState array.
     void merge(BYTE* keys);
 

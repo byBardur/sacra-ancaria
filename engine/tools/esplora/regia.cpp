@@ -1582,7 +1582,7 @@ namespace
             }
             for (int id = 1; id <= 33; ++id)
             {
-                if (const Lore::Entry* e = Lore::skill(language, id, hero))
+                if (const Lore::Entry* e = Lore::skill(Live::source(), id, hero))
                 {
                     fits(e->says, kSkill, 's', id, hero);
                     if (!e->tip.empty())

@@ -468,6 +468,7 @@ namespace DDrawRhi
         case Kind::Depth:
             desc.debugName = "z-buffer";
             desc.isRenderTarget = true;
+            desc.isTypeless = true;         // read too: where characters stand (Device::modelsDepth)
             desc.initialState = nvrhi::ResourceStates::DepthWrite;
             desc.keepInitialState = true;
             break;
@@ -1160,6 +1161,12 @@ namespace DDrawRhi
             return DD_OK;
         }
         uploadReady();
+        if (TextureStream::holds())
+        {
+            const RECT nothing = {};
+            Sleep(3);       // the workers' turn
+            return Context::present(src.m_gpu, &nothing);       // what was drawn goes to the graphics card, the window keeps what it shows
+        }
         return Context::present(src.m_gpu, srcRect);
     }
 
@@ -1814,6 +1821,8 @@ namespace DDrawRhi
         m_stream->source = source;
         m_hints = source.hints;
         m_snows = source.snows;
+        m_shines = source.shines;
+        m_ofMap = source.ofMap;
         m_stream->format = m_format;
         m_stream->pixelFormat = m_desc.ddpfPixelFormat;
         m_ownFormat = m_gpu->getDesc().format;
@@ -2152,7 +2161,12 @@ namespace DDrawRhi
             }
             if (m_stream)
             {
-                return streamUpload() ? m_gpu.Get() : Context::clearTexture();
+                if (streamUpload())
+                {
+                    return m_gpu.Get();
+                }
+                TextureStream::absent();
+                return Context::clearTexture();
             }
             ensureGpu();    // a streamed texture locked before it was drawn with (materialize)
             if (m_fontPage && g_fontOverride)

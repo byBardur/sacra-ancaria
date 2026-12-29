@@ -12,6 +12,8 @@
  * Sacred.exe per i file usa solo KERNEL32 (il suo CRT è dentro l'exe) e non importa MoveFile: con CreateFileA, che sta
  * in pacchi.c, le sette funzioni qui sotto sono tutte quelle che prendono un percorso. Se una sola non si aggancia la
  * modalità non parte: meglio Vanilla che una partita salvata nella cartella sbagliata.
+ * Il server delle partite in rete (GameServer.exe, v7k) ne importa solo due: le altre non le può chiamare, quindi lì non mancano. Prima
+ * restava in Vanilla coi file originali, e in Sacra Ancaria nessuno poteva entrare («Incompatible data: CREATURE.PAK ITEMS.PAK BALANCE.BIN»).
  *
  * Le quattro modalità del launcher (v7j): vanilla e nuova_ancaria sono senza mod degli altri, vanilla_mod e nuova_ancaria_mod con.
  *   - Senza: mod= e pacchetti= non valgono, e quello che qualcuno ha aggiunto in Pak\ (immagini e modelli sciolti, pacchetti dal 04 in su)
@@ -39,6 +41,7 @@ void registro(const char *fmt, ...);
 int aggancia_iat_pubblico(const char *dll, const char *funz, void *nuova, void **vecchia);
 const char *cartella_dll(void);
 const char *cartella_mod(void);
+int motore_nel_server(void);
 
 static char g_modo[MAX_PATH];          /* <gioco>\remaster\NOME\ ; "" = Vanilla */
 static char g_sotto[MAX_PATH];         /* la modalità su cui questa si appoggia: remaster\nuova_ancaria\ per nuova_ancaria_mod */
@@ -255,7 +258,7 @@ static void modo_scegli(void) {
              aggancia_iat_pubblico(K, "GetFileAttributesExA", (void *)m_segni_ex, (void **)&o_segni_ex) &
              aggancia_iat_pubblico(K, "SetFileAttributesA", (void *)m_metti_segni, (void **)&o_metti_segni) &
              aggancia_iat_pubblico(K, "CreateDirectoryA", (void *)m_cartella, (void **)&o_cartella);
-    if (!ok) {
+    if (!ok && !motore_nel_server()) {
         registro("modalità «%s»: agganci incompleti, resto in Vanilla", nome);
         g_sotto[0] = 0;
         return;

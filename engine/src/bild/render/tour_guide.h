@@ -3,19 +3,26 @@
 // [Debug] Guide=FILE, with MenuTour: the game played from outside without the mouse. What the lines of that file (in the game's folder) say is done
 // one after the other, also those added while it plays; after each of them a picture of the screen (Capture\shotNNNN.png) and a line in the log.
 //   go C R SEC        the hero goes to that tile of the map, sent again and again until it stands there or the seconds are over
+//   path SEC C R C R ...   from one tile to the next without standing still, until the last or the seconds are over
 //   portal C R SEC    ... until it is somewhere else
 //   fight SEC         at the nearest enemy, until there is none or the seconds are over
-//   click X Y SEC     a click at that place of the screen (0..1), then the seconds; right X Y SEC the other button, over X Y SEC only the cursor
+//   click X Y SEC     a click at that place of the screen (0..1), then the seconds; right X Y SEC the other button, double X Y SEC twice, over X Y SEC only the cursor
 //   wheel N SEC       so many notches closer (below 0: farther)
 //   sky N SEC         [Render] SkyShade is that from here on
 //   night N SEC       [Render] Night is that from here on
+//   look N SEC        [Debug] Look is that from here on: what the light reads, in place of the picture; 0: the picture again
 //   key VK SEC        a key, by its number; shift VK SEC with Shift held; down VK SEC ... up VK SEC: held between them (Alt: 18)
 //   film PATH         one of the game's films, movie\act1.wmv, as between two acts: four seconds of it
 //   whole PATH        the same, to its end
 //   trace SEC         with [Debug] UiTrace: the next frame of the interface in the log, draw by draw
-//   series N          so many frames in a row from here on, while the next lines go on: Capture\series.raw, the middle of the picture
+//   series N SEC X Y  so many frames in a row from here on, while the next lines go on: Capture\series.raw, the middle of the picture, or what lies
+//                     near (X, Y) in it (0..1)
+//   places N SEC      the same without pictures, at the game's own pace: where the view and the hero are in each, Capture\series.txt
 //   stall MS SEC      a frame that takes so long, as when a place is read from the disk: once (SEC 0) or every so many seconds, until stall 0 0
 //   ends 0|1 SEC      [Render] AnimationEnds is that from here on
+//   idlers 0|1 SEC    [Render] Idlers is that from here on
+//   script HEX...     a line of the game's scripts, byte by byte, given to its interpreter (game/script.h)
+//   fallen SEC        until the hero has no health left, or the seconds are over
 //   wait SEC          nothing
 //   quit              the tour is over
 namespace TourGuide

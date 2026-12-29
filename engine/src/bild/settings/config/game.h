@@ -13,6 +13,8 @@ namespace Config
         bool areaSectors = true;
         // The language of the text and the speech, one of the game's codes ("IT") or PT, whatever settings.cfg says; empty: that one.
         std::string language;
+        // Every so many minutes of play the game is saved by itself, when it is quiet (game/autosave.h). 0: never; -1: ten in Sacra Ancaria, never in Vanilla.
+        int autoSave = -1;
     };
     inline Game game;
 }

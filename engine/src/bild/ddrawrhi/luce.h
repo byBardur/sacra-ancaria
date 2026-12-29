@@ -36,11 +36,15 @@ namespace DDrawRhi::Luce
         // How far in front of its foot it stands, not to be in the wall it hangs on, in the game's pixels, and 128 more in a house. Below 0 the picture
         // tells (luce.hlsl's Posa): only once that wall is in it.
         float wall = -1.0f;
+        // Where its light stays. Room: while the hero is in that house its front is not drawn, but it stands, and this light gives nothing to what is
+        // outside. Tent: its floor is the ground of the world, which the picture doesn't tell from the ground outside; View::roof does.
+        uint8_t room = Free;
+        static constexpr uint8_t Free = 0, Room = 1, Tent = 2;
         static constexpr float Torch = 7000.0f, Drawn = 10000.0f, Glow = 20000.0f, Still = 30000.0f, Own = 40000.0f;
     };
 
     // An open door of a house: the foot of its wall on both sides of it, how high it is, how high its sill stands over the ground, how far under
-    // that foot its wall stands for the light, all in target pixels; and the light of its room. How open it is the picture says (luce.hlsl's
+    // that foot its wall stands for the light, all in target pixels; and the light of its room, below nought when the front of the house is not drawn. How open it is the picture says (luce.hlsl's
     // posaVano): a closed leaf hides the room.
     struct Doorway
     {
@@ -100,7 +104,9 @@ namespace DDrawRhi::Luce
         float dense;                        // 0..1
         float leans;                        // how far the wind takes it to the right for every pixel it rises (a breath: its angle)
         float seed, kind;                   // 0 a chimney, 1 a fire, 2 a breath, 3 dust (as a breath), 4 and a direction snow, 5 and a direction water (luce.hlsl's spruzzo);
-                                            // 7 and how much of its face it shows a leaf (foglia): leans is its angle, seed its color (0xRRGGBB)
+                                            // 7 and how much of its face it shows a leaf (foglia): leans is its angle, seed its color (0xRRGGBB);
+                                            // 9 the light through a window (render/sunbeams.h, fascio): x, row the foot of its wall (y), half its width (row),
+                                            // how far it may go (width), the sill and the top over the ground (dense, leans), how much of it (seed)
     };
     static_assert(sizeof(Puff) == 32);
 
@@ -127,6 +133,7 @@ namespace DDrawRhi::Luce
         float seconds = 0.0f;               // running time: water, fog, flames
         float originX = 0.0f, originY = 0.0f;   // how far the view is from the world's origin, target pixels
         double cornerX = 0.0, cornerY = 0.0;    // the same exactly, in pixels of the game's art; `placed`: known
+        static constexpr double kHalfTile = 24.0;   // the corner is told from the tiles: the places of the game's objects count from half a tile further up
         bool placed = false;
         bool shines = false;        // lava or flames were drawn (ff.hlsl's KIND_LAVA)
         bool dungeon = false;               // under the ground: no hour, no sky, only the lamps
@@ -150,6 +157,7 @@ namespace DDrawRhi::Luce
         Root root[kRoots] = {};
         uint32_t prints = 0;
         const Print* print = nullptr;       // only for the call
+        float sand = 0.0f;                  // how much of those in the sand shows, where no snow lies (0..1)
         uint32_t casts = 0;
         const Cast* cast = nullptr;         // likewise
         uint32_t puffs = 0;
@@ -161,12 +169,15 @@ namespace DDrawRhi::Luce
         // first square begins in the picture, how large one is, target pixels. Only for the call.
         const uint32_t* roof = nullptr;
         uint32_t roofWords = 0, roofRows = 0;
+        bool tents = false;                 // once more as many rows: only the tent a lamp burns in (Lamp::Tent), or the hero is in
+        bool inTent = false;                // he is: near this place, the world's pixels
+        int32_t tentX = 0, tentY = 0;
         float roofX = 0.0f, roofY = 0.0f, roofSquare = 1.0f;
         uint32_t doorways = 0;
         Doorway doorway[kDoorways] = {};
     };
 
-    enum class Draw { Vertex, Pixel, MovesPixel, SkinVertex, SkinPixel, ArrayPixel, GroundVertex, GroundPixel, GroundLayerVertex, GroundLayerPixel, Count };
+    enum class Draw { Vertex, Pixel, MovesPixel, HiddenPixel, SkinVertex, SkinPixel, ArrayPixel, GroundVertex, GroundPixel, GroundLayerVertex, GroundLayerPixel, Count };
 
     // More of the world is drawn than the picture shows: what stands beside it throws its shadow into it, a lamp or a lit window shines into
     // it, before it comes into view itself. How much on each side, in target pixels: with a frame's `art` (View::art), and the most, which
@@ -225,6 +236,8 @@ namespace DDrawRhi::Luce
     // How much a drawing between two of its pictures (moves.h) counts as something that moves by itself, in the shape's alpha: one seventh, the least
     // luce.hlsl's Accumula tells from nothing. What it leaves behind is gone at once; where all is quiet but for the wind it fades.
     constexpr float kStirs = 0.15f;
+    // The sign over somebody who stands (Device::setSign): its place is known, its light comes and goes.
+    constexpr float kSign = 0.45f;
     // The last begin() could not make its textures: for want of video memory, most of the time.
     bool starved();
     // The world's target goes: another one may come to stand at its address.
@@ -235,6 +248,9 @@ namespace DDrawRhi::Luce
     void reach(float most);
     // That light of the picture made last, in whites, of its size; once for every picture. Null: there is none.
     nvrhi::ITexture* beyond();
+    // The next picture's world is shown that many of its pixels beside the whole ones it is drawn on; `much`: how much of the filter that takes, 0..1. Whoever
+    // walks (Device::setModel) isn't: that one is drawn where it is.
+    void aside(float x, float y, float much);
     // How much the finished picture is sharpened, 0..1: all of it but the ground, and the ground.
     void sharpness(float amount, float ground);
     // How much of its light the ground throws back at what stands on it: 1 what it would, 0 none.
@@ -263,6 +279,13 @@ namespace DDrawRhi::Luce
     // The world's targets as one framebuffer; its formats beside the color's and the depth's.
     nvrhi::IFramebuffer* framebuffer(nvrhi::ITexture* color, nvrhi::ITexture* depth);
     void addTargets(nvrhi::FramebufferInfo& info);
+    // While the hero is in a house its front and its roof aren't drawn. They stand there all the same, and what is outside keeps their shadow: with this render
+    // state of ours (kept by the batcher as Moves::kState is) a draw goes to a target of half the size that only the light sees, with the shape alone
+    // (Draw::HiddenPixel); 2: with what is seen all the same and covers a piece of the house, which counts only where there is one. hidden(): that target,
+    // empty at a frame's first use; addHidden: its format.
+    constexpr uint32_t kHidden = 254;
+    nvrhi::IFramebuffer* hidden(Context::Cmd* cmd);
+    void addHidden(nvrhi::FramebufferInfo& info);
     // The shaders that draw into them.
     nvrhi::IShader* shader(Draw which);
     // All its passes, both the full ones and the lighter, to be made ahead (pipelines.h); those of now first. False: it can't run.

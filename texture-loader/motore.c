@@ -34,6 +34,11 @@ const char *cartella_mod(void) { return g_cartella_mod; }
 static int g_solo_texture;
 int motore_solo_texture(void) { return g_solo_texture; }
 
+/* v7k (28/12): GameServer.exe, il programma che il gioco avvia per ospitare una partita in rete (o che qualcuno apre a mano). Carica anche
+ * lui questa DLL, e deve leggere gli stessi file del gioco: confronta i suoi con quelli di chi entra, e se sono diversi lo manda via */
+static int g_server;
+int motore_nel_server(void) { return g_server; }
+
 void registro(const char *fmt, ...) {
     if (!g_log) return;
     SYSTEMTIME t;
@@ -153,10 +158,14 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD motivo, LPVOID r) {
         snprintf(g_cartella_mod, MAX_PATH, "%sremaster\\", g_cartella);
         DWORD at = GetFileAttributesA(g_cartella_mod);
         if (at == INVALID_FILE_ATTRIBUTES || !(at & FILE_ATTRIBUTE_DIRECTORY)) strcpy(g_cartella_mod, g_cartella);
-        snprintf(p, MAX_PATH, "%ssacred_motore.log", g_cartella_mod);
+        char chi[MAX_PATH];
+        GetModuleFileNameA(NULL, chi, MAX_PATH);
+        s = strrchr(chi, '\\');
+        g_server = !_stricmp(s ? s + 1 : chi, "GameServer.exe");
+        snprintf(p, MAX_PATH, "%ssacred_motore%s.log", g_cartella_mod, g_server ? "_server" : "");
         g_log = fopen(p, "w");
         carica_vera();
-        registro("DLL del remaster v7j (25/12/2026)");
+        registro("DLL del remaster v7k (28/12/2026)%s", g_server ? ", nel server delle partite in rete" : "");
         registro("version.dll di sistema: %s", g_vero ? "caricata" : "NON TROVATA");
         {
             char ip[MAX_PATH];
@@ -165,7 +174,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD motivo, LPVOID r) {
             if (g_solo_texture)
                 registro("SOLO TEXTURE: pacchetti, cartella del remaster e memoria delle texture; il resto lo fa l'altro ddraw.dll");
             extern void monitor_prepara(const char *cartella_gioco, const char *ini_mod, int solo);   /* monitor.c (v7f) */
-            monitor_prepara(g_cartella, ip, g_solo_texture);
+            if (!g_server) monitor_prepara(g_cartella, ip, g_solo_texture);
         }
         int ok = aggancia_iat(GetModuleHandleA(NULL), "DDRAW.dll", "DirectDrawCreateEx",
                               (void *)aggancio_DirectDrawCreateEx, (void **)&g_ddcreate);

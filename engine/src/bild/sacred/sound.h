@@ -31,15 +31,19 @@ namespace Sacred
             uint8_t unknown0C[0x24];
         };
 
-        uint8_t unknown000[0x60];
+        uint8_t unknown000[0x50];
+        void* driver;                   // HDIGDRIVER
+        void* provider3D;               // HPROVIDER, once opened
+        void* listener;                 // H3DPOBJECT
+        uint8_t unknown05C[4];
         cMutex mutex;
         uint8_t unknown064[0x14];
         float effects;                  // the volume of everything it plays, 0..1
-        uint8_t unknown07C[4];
+        float music;                    // ... of the music
         uint8_t in3D;                   // a 3D provider plays what has one channel
         uint8_t unknown081[0xF];
         Channel channel[28];
     };
-    static_assert(sizeof(cMSS::Channel) == 0x30 && offsetof(cMSS, mutex) == 0x60 && offsetof(cMSS, effects) == 0x78 && offsetof(cMSS, in3D) == 0x80
+    static_assert(sizeof(cMSS::Channel) == 0x30 && offsetof(cMSS, driver) == 0x50 && offsetof(cMSS, mutex) == 0x60 && offsetof(cMSS, effects) == 0x78 && offsetof(cMSS, music) == 0x7C && offsetof(cMSS, in3D) == 0x80
         && offsetof(cMSS, channel) == 0x90);
 }

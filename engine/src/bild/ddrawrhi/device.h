@@ -73,9 +73,17 @@ namespace DDrawRhi
         // light along its outline: WorldLight's aura), and how far beside its place all of it is drawn (target pixels). `look`: what sets it apart from its like, ff.hlsl's `veste` (kPlainLook: nothing); on its
         // size four times how bright its eyes are, 0..31: they are lit where a texture has some (Surface::eyes),
         // or as the line says that comes with them, 128 times it.
+        // `walks`: it is drawn where it is, between the world's whole pixels (Luce::aside).
         using Look = std::array<float, 4>;
         static constexpr Look kPlainLook = {64.0f + 64.0f * 128.0f + 64.0f * 16384.0f, 1.0f, 0.0f, 0.0f};
-        void setModel(float ground, float glow, float x = 0.0f, float y = 0.0f, const Look& look = kPlainLook);
+        void setModel(float ground, float glow, float x = 0.0f, float y = 0.0f, const Look& look = kPlainLook, bool walks = false);
+        // What is drawn from here on swims under the surface: for the light it is a picture on the water's bed. The waves and what the water mirrors
+        // go over it, it casts no shadow on the surface and isn't mirrored by it.
+        void setSunk(bool on);
+        // From here on a sign over somebody's head is drawn (render/signs.h), its matrix set. In a world drawn smaller than it is shown everything goes a part of
+        // a pixel beside its place, another one every frame (luce.hlsl's faiRiporta). What moves by itself doesn't, and the sign of one who stands, which is
+        // where it was, was put together from places it had not been in: all dots. It goes along.
+        void setSign(bool on);
         // The whole world of this frame that far beside its place, for the light; from beginWorld on it is where the game has it.
         // `corner`: where in the world the picture's corner lies then, in target pixels (Luce::settle), if that is known; before anything is drawn.
         void shiftWorld(float x, float y, const double* corner = nullptr);
@@ -92,6 +100,9 @@ namespace DDrawRhi
         void behind(const Opening& about);
         // The render target's texture (null without one).
         nvrhi::ITexture* renderTarget() const;
+        // The depth the last world view's characters left in the render target's z-buffer (nothing painted has one): 1 where there are none. Null: nobody
+        // knows, the world was drawn somewhere else or its depth cleared in between.
+        nvrhi::ITexture* modelsDepth() const;
         // Ancaria's start page (titolo.h) over the whole render target; muted: the draws that follow are dropped.
         bool drawTitle(const Titolo::View& view, double seconds);
         void veilTitle();
@@ -254,6 +265,8 @@ namespace DDrawRhi
         void apply(const StateBlock& block);
         StateBlock* stateBlock(DWORD handle);
         Surface* depthSurface() const;
+        bool m_modelDepth = false;      // modelsDepth()
+        bool m_depthWritten = false;    // since the world view began
 
         RecursiveSpinLock& m_lock;              // Context::lock(): one command list for the frame
         LONG m_refs = 1;
@@ -289,6 +302,7 @@ namespace DDrawRhi
         float m_lightArt = 0.0f, m_lightPixel = 1.0f;
         uint32_t m_lightFine = 0;
         float m_model[4] = {};                  // setModel's
+        bool m_walks = false;
         Look m_look = kPlainLook;
         float m_shift[2] = {};                  // shiftWorld's
         Openings m_openings = {};
@@ -306,6 +320,19 @@ namespace DDrawRhi
         uint32_t m_lastVsBytes = 0, m_lastVsEpoch = 0;
         uint32_t m_textureFactor = 0, m_alphaState = 0;
         uint32_t m_mapSnow = 0;         // stage 0 is one of the map's pictures of the land: how much snow lies at its corners (Luce::onMap)
+        // [UI] MapInk: the map over the world is put together from its pictures (Piece), and then the game lays its dark over what the hero has not
+        // seen yet, a sheet for each sector (Dark). What stood there before the first of them (m_behindMap) takes the place of the dark.
+        enum class OfMap : uint8_t { None, Piece, Dark };
+        OfMap m_ofMap = OfMap::None;    // stage 0's texture is
+        OfMap m_mapInk = OfMap::None;   // ... and is drawn as
+        bool m_mapBegins = false;
+        nvrhi::TextureHandle m_behindMap;
+        void keepBehindMap();
+        bool m_sunk = false;            // setSunk's
+        bool m_sign = false;            // setSign's, and it stands
+        double m_corner[2] = {};        // shiftWorld's `corner`; m_cornerFrame: of which frame of the light
+        uint32_t m_cornerFrame = 0, m_signsFrame = 0;
+        std::vector<std::array<double, 2>> m_signs, m_signsBefore;      // where they are in the world, pixels of the game's art: this frame's and the last one's
         bool m_moves = false;           // m_textureFactor is where a drawing between two of its pictures is written (moves.h)
         bool m_spriteMips0 = false;
         bool m_spriteArray0 = false;    // stage 0 is a SpriteArrays page: the array pixel shader, clamped     // stage 0 samples an atlas page through its levels (SpriteMips): coverage from level 0
@@ -331,6 +358,7 @@ namespace DDrawRhi
         };
         std::unordered_map<uint64_t, Posed> m_posed;
         Place m_palettePlace = {};              // where the bones at m_boneBase stand; zeros: nothing is known of that
+        bool m_paletteWalks = false;            // m_walks then
         uint32_t m_lightFrames = 1;
         bool m_followed = false;                // the bones at m_boneBase have those of the last frame beside them
         bool placeOfModels(Place& place) const;

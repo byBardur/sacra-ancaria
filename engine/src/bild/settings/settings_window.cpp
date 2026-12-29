@@ -10,9 +10,14 @@
 #include "config/render.h"
 #include "config/game.h"
 #include "config/screenshot.h"
+#include "config/sound.h"
 #include "config/ui.h"
 #include "log.h"
 #include "form.h"
+#include "game/autosave.h"
+#include "game/caravan.h"
+#include "game/doors.h"
+#include "game/treasures.h"
 #include "render/crowd.h"
 
 #include <algorithm>
@@ -299,6 +304,11 @@ namespace
               Config::ui.labelScale > 0.0f ? Fmt::format(L"{}", Config::ui.labelScale) : L"0")
             .tip(L"Size of the Alt labels (names of items, NPCs and objects, dialog texts), which the game draws at their "
                  L"1024 x 768 size. By the screen height = 100 % up to 1080p, 200 % at 4k.");
+        ui.group(L"Sound");
+        ui.check(L"Echo", {L"Sound", L"Echo"}, Config::sound.echo)
+            .tip(L"Caves, cellars and vaults ring, and a room gives a little back. Only the effects, never the music.");
+        ui.combo(L"3D sound:", {L"Sound", L"Space"}, {{L"Off", L"0"}, {L"Speakers", L"1"}, {L"Headphones", L"2"}}, std::to_wstring(Config::sound.space))
+            .tip(L"Hear where a sound comes from, in front of you and behind too. From the next start of the game on.");
         ui.group(L"Renderer");
         ui.combo(L"DirectDraw:", {L"DDraw", L"Backend"},
               {{L"SacredBild (Direct3D 9)", L"d3d9"}, {L"SacredBild NVRHI (experimental)", L"nvrhi"},
@@ -359,15 +369,31 @@ namespace
         const auto living = [&](const wchar_t* name, const wchar_t* key, bool on, const wchar_t* tip) {
             ui.check(name, {L"Render", key}, on).enabledIf([](const Form& f) { return f.on(L"Render", L"Luce"); }).tip(tip);
         };
-        living(L"Footprints in the snow", L"Footprints", Config::render.footprints, L"With Ancaria's light: who walks through its snow leaves a trail, which new snow fills.");
+        living(L"Footprints", L"Footprints", Config::render.footprints, L"With Ancaria's light: who walks through snow or sand leaves a trail; new snow and the wind fill it.");
         living(L"Smoke and breath", L"Smoke", Config::render.smoke, L"With Ancaria's light: chimneys and campfires smoke, and breath shows in the cold.");
         living(L"Dust under those who run", L"Dust", Config::render.dust, L"With Ancaria's light: dust from bare earth, powder from snow, splashes in the rain.");
         living(L"Butterflies, birds and fish", L"Wildlife", Config::render.wildlife, L"With Ancaria's light: butterflies over the meadows, now and then the shadow of a bird of prey, fish in the rivers and the lakes.");
         living(L"Falling leaves", L"Leaves", Config::render.leaves, L"With Ancaria's light: a leaf falls from a tree in autumn now and then, more when it is windy.");
+        living(L"Plants give way", L"Brush", Config::render.brush, L"With Ancaria's light: bushes and flowers are brushed aside by who walks past them, and spring back.");
+        living(L"Sunbeams in the houses", L"Sunbeams", Config::render.sunbeams, L"With Ancaria's light: the sun, or the moon, comes in through the windows of the house you are in, and the dust shows in it.");
         living(L"Lightning in heavy rain", L"Storms", Config::render.storms, L"With Ancaria's light: in some heavy rains lightning lights the land for a moment, and the game's own thunder follows.");
         living(L"Eyes that shine in the dark", L"Eyes", Config::render.eyes, L"With Ancaria's light: wolves, goblins, the undead and demons have eyes that glow at night, as they are painted.");
         living(L"Crowded towns", L"Crowd", Crowd::on(), L"With Ancaria's light: more people in the towns and villages, at the market, at the well, on the benches, on their way home. Only the picture: nobody can talk to them, hit them or be stopped by them.");
+        ui.check(L"The people of the towns talk", {L"UI", L"Voices"}, Config::ui.voices)
+            .enabledIf([](const Form& f) { return f.on(L"Render", L"Luce") && f.on(L"Render", L"Crowd"); })
+            .tip(L"With crowded towns: now and then somebody near you says something, written over the head: about the weather, the hour, the neighbours, or you.");
+        ui.check(L"A merchant with a wagon", {L"Render", L"Caravan"}, Caravan::wanted())
+            .tip(L"Every now and then a merchant comes to one of the towns near you with a wagon, for eight hours of the game: runes, rare weapons, jewels and potions, never "
+                 L"unique ones, at four times the price. He trades like the game's own merchants, and no savegame has him. Not in network games.");
+        ui.check(L"Forgotten doors", {L"Render", L"Doors"}, Doors::wanted())
+            .tip(L"Six caves that led nowhere lead to rooms the game's makers finished and never gave a way in, and a quest of Underworld that nobody could begin waits "
+                 L"for whoever finds its ghost. Off: the caves lead nowhere again; the way out stays open. Not in network games.");
+        ui.check(L"Drawings of buried chests", {L"Render", L"Treasures"}, Treasures::wanted())
+            .tip(L"Now and then somebody you beat had a drawing with him: a place in Ancaria, with a cross in it. The drawings lie beside the world map; put the pointer "
+                 L"on one. Whoever stands where the cross is finds a chest. With the map as one parchment. Not in network games.");
+        living(L"People at their ease", L"Idlers", Config::render.idlers, L"With Ancaria's light: citizens, merchants and guards who stand about shift their weight, look around and use their hands, each in its own time. Only the picture.");
         living(L"No two beasts alike", L"Variety", Config::render.variety, L"With Ancaria's light: every creature has a size and a shade of its own. Only the picture.");
+        living(L"Spells light in their own color", L"SpellColors", Config::render.spellColors, L"With Ancaria's light: frost lights the land blue, poison green, a flame orange. Off: every spell like a fire.");
         living(L"A soft glow for resistances", L"Aura", Config::render.aura, L"With Ancaria's light: who wears enough against blows, fire, magic or poison shines faintly along the outline, in the element's color. Off: the game's own shimmer over the whole body.");
         ui.check(L"Bindless textures", {L"Render", L"Bindless"}, Config::render.bindless)
             .tip(L"Textures sit in one table the shaders pick from, so changing a texture binds nothing. Falls back by "
@@ -656,6 +682,10 @@ namespace
             .tip(L"Frames the CPU may prepare ahead of the GPU. 1 = lowest input latency. "
                  L"Needs one of SacredBild's renderers.");
         ui.group(L"Game fixes");
+        ui.combo(L"Save by itself:", {L"Game", L"AutoSave"}, withValue({0, 5, 10, 15, 20, 30, 60}, AutoSave::minutes()), AutoSave::minutes(),
+              [](int minutes) { return minutes ? Fmt::format(L"every {} minutes", minutes) : std::wstring(L"never"); })
+            .tip(L"Every so many minutes of play the game is saved, as soon as it is quiet: no enemy in sight, the hero stands still. Three savegames of its own, one after "
+                 L"the other and then the oldest again; never over one of yours. Not in network games.");
         ui.check(L"Area attacks reach into neighbouring sectors", {L"Game", L"AreaSectors"}, Config::game.areaSectors)
             .tip(L"Area combat arts (Multi-Hit, area attacks) always search the eight sectors around the spot. The game "
                  L"only does when the spot is within 80 units of them, so areas next to a sector border missed "

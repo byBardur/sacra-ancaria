@@ -4,6 +4,8 @@
 #include "ddrawrhi/luce.h"
 #include "sacred/world.h"
 
+#include <windows.h>
+
 #include <algorithm>
 #include <climits>
 #include <cmath>
@@ -67,6 +69,88 @@ namespace
         return *oldest;
     }
 
+    // How much of what stands in each of the nine pieces is there (FarTiles::there). A piece goes when the hero is over the side of the middle one that is
+    // the farther from it: a few tiles before that what stands in it goes already, and what is new comes a few tiles after.
+    struct Piece
+    {
+        int32_t originX = INT_MIN, originY = INT_MIN;
+        float there = 1.0f;
+        int32_t number = -1;            // as its objects have it; -1: nothing stands in it
+    };
+
+    int32_t numberOf(const cWorldView* view, const Sector& s)
+    {
+        for (int i = 0; i < Sector::size * Sector::size; ++i)
+        {
+            if (s.tiles[i].statics)
+            {
+                return WorldStatics::pieceOf(view, s.tiles[i].statics);
+            }
+        }
+        return -1;
+    }
+    Piece g_pieces[9];
+    bool g_changing = false;            // not all of them are wholly there
+    double g_settled = 0.0;             // seconds
+    constexpr float kBefore = 2.5f;     // tiles; a horse does them in the time below
+    constexpr float kSoftly = 0.3f;     // seconds
+
+    double seconds()
+    {
+        LARGE_INTEGER c, f;
+        QueryPerformanceCounter(&c);
+        QueryPerformanceFrequency(&f);
+        return static_cast<double>(c.QuadPart) / static_cast<double>(f.QuadPart);
+    }
+
+    void settle(const cWorldView* view, const FarTiles::Walk& w)
+    {
+        const double now = seconds();
+        const float step = std::clamp(static_cast<float>(now - g_settled), 0.0f, 0.1f) / kSoftly;
+        g_settled = now;
+        // The tile in the middle of the view, counted in the nine pieces: the hero's.
+        const float across = (0.5f * w.width - w.x) / 48.0f, down = (0.5f * w.height - w.y) / 24.0f;
+        const float column = static_cast<float>(w.column) + 0.5f * (down + across), row = static_cast<float>(w.row) + 0.5f * (down - across);
+        const float size = static_cast<float>(Sector::size);
+        Piece next[9];
+        bool any = false;
+        for (int i = 0; i < 9; ++i)
+        {
+            const Sector* s = view->sectors[i];
+            if (!s || !s->tiles)
+            {
+                continue;
+            }
+            const int c = i % 3, r = i / 3;
+            float left = c == 0 ? 2.0f * size - column : c == 2 ? column - size : size;
+            left = std::min(left, r == 0 ? 2.0f * size - row : r == 2 ? row - size : size);
+            next[i] = {s->originX, s->originY, left > kBefore ? 1.0f : 0.0f};
+            for (const Piece& p : g_pieces)
+            {
+                any = any || (p.originX == s->originX && p.originY == s->originY);
+            }
+        }
+        g_changing = false;
+        for (Piece& n : next)
+        {
+            if (n.originX == INT_MIN)
+            {
+                continue;
+            }
+            float was = any ? 0.0f : n.there;       // all of it new: another place, nothing to soften
+            const Piece* same = nullptr;
+            for (const Piece& p : g_pieces)
+            {
+                same = p.originX == n.originX && p.originY == n.originY ? &p : same;
+            }
+            was = same ? same->there : was;
+            n.number = same ? same->number : numberOf(view, *view->sectors[&n - next]);
+            n.there = std::clamp(n.there, was - step, was + step);
+            g_changing = g_changing || n.there < 1.0f;
+        }
+        std::copy(std::begin(next), std::end(next), std::begin(g_pieces));
+    }
+
     int floorDiv(int a, int b) { return a / b - (a % b != 0 && (a < 0) != (b < 0) ? 1 : 0); }
 }
 
@@ -76,9 +160,11 @@ const std::vector<FarTiles::Place>& FarTiles::find(const cWorldView* view, const
     {
         g_places.clear();
         g_whole = false;
+        g_changing = false;
         return g_places;
     }
     ++g_frame;
+    settle(view, w);
     const WorldLight::Edges& e = WorldLight::edges();
     const float z = view->zoom;
     Key key = {{w.row, w.column, w.first, w.last, w.left, w.length, static_cast<int>(w.width), static_cast<int>(w.height), static_cast<int>(e.left * z),
@@ -169,4 +255,24 @@ const std::vector<FarTiles::Place>& FarTiles::find(const cWorldView* view, const
         }
     }
     return g_places;
+}
+
+void FarTiles::jumped()
+{
+    std::fill(std::begin(g_pieces), std::end(g_pieces), Piece{});
+}
+
+float FarTiles::there(uint16_t piece)
+{
+    if (g_changing)
+    {
+        for (const Piece& p : g_pieces)
+        {
+            if (p.originX != INT_MIN && p.number == piece)
+            {
+                return p.there;
+            }
+        }
+    }
+    return 1.0f;
 }
