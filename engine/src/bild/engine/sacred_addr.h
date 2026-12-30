@@ -420,5 +420,6 @@ namespace Sacred::Addr
     // The savegame window's commands (controller/saves_screen.cpp): 6 loads what is selected, 10 reads the folder again, 12 goes back.
     inline Thiscall<void(cUI_Savegame* self, uint32_t what)> cUI_Savegame_command{}; // ENG 0071CC90
     inline uintptr_t cSaveEvent_vtable{};               // ENG 00890B38: the savegame window's request (diag/rescue.cpp)
+    inline uintptr_t saveFirstFreeCall{};               // ENG 00619010: cEngine::receiveEvent asks for the number of a new savegame (game/saving.cpp)
     inline Global<uint8_t> g_worldInputFlags{};         // ENG 00AB73DC
 }

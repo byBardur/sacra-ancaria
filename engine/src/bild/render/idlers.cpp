@@ -80,6 +80,9 @@ namespace
 
     constexpr float kComes = 1.1f, kGoes = 0.28f;       // seconds: until it moves, and until it no longer does
     constexpr double kForgotten = 3.0;                  // seconds since it was drawn
+    constexpr double kOutOfSight = 0.3;                 // ... after which nobody knows any more whether it stands
+    constexpr double kStill = 0.35;                     // seconds it has not gone anywhere, whatever it says it does
+    constexpr double kAlone = 1.0;                      // seconds an animation has had somebody to itself before it is how it stands
 
     struct Person
     {
@@ -87,6 +90,9 @@ namespace
         const uint8_t* skeleton = nullptr;
         double seen = 0.0;
         double stood = 0.0;                             // how long it has been standing about
+        double went = 0.0;                              // ... and how long it has not
+        int32_t x = 0, y = 0;                           // where it is
+        double moved = -100.0;                          // when that last was somewhere else
         float much = 0.0f;                              // 0..1, how much of what it does is seen
         float free = 0.0f;                              // ... and of what its hands do
         std::atomic<double> held{-100.0};               // when something hung on it last
@@ -98,6 +104,8 @@ namespace
         Body body;
         Somebody who;
         // Its breath.
+        uint32_t alone = 0;                             // the animation that has it to itself now
+        double since = 0.0;                             // ... and since when
         uint32_t breathes = 0;                          // the animation
         double breath = 0.0, stretch = 0.0;             // where in it, and how far ahead of itself it still has to get
         double breathed = 0.0;
@@ -106,6 +114,7 @@ namespace
     struct Seen
     {
         uint32_t id, type, does;
+        int32_t x, y;
         const uint8_t* skeleton;
     };
 
@@ -255,8 +264,21 @@ namespace
     double breath(Person& p, uint8_t* control, double step, double at, float weight)
     {
         const uint32_t animation = field<uint32_t>(control, Control::animation);
-        if (p.breathes != animation && (p.stood < 1.0 || weight < 0.95f))
+        if (weight >= 0.95f && p.alone != animation)
         {
+            p.alone = animation;
+            p.since = g.now;
+        }
+        // What it does is known from when it was drawn last, so whoever sets off still stands for a frame, and out of sight for as long as it
+        // stays there. Its run must not be taken for the way it stands: it would run as slowly as it breathes, for good (a player's companion slid
+        // after him over the grass, 30/12/2026). Hence the second it has to have been at it, and what moves it is no breath.
+        if (p.breathes != animation && (p.stood < 1.0 || weight < 0.95f || g.now - p.since < kAlone))
+        {
+            return at;
+        }
+        if (p.breathes == animation && p.alone == animation && p.went > kStill)
+        {
+            p.breathes = 0;
             return at;
         }
         if (!Config::render.idlers)
@@ -391,7 +413,7 @@ void Idlers::drawn(const Sacred::cObject* object)
     g.drawing.id = 0;
     if (g.on && object && object->type <= Variety::kLastCreature && in(kMoves, object->type))
     {
-        g.drawing = {object->id, object->type, field<uint32_t>(object, 0x64), nullptr};
+        g.drawing = {object->id, object->type, field<uint32_t>(object, 0x64), object->x, object->y, nullptr};
     }
 }
 
@@ -424,7 +446,13 @@ void Idlers::before(double seconds)
         {
             p.asked = p.fits = false;
             p.much = p.free = 0.0f;
-            p.breathes = 0;
+            p.breathes = p.alone = 0;
+        }
+        if (p.x != s.x || p.y != s.y)
+        {
+            p.x = s.x;
+            p.y = s.y;
+            p.moved = g.now;
         }
         p.id = s.id;
         p.type = s.type;
@@ -442,8 +470,9 @@ void Idlers::before(double seconds)
     for (const auto& own : g.people)
     {
         Person& p = *own;
-        const bool stands = p.does <= 1 && Config::render.idlers;       // 0: it has done nothing yet
+        const bool stands = p.does <= 1 && g.now - p.seen < kOutOfSight && g.now - p.moved > kStill && Config::render.idlers;   // 0: nothing yet
         p.stood = stands ? p.stood + step : 0.0;
+        p.went = stands ? 0.0 : p.went + step;
         p.much = std::clamp(p.much + (stands ? step / kComes : -step / kGoes), 0.0f, 1.0f);
         const bool empty = g.now - p.held.load(std::memory_order_relaxed) > 1.0;
         p.free = std::clamp(p.free + (stands && empty ? step / kComes : -step / kGoes), 0.0f, 1.0f);

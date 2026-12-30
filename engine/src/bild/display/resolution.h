@@ -15,6 +15,11 @@ namespace Resolution
     int height();
     bool active();      // false when running at the native 1024x768, unpatched
 
+    // What lies between these is drawn of the world's models, in their units along the camera's view; it stands kCamera of them from the middle of the screen.
+    constexpr float kCamera = 1341.6408f;
+    float nearest();
+    float farthest();
+
     // Re-reads g_unzoomedProjection for the camera conversion fix (call once per frame on the render thread).
     void refresh();
 

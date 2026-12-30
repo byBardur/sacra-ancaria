@@ -5,7 +5,6 @@
 #include "ddrawrhi/context.h"
 #include "game/language.h"
 #include "game/savegames.h"
-#include "game/saving.h"
 #include "log.h"
 #include "settings/config.h"
 #include "settings/config/ddraw.h"
@@ -20,6 +19,7 @@
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <initializer_list>
 #include <iterator>
 #include <memory>
 #include <string>
@@ -34,7 +34,7 @@ namespace
     using SavesPage::Answer;
 
     enum Text { Heroes, AllOfThem, Games, Level, Day, Today, Yesterday, Quick, Auto, NewOne, LoadIt, SaveIt, EraseIt, BackTo, CancelIt, Overwrite, EraseSure, LoadSure, NameOf,
-        NoneYet, OtherVersion, Damaged, Texts };
+        NoneYet, OtherVersion, Damaged, OthersStay, OverwriteIt, SaveAsNew, OldGoes, Texts };
     constexpr int kLanguages = 11;
 #include "ui/saves_texts.inc"
 
@@ -86,6 +86,7 @@ namespace
         Asks asks = Asks::Nothing;
         std::string typed;                      // UTF-8
         size_t caret = 0;
+        int answer = 0;                         // the question's button that Enter takes
         double blink = 0.0;
         double clicked = -1.0;                  // when the chosen row was clicked last
         bool pictured = false;                  // one picture has been made in this frame
@@ -128,7 +129,7 @@ namespace
     // Of kClasses: the vampiress has two kinds, by day and by night.
     int classOf(uint32_t kind) { return kind >= 1 && kind <= 6 ? static_cast<int>(kind) - 1 : kind >= 7 && kind <= 9 ? static_cast<int>(kind) - 2 : -1; }
 
-    bool isAuto(const Save& s) { return s.number >= Savegames::kAuto && s.number <= Savegames::kAutoLast; }
+    bool isAuto(const Save& s) { return s.automatic; }
 
     std::string title(const Save& s)
     {
@@ -429,7 +430,8 @@ namespace
                 kit.list->AddRectFilled(a, b, color(0.0f, 0.004f, 0.006f, 0.55f));
                 kit.list->AddRect(a, b, color(0.52f, 0.42f, 0.30f, 0.45f + 0.35f * warm), 0.0f, 0, std::max(1.0f, kit.scale));
                 orb(Piece::Plus, x + kPictureWide * 0.5f, middle, warm);
-                write(text(NewOne), words, middle, kLabel, warm, 0.0f, side - words);
+                write(text(NewOne), words, middle - 12.0f, kLabel, warm, 0.0f, side - words);
+                write(text(OthersStay), words, middle + 12.5f, kTip, 0.12f, 0.0f, side - words, 0.80f);
             }
             if (hot && kit.click)
             {
@@ -510,11 +512,12 @@ namespace
         }
     }
 
-    // 1: yes, -1: no.
-    int question(const std::string& about, const char* asks, const char* yes, bool name)
+    // The answer he gave, from 1; -1: none of them, he cancels. `below`: said under the name.
+    int question(const std::string& about, const char* asks, const char* below, std::initializer_list<const char*> answers, bool name)
     {
-        constexpr float w = 492.0f, x = 512.0f - w * 0.5f, y = 268.0f;
-        const float h = name ? 208.0f : 186.0f;
+        const int n = static_cast<int>(answers.size());
+        const float each = 212.0f, w = std::max(492.0f, each * static_cast<float>(n + 1) + 2 * kIn), x = 512.0f - w * 0.5f, y = 268.0f;
+        const float h = (name ? 208.0f : 186.0f) + (*below ? 24.0f : 0.0f);
         kit.list->AddRectFilled(ImVec2(0, 0), ImGui::GetIO().DisplaySize, color(0.0f, 0.004f, 0.006f, 0.55f));
         kit.list->AddRectFilled(at(x + 13, y + 13), at(x + w - 13, y + h - 13), color(0.006f, 0.014f, 0.016f, 0.86f));
         frame(x, y, w, h, "");
@@ -539,6 +542,7 @@ namespace
                 const float c = l + 12 + textWide(g.typed.substr(0, g.caret), size);
                 kit.list->AddRectFilled(at(c + 0.5f, middle - 11), at(c + 2.0f, middle + 11), color(1.0f, 0.90f, 0.62f, 0.95f));
             }
+            write(below, 512.0f, middle + 34.0f, kTip, 0.12f, 0.5f, w - 80.0f, 0.95f);
         }
         else
         {
@@ -551,19 +555,41 @@ namespace
                 paragraph(asks, x + 40.0f, middle + 34.0f, w - 80.0f, 0.12f, 0.95f);
             }
         }
+        // The answers and, last, to cancel. The mouse that moves over one, Tab and the pad's cross choose; the arrows, too, when they have no letters to go through.
+        const bool on = pressed(ImGuiKey_Tab, ImGuiKey_GamepadDpadRight) || pressed(ImGuiKey_GamepadLStickRight) || (!name && pressed(ImGuiKey_RightArrow));
+        const bool back = pressed(ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadLStickLeft) || (!name && pressed(ImGuiKey_LeftArrow));
+        g.answer = (g.answer + (back || (on && ImGui::GetIO().KeyShift) ? n : on ? 1 : 0)) % (n + 1);
+        const bool moves = ImGui::GetIO().MouseDelta.x != 0.0f || ImGui::GetIO().MouseDelta.y != 0.0f;
         const float foot = y + h - 40.0f;
-        const bool ok = button(kIdAsk, 512.0f - 106.0f, foot, 196.0f, yes) || pressed(ImGuiKey_Enter, ImGuiKey_GamepadFaceDown) || pressed(ImGuiKey_KeypadEnter);
-        const bool no = button(kIdAsk + 1, 512.0f + 106.0f, foot, 196.0f, text(CancelIt)) || pressed(ImGuiKey_Escape, ImGuiKey_GamepadFaceRight);
-        return no ? -1 : ok ? 1 : 0;
+        int given = 0;
+        for (int i = 0; i <= n; ++i)
+        {
+            const float middleOf = 512.0f + (static_cast<float>(i) - 0.5f * static_cast<float>(n)) * each;
+            if (moves && over(middleOf - each * 0.5f + 8.0f, foot - 17.0f, each - 16.0f, 34.0f))
+            {
+                g.answer = i;
+            }
+            if (button(kIdAsk + i, middleOf, foot, each - 16.0f, i < n ? answers.begin()[i] : text(CancelIt), true, i == g.answer))
+            {
+                given = i + 1;
+            }
+        }
+        if (pressed(ImGuiKey_Enter, ImGuiKey_GamepadFaceDown) || pressed(ImGuiKey_KeypadEnter))
+        {
+            given = g.answer + 1;
+        }
+        return given > n || pressed(ImGuiKey_Escape, ImGuiKey_GamepadFaceRight) ? -1 : given;
     }
 
     void ask(Asks what)
     {
         g.asks = what;
-        kit.warm[kIdAsk] = kit.warm[kIdAsk + 1] = 0.0f;
+        g.answer = 0;
+        kit.warm[kIdAsk] = kit.warm[kIdAsk + 1] = kit.warm[kIdAsk + 2] = 0.0f;
         if (what == Asks::Name)
         {
             const Save* s = saveAt(g.chosen);
+            g.answer = s ? 1 : 0;               // to keep both
             g.typed = s ? s->name : g.newName;
             g.caret = g.typed.size();
             g.blink = 0.0;
@@ -661,7 +687,7 @@ SavesPage::Answer SavesPage::draw()
     const auto place = [&](int i) { return kList + each * (static_cast<float>(i) + 0.5f); };
     const bool main = !asking && (twice || pressed(ImGuiKey_Enter, ImGuiKey_GamepadFaceDown) || pressed(ImGuiKey_KeypadEnter));
     const bool canSave = g.saving && (fresh || own), canLoad = s && s->loads;
-    const bool save = (g.saving && button(kIdButton + 1, place(0), line, each - 6.0f, text(SaveIt), canSave)) || (g.saving && main && canSave);
+    const bool save = (g.saving && button(kIdButton + 1, place(0), line, each - 6.0f, text(own ? OverwriteIt : SaveIt), canSave)) || (g.saving && main && canSave);
     const bool load = button(kIdButton + 2, place(1), line, each - 6.0f, text(LoadIt), canLoad) || (main && canLoad && !canSave);
     const bool erase = button(kIdButton + 3, place(2), line, each - 6.0f, text(EraseIt), s != nullptr) || (!asking && s && pressed(ImGuiKey_Delete, ImGuiKey_GamepadFaceLeft));
     const bool back = button(kIdButton + 4, place(3), line, each - 6.0f, text(BackTo)) || (!asking && pressed(ImGuiKey_Escape, ImGuiKey_GamepadFaceRight));
@@ -670,15 +696,17 @@ SavesPage::Answer SavesPage::draw()
         kit.mouse = mouse;
         kit.click = click;
         kit.wheel = wheel;
-        const int yes = g.asks == Asks::Name ? question(s ? title(*s) : "", s ? text(Overwrite) : text(NameOf), text(SaveIt), true)
-            : question(s ? title(*s) : "", text(g.asks == Asks::Erase ? EraseSure : LoadSure), text(g.asks == Asks::Erase ? EraseIt : LoadIt), false);
+        const int yes = g.asks == Asks::Name ? (s ? question(title(*s), text(Overwrite), text(OldGoes), {text(OverwriteIt), text(SaveAsNew)}, true)
+            : question("", text(NameOf), "", {text(SaveIt)}, true))
+            : question(s ? title(*s) : "", text(g.asks == Asks::Erase ? EraseSure : LoadSure), "", {text(g.asks == Asks::Erase ? EraseIt : LoadIt)}, false);
         if (yes)
         {
             if (yes > 0)
             {
                 answer.what = g.asks == Asks::Name ? Answer::Save : g.asks == Asks::Erase ? Answer::Erase : Answer::Load;
-                answer.number = s ? s->number : Saving::kFirstFree;
+                answer.number = s && !(answer.what == Answer::Save && yes == 2) ? s->number : 0;
                 answer.name = gameLetters(g.typed);
+                answer.shown = g.typed;
                 if (answer.what == Answer::Erase)       // it leaves the page at once; the files are read again when it is gone, or could not be deleted
                 {
                     g.shown.erase(g.shown.begin() + g.chosen);

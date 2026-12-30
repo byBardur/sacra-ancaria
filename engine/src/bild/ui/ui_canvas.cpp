@@ -9,6 +9,7 @@
 #include "display/resolution.h"
 #include "engine/sacred_addr.h"
 #include "pointer.h"
+#include "ui_anchor.h"
 #include "ui_state.h"
 #include "ui/panels/panels.h"
 #include "settings/config/debug.h"
@@ -648,10 +649,46 @@ UiCanvas::FrameScope::~FrameScope()
     notifyProxy();
 }
 
+namespace
+{
+    std::atomic<bool> g_resize{false};
+
+    // Both placements, by [UI] Scale.
+    void place()
+    {
+        const float fit = std::min(Resolution::width() / 1024.0f, Resolution::height() / 768.0f);
+        auto centered = [](float scale) {
+            return Layout{scale, std::floor((Resolution::width() - 1024.0f * scale) / 2.0f),
+                          std::floor((Resolution::height() - 768.0f * scale) / 2.0f)};
+        };
+        g_game = centered(Config::ui.scale > 0.0f ? std::min(Config::ui.scale, fit) : fit);
+        g_menu = Config::ui.scaleMenus ? g_game : centered(fit);
+        if (Sacred::reBorn())
+        {
+            // ReBorn's in-game windows sit in screen coordinates: each has the offset of the edge it is anchored to
+            // ((W - 1024) * 0, 1/2 or 1 horizontally, likewise vertically) added to its 1024x768 position, the centered
+            // ones included. The canvas frame (offset 0) is the centered placement: left + x * scale puts the block of
+            // centered windows where the canvas would be. Windows anchored elsewhere get frames (placed). The menus
+            // are drawn in 1024x768 at the top left, as in the other builds.
+            const float cx = static_cast<float>((Resolution::width() - 1024) / 2), cy = static_cast<float>((Resolution::height() - 768) / 2);
+            g_game = {g_game.scale, g_game.left - cx * g_game.scale, g_game.top - cy * g_game.scale};
+            g_startMenu = {g_menu.scale, g_menu.left - cx * g_menu.scale, g_menu.top - cy * g_menu.scale};
+        }
+    }
+}
+
+void UiCanvas::resize() { g_resize = g_enabled; }
+
 void UiCanvas::enter(Mode mode)
 {
     if (g_enabled && t_depth++ == 0)
     {
+        if (g_resize.exchange(false))
+        {
+            place();
+            UiAnchor::resize();
+            LOG("UI canvas: in game scale {:.3f} at {},{} from now on", g_game.scale, g_game.left, g_game.top);
+        }
         t_outerFrame = t_frame;
         t_frame = {0.0f, 0.0f, mode == Mode::Canvas && !Sacred::reBorn()};     // ReBorn's windows reach past the block
         t_layout = &liveLayout();
@@ -725,24 +762,7 @@ void UiCanvas::install()
     {
         return;
     }
-    const float fit = std::min(Resolution::width() / 1024.0f, Resolution::height() / 768.0f);
-    auto centered = [](float scale) {
-        return Layout{scale, std::floor((Resolution::width() - 1024.0f * scale) / 2.0f),
-                      std::floor((Resolution::height() - 768.0f * scale) / 2.0f)};
-    };
-    g_game = centered(Config::ui.scale > 0.0f ? std::min(Config::ui.scale, fit) : fit);
-    g_menu = Config::ui.scaleMenus ? g_game : centered(fit);
-    if (Sacred::reBorn())
-    {
-        // ReBorn's in-game windows sit in screen coordinates: each has the offset of the edge it is anchored to
-        // ((W - 1024) * 0, 1/2 or 1 horizontally, likewise vertically) added to its 1024x768 position, the centered
-        // ones included. The canvas frame (offset 0) is the centered placement: left + x * scale puts the block of
-        // centered windows where the canvas would be. Windows anchored elsewhere get frames (placed). The menus
-        // are drawn in 1024x768 at the top left, as in the other builds.
-        const float cx = static_cast<float>((Resolution::width() - 1024) / 2), cy = static_cast<float>((Resolution::height() - 768) / 2);
-        g_game = {g_game.scale, g_game.left - cx * g_game.scale, g_game.top - cy * g_game.scale};
-        g_startMenu = {g_menu.scale, g_menu.left - cx * g_menu.scale, g_menu.top - cy * g_menu.scale};
-    }
+    place();
     g_enabled = true;
     LOG("UI canvas: in game scale {:.3f} at {},{}, menus scale {:.3f} at {},{}", g_game.scale, g_game.left, g_game.top,
         g_menu.scale, g_menu.left, g_menu.top);

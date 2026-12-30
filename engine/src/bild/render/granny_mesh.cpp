@@ -143,6 +143,13 @@ namespace GrannyMesh
         }
     }
 
+    std::span<uint8_t> code()
+    {
+        HMODULE granny = GetModuleHandleW(L"granny.dll");
+        const std::span<const uint8_t> all = granny ? codeSection(granny) : std::span<const uint8_t>{};
+        return {const_cast<uint8_t*>(all.data()), all.size()};
+    }
+
     uintptr_t find(const char* who, const char* what, const char* pattern, uint16_t offset)
     {
         return findInGranny(who, what, pattern, offset);

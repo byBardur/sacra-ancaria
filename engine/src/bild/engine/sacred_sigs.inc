@@ -236,6 +236,7 @@ static const Sig::Entry kOptionalAddressSigs[] = {
     {"cMSS_isOn", "A0 ?? ?? ?? ?? 84 C0 75 ?? A0 ?? ?? ?? ?? 84 C0 74 ?? 8A 41 11 84 C0 75 ?? 8A 81 89 00 00 00", 0, Sig::Take::Match, &Sacred::Addr::cMSS_isOn}, // 006934A0
     {"killStatistics", "83 C0 40 3D ?? ?? ?? ?? 7C E6 B9 ?? ?? ?? ?? E8 ?? ?? ?? ?? B8 ?? ?? ?? ?? 5B C3", 21, Sig::Take::Abs32, &Sacred::Addr::killStatistics}, // 00AA5598
     {"cSaveEvent_vtable", "8B F1 8B 46 20 C7 06 ?? ?? ?? ?? 85 C0 74 09 50", 7, Sig::Take::Abs32, &Sacred::Addr::cSaveEvent_vtable}, // 00890B38, 0088EB38
+    {"saveFirstFreeCall", "66 81 7B 68 FF FF 72 0B 8B CB E8 ?? ?? ?? ?? 66 89 43 68 8B 45 10 89 83 AC 00 00 00", 10, Sig::Take::Match, &Sacred::Addr::saveFirstFreeCall}, // 00619010
     {"cUI_Savegame_vtable", "33 C0 8D BE 68 01 00 00 C7 06 ?? ?? ?? ?? F3 AB 6A 01 8B CE", 10, Sig::Take::Abs32, &Sacred::Addr::cUI_Savegame_vtable}, // 008970E4
     {"cUI_Savegame_command", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 64 89 25 00 00 00 00 81 EC 4C 03 00 00 53 55 56 57 8B BC 24 6C 03 00 00 8B E9 33 DB 33 F6 66 39 9D 56 01 00 00 75 1D", 0, Sig::Take::Match, &Sacred::Addr::cUI_Savegame_command}, // 0071CC90
     {"cTextTable_load", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 51 53 56 57 8B 3D ?? ?? ?? ??", 0, Sig::Take::Match, &Sacred::Addr::cTextTable_load}, // 0080E680, 0080DBF0

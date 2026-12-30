@@ -1194,6 +1194,9 @@ namespace
 
 int Resolution::width() { return g_width; }
 int Resolution::height() { return g_height; }
+// (ReBorn keeps the game's: see `install`.)
+float Resolution::nearest() { return Sacred::reBorn() ? -600.0f : static_cast<float>(g_near); }
+float Resolution::farthest() { return Sacred::reBorn() ? 2500.0f : static_cast<float>(g_far); }
 // The light is made for a view that is SacredBild's: at the game's own size too.
 bool Resolution::active() { return g_width != 1024 || g_height != 768 || (Config::ddraw.nvrhi && Config::render.luce); }
 

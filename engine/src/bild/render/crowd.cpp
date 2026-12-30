@@ -177,6 +177,7 @@ namespace
         Skin::Mesh* mesh = nullptr;
         std::vector<Skin::Indices*> pieces;
         bool good = false;
+        float longer = 0.0f;                // an animal: so many pixels it reaches farther to the front and to the back than people are wide
         int torch = -1;                     // of its palette: the bone a burning torch hangs on; and where that burns, as the body rests
         float flame[3] = {};
     };
@@ -315,6 +316,17 @@ namespace
         float goalX = 1.0f, goalY = 0.0f;   // ... and the way it goes there
         Threshold door;
     };
+    constexpr float kShoulders = 34.0f;     // two of ours are no nearer to each other than that, from the middle of one to that of the other
+
+    // The ground one of them needs, pixels to either side of its middle: as much as people everywhere, but along (x, y), the way an animal looks, that much more.
+    struct Reach
+    {
+        float x = 0.0f, y = 0.0f;
+
+        // Seen across (toX, toY), a direction.
+        float along(float toX, float toY) const { return 0.5f * kShoulders + std::abs(x * toX + y * toY); }
+        float most() const { return 0.5f * kShoulders + std::hypot(x, y); }
+    };
     // One of ours as the others see it, a frame later.
     struct Passer
     {
@@ -328,6 +340,7 @@ namespace
         float shown;
         Threshold door;
         uint32_t yields;
+        Reach reach, rests;                 // ... as it goes, and as it will stand there
     };
     struct Seen
     {
@@ -691,6 +704,24 @@ namespace
         {"FARMER_FEM", 46.4f, 99.9f}, {"FARMER_MAL", 46.1f, 115.8f}, {"NOBLE_FEM", 35.5f, 0.0f}, {"NOBLE_MAL", 43.9f, 109.9f}, {"GAUKLER_MAL", 50.0f, 130.2f},
         {"GAUKLER_MAL_02", 50.6f, 130.2f}, {"GAUKLER_FEM_01", 45.8f, 114.0f}, {"NOVIZIN", 46.5f, 106.1f}, {"NOVIZIN01", 46.5f, 106.1f}, {"NOVIZIN02", 46.5f, 106.1f}};
 
+    // An animal is longer than people are wide. (As its body rests it may look along either axis; people rest with their arms spread, or hold a halberd: not they.)
+    void measure(const std::string& model, Body& body)
+    {
+        constexpr std::string_view kBeasts[] = {"SHEEP", "CHICKEN"};
+        float half = 0.0f;
+        for (const DDraw9::Skin::Vertex& v : body.of.vertices)
+        {
+            half = std::max({half, std::abs(v.position[0]), std::abs(v.position[1])});
+        }
+        body.longer = std::find(std::begin(kBeasts), std::end(kBeasts), model) != std::end(kBeasts) ? std::max(kAcross * half - 0.5f * kShoulders, 0.0f) : 0.0f;
+    }
+
+    Reach reachOf(const Body& body, float scale, float toX, float toY)
+    {
+        const float more = body.longer > 0.0f ? std::max(scale * (body.longer + 0.5f * kShoulders) - 0.5f * kShoulders, 0.0f) : 0.0f;
+        return {more * toX, more * toY};
+    }
+
     // Who has all three can run away. The animals can't, and stay as they are.
     void teach(World& w, const std::vector<std::string>& models, CrowdModels::Pack& pack)
     {
@@ -974,6 +1005,7 @@ namespace
                 }
             }
             w.bodies[i].good = all && pack.body(models[i], holds, w.bodies[i].of);
+            measure(models[i], w.bodies[i]);
             for (const CrowdModels::Extra* e : holds)
             {
                 if (w.bodies[i].good && e->picture == "TORCH_ON")
@@ -1413,8 +1445,6 @@ namespace
 
     // ---- making way
 
-    constexpr float kShoulders = 34.0f;     // two of ours are no nearer to each other than that, from the middle of one to that of the other
-
     // To `want` in about four times `takes` seconds, and no faster than `fastest`: it sets off and comes to rest softly, however long the frames are.
     void glide(float (&at)[2], float (&goes)[2], const float (&want)[2], float takes, float fastest, float passed)
     {
@@ -1469,9 +1499,10 @@ namespace
 
     // A place to stand for it, and for who goes beside it (`half`: from the middle of the two to it): not where somebody stands already or will before it is
     // there. As near as there is one, on the side it comes from. `at`: the middle, where it would stand; (goX, goY): the way it looks there.
-    void findRoom(Person& p, uint32_t number, uint32_t mate, Point at, float half, float goX, float goY, Point from, float soon, float room)
+    void findRoom(Person& p, uint32_t number, uint32_t mate, Point at, float half, float goX, float goY, Point from, float soon, float part)
     {
-        const auto taken = [&](float x, float y, float room_) -> const Passer* {
+        const Reach mine = reachOf(g.world->bodies[p.body], p.scale, goX, goY);
+        const auto taken = [&](float x, float y, float part_) -> const Passer* {
             for (const Passer& o : g.passers)
             {
                 if (o.who == number || o.who == mate || o.soon < 0.0f || o.shown < 0.15f || !(o.fixed || o.soon < soon - 0.1f || (o.soon < soon + 0.1f && o.who < number)))
@@ -1480,7 +1511,8 @@ namespace
                 }
                 for (const float k : {half, -half})
                 {
-                    if (std::hypot(x + k * goY - o.spot.x, 2.0f * (y + 0.5f * k * goX - o.spot.y)) < room_)
+                    const float dx = x + k * goY - o.spot.x, dy = -2.0f * (y + 0.5f * k * goX - o.spot.y), far_ = std::hypot(dx, dy), n = std::max(far_, 0.01f);
+                    if (far_ < part_ * (mine.along(dx / n, dy / n) + o.rests.along(dx / n, dy / n)))
                     {
                         return &o;
                     }
@@ -1488,7 +1520,7 @@ namespace
             }
             return nullptr;
         };
-        const Passer* const o = taken(at.x + p.restX, at.y - 0.5f * p.restY, room);
+        const Passer* const o = taken(at.x + p.restX, at.y - 0.5f * p.restY, part);
         if (!o)
         {
             return;
@@ -1498,9 +1530,10 @@ namespace
         for (int turn = 0; turn < 12; ++turn)
         {
             const float angle = away + (turn & 1 ? 0.52f : -0.52f) * static_cast<float>((turn + 1) / 2), x = std::cos(angle), y = std::sin(angle);
-            const float across = x * goY - y * goX, far_ = std::abs(half * across) + std::sqrt(kShoulders * kShoulders - half * half * (1.0f - across * across)) + 1.0f;
+            const float across = x * goY - y * goX, needs = mine.along(x, y) + o->rests.along(x, y);
+            const float far_ = std::abs(half * across) + std::sqrt(needs * needs - half * half * (1.0f - across * across)) + 1.0f;
             const Point there{o->spot.x + far_ * x, o->spot.y - 0.5f * far_ * y};
-            if (freeAt(view, there.x + half * goY, there.y + 0.5f * half * goX) && freeAt(view, there.x - half * goY, there.y - 0.5f * half * goX) && !taken(there.x, there.y, 0.95f * kShoulders))
+            if (freeAt(view, there.x + half * goY, there.y + 0.5f * half * goX) && freeAt(view, there.x - half * goY, there.y - 0.5f * half * goX) && !taken(there.x, there.y, 0.95f))
             {
                 p.restX = there.x - at.x;
                 p.restY = -2.0f * (there.y - at.y);
@@ -1538,8 +1571,9 @@ namespace
         {
             const float lookX = still ? goX : m.goalX, lookY = still ? goY : m.goalY;
             const Point goal{m.goal.x - half * lookY, m.goal.y - 0.5f * half * lookX};
-            findRoom(p, number, two ? p.mate : kNobody, goal, half, lookX, lookY, still ? Point{goal.x + p.restX, goal.y - 0.5f * p.restY} : Point{m.x, m.y}, m.soon, (still ? 0.7f : 0.95f) * kShoulders);
+            findRoom(p, number, two ? p.mate : kNobody, goal, half, lookX, lookY, still ? Point{goal.x + p.restX, goal.y - 0.5f * p.restY} : Point{m.x, m.y}, m.soon, still ? 0.7f : 0.95f);
         }
+        const Reach reach = reachOf(w.bodies[p.body], p.scale, std::cos(m.yaw), std::sin(m.yaw));
         const float part = still ? 1.0f : arrives ? smooth((kSees - m.soon) / 1.2f) : 0.0f;
         const float midX = m.x + (still ? p.restX : 0.0f) - half * goY, midY = m.y - 0.5f * ((still ? p.restY : 0.0f) + half * goX);
         const auto* const view = static_cast<const cWorldView*>(g.sight.view);
@@ -1555,7 +1589,7 @@ namespace
             {
                 for (const float k : {half, -half})
                 {
-                    const float dx = midX + k * goY - c.x, dy = -2.0f * (midY + 0.5f * k * goX - c.y), far_ = std::max(std::hypot(dx, dy), 1.0f), near_ = kRoom - far_;
+                    const float dx = midX + k * goY - c.x, dy = -2.0f * (midY + 0.5f * k * goX - c.y), far_ = std::max(std::hypot(dx, dy), 1.0f), near_ = kRoom - 0.5f * kShoulders + reach.along(dx / far_, dy / far_) - far_;
                     if (near_ > most)
                     {
                         most = near_;
@@ -1610,7 +1644,8 @@ namespace
                 {
                     continue;
                 }
-                if (arrives && o.soon >= 0.0f && std::hypot(m.goal.x - o.spot.x, 2.0f * (m.goal.y - o.spot.y)) < kShoulders + std::abs(half) + 2.0f)
+                const float both = reach.most() + o.reach.most();
+                if (arrives && o.soon >= 0.0f && std::hypot(m.goal.x - o.spot.x, 2.0f * (m.goal.y - o.spot.y)) < both + std::abs(half) + 2.0f)
                 {
                     continue;       // it doesn't go past them: it will stand beside them
                 }
@@ -1660,14 +1695,14 @@ namespace
                         in = kTrack * (static_cast<float>(k) + when);
                         at = k;
                     }
-                    else if (near_ < kShoulders)
+                    else if (near_ < both)
                     {
                         break;
                     }
                     ax = bx;
                     ay = by_;
                 }
-                if (near_ > 3.0f * kShoulders)
+                if (near_ > 3.0f * both)
                 {
                     continue;
                 }
@@ -1677,7 +1712,7 @@ namespace
                 {
                     // The same way, and as fast.
                     q.beside = x * q.x + y * q.y;
-                    q.comes = smooth((1.3f * kShoulders - std::abs(x * goX + y * goY)) / (0.5f * kShoulders));
+                    q.comes = smooth((1.3f * both - std::abs(x * goX + y * goY)) / (0.5f * both));
                 }
                 else
                 {
@@ -1692,13 +1727,13 @@ namespace
                         q.y = side * y / near_;
                         q.beside = side * near_;
                     }
-                    q.comes = in > 0.0f ? smooth((2.05f - in) / 1.2f) : smooth((1.5f * kShoulders - (x * goesX + y * goesY) / speed) / (0.9f * kShoulders));
+                    q.comes = in > 0.0f ? smooth((2.05f - in) / 1.2f) : smooth((1.5f * both - (x * goesX + y * goesY) / speed) / (0.9f * both));
                     // Straight at each other: both to the right. Round somebody who stands: on the inner side of a bend.
                     const Point a = mine[std::max(at - 1, 0)], b = mine[at], c = mine[at + 1], d = mine[std::min(at + 2, kSteps)];
                     const float bends = (b.x - a.x + c.x - b.x) * -2.0f * (d.y - b.y) + 2.0f * (c.y - a.y) * (d.x - b.x);
                     q.tie = o.still && bends > 200.0f ? 1.0f : -1.0f;
                 }
-                q.room = kShoulders + std::abs(half * (goY * q.x - goX * q.y));
+                q.room = reach.along(q.x, q.y) + o.reach.along(q.x, q.y) + std::abs(half * (goY * q.x - goX * q.y));
                 meets(q);
             }
             if (most > 0.0f)
@@ -1940,7 +1975,8 @@ namespace
         const bool still = p.kind == PersonRecord::Stands || (m.moves < 0.05f && p.holds <= 0.0f);
         const float pace = p.kind == PersonRecord::Ring ? kTau * std::abs(p.pace) / p.round : p.pace, goes = still ? 0.0f : pace * std::min(m.moves, 1.0f);
         g.passing.push_back({who, m.x, m.y, goes * std::cos(m.way), goes * std::sin(m.way), still, p.kind == PersonRecord::Stands || (p.flags & PersonRecord::Stays), false,
-            still ? 0.0f : m.soon, still ? Point{m.x, m.y} : p.placed ? Point{m.goal.x + p.restX, m.goal.y - 0.5f * p.restY} : Point{m.goal.x + p.asideX, m.goal.y - 0.5f * p.asideY}, m.shown, m.door, p.yields});
+            still ? 0.0f : m.soon, still ? Point{m.x, m.y} : p.placed ? Point{m.goal.x + p.restX, m.goal.y - 0.5f * p.restY} : Point{m.goal.x + p.asideX, m.goal.y - 0.5f * p.asideY}, m.shown, m.door, p.yields,
+            reachOf(g.world->bodies[p.body], p.scale, std::cos(m.yaw), std::sin(m.yaw)), still ? reachOf(g.world->bodies[p.body], p.scale, std::cos(m.yaw), std::sin(m.yaw)) : reachOf(g.world->bodies[p.body], p.scale, m.goalX, m.goalY)});
     }
 
     // ---- at home
@@ -2513,14 +2549,15 @@ namespace
                 // When they are nearest to each other, and where it is from them then.
                 const float vx = f.pace * goX - o.goesX, vy = f.pace * goY - o.goesY, speed = vx * vx + vy * vy;
                 const float when = speed > 100.0f ? std::clamp(-(dx * vx + dy * vy) / speed, 0.0f, kLooks) : 0.0f, x = dx + vx * when, y = dy + vy * when;
-                if (x * x + y * y >= kShoulders * kShoulders)
+                const float room = 0.5f * kShoulders + o.reach.most();
+                if (x * x + y * y >= room * room)
                 {
                     continue;
                 }
                 const float beside = y * goX - x * goY;
                 const bool meets = o.still || o.goesX * goX + o.goesY * goY < -20.0f;
                 const float side = std::abs(beside) > 3.0f ? std::copysign(1.0f, beside) : meets || number < o.who ? -1.0f : 1.0f;
-                const float goes = side * (o.still ? 1.0f : 0.5f) * (kShoulders - std::abs(beside)) / std::max(when, 0.25f);
+                const float goes = side * (o.still ? 1.0f : 0.5f) * (room - std::abs(beside)) / std::max(when, 0.25f);
                 want = std::abs(goes) > std::abs(want) ? goes : want;
             }
             f.slide += (how * std::clamp(want, -most, most) - f.slide) * (1.0f - std::exp(-passed / 0.12f));
@@ -2551,7 +2588,7 @@ namespace
         const auto standsAt = [&](float pace) {
             const auto taken = [&](const Point& at) {
                 return std::any_of(g.passers.begin(), g.passers.end(), [&](const Passer& o) {
-                    return o.who != number && o.shown >= 0.15f && (o.still || o.who < number) && apart(at.x, at.y, {o.x, o.y}) < kShoulders; });
+                    return o.who != number && o.shown >= 0.15f && (o.still || o.who < number) && apart(at.x, at.y, {o.x, o.y}) < 0.5f * kShoulders + o.reach.most(); });
             };
             const float left = f.aims ? apart(f.x, f.y, f.spot) : 0.0f;
             if (!f.aims || (left < 3.0f * kShoulders && taken(f.spot)))
@@ -3308,9 +3345,10 @@ namespace
             const bool wagon = s.person >= kWagons;
             const Person* const p = wagon ? nullptr : &g.world->people[s.person];
             const float x = static_cast<float>((s.now.x - g.sight.x) / zoom) - 0.5f * w, y = static_cast<float>((s.now.y - g.sight.y - 24.0) / zoom) - 0.5f * h;
-            // Its depth: -600..2500 along a view from 1341.6 units away; the ground that far down the screen is nearer.
-            const float down = y * zoom / kAcross;
-            D3DMATRIX projection{unit / w, 0, 0, 0, 0, unit / h, 0, 0, 0, 0, 1.0f / 3100.0f, 0, 2.0f * x / w, -2.0f * y / h, (1941.64f - 2.0f * down) / 3100.0f, 1};
+            // Its depth, as deep as the game's own models are there: the ground that far down the screen is nearer. (With the game's old range, -600 to
+            // 2500, whoever stood below the middle of a taller screen was drawn over a gate in front of him: seen in Porto Vallum, 30/12/2026.)
+            const float down = y * zoom / kAcross, nearest = Resolution::nearest(), deep = Resolution::farthest() - nearest;
+            D3DMATRIX projection{unit / w, 0, 0, 0, 0, unit / h, 0, 0, 0, 0, 1.0f / deep, 0, 2.0f * x / w, -2.0f * y / h, (Resolution::kCamera - nearest - 2.0f * down) / deep, 1};
             proxy->SetTransform(D3DTRANSFORMSTATE_PROJECTION, &projection);
             const uint32_t id = 0x40000000u + s.person;
             const bool stranger = s.person == g.world->stranger;

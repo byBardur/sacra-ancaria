@@ -44,4 +44,12 @@
         {"Of another version of the game: it can't be loaded", "Di un'altra versione del gioco: non si può caricare", "Aus einer anderen Version des Spiels: nicht ladbar", "D'une autre version du jeu : impossible à charger", "De otra versión del juego: no se puede cargar", "Z innej wersji gry: nie da się wczytać", "A játék más verziójából: nem tölthető be", "Из другой версии игры: загрузить нельзя", "Z jiné verze hry: nelze načíst", "De outra versão do jogo: não pode ser carregado", "別のバージョンのセーブです:ロードできません"},
         // Damaged
         {"Damaged: it can't be loaded", "Rovinata: non si può caricare", "Beschädigt: nicht ladbar", "Endommagée : impossible à charger", "Dañada: no se puede cargar", "Uszkodzony: nie da się wczytać", "Sérült: nem tölthető be", "Повреждено: загрузить нельзя", "Poškozená: nelze načíst", "Danificado: não pode ser carregado", "破損しています:ロードできません"},
+        // OthersStay
+        {"The others stay as they are", "Gli altri restano come sono", "Die anderen bleiben, wie sie sind", "Les autres restent telles quelles", "Las demás se quedan como están", "Pozostałe zapisy się nie zmienią", "A többi mentés megmarad", "Остальные сохранения не изменятся", "Ostatní pozice zůstanou beze změny", "Os outros ficam como estão", "ほかのセーブはそのまま残ります"},
+        // OverwriteIt
+        {"Overwrite", "Sovrascrivi", "Überschreiben", "Remplacer", "Sobrescribir", "Nadpisz", "Felülírás", "Перезаписать", "Přepsat", "Substituir", "上書き"},
+        // SaveAsNew
+        {"Save as a new one", "Salva come nuova", "Als neuen speichern", "Nouvelle sauvegarde", "Guardar como nueva", "Zapisz jako nowy", "Mentés újként", "Сохранить как новое", "Uložit jako novou", "Salvar como novo", "新しく保存"},
+        // OldGoes
+        {"The old one goes into the recycle bin.", "Quella vecchia finisce nel cestino.", "Der alte kommt in den Papierkorb.", "L'ancienne ira dans la corbeille.", "La anterior irá a la papelera de reciclaje.", "Stary trafi do kosza.", "A régi a lomtárba kerül.", "Старое попадёт в корзину.", "Stará skončí v koši.", "O antigo vai para a lixeira.", "古いセーブはごみ箱に移動します。"},
     };

@@ -505,6 +505,16 @@ count (`0x1006CB38`), so Granny is single-threaded by design. `[Render] Animatio
 replaces the walk: controls grouped by their target's bone array, groups spread over threads (each group's
 controls in list order), the handle lock/release atomic meanwhile, then the expiry part on the calling thread.
 
+### Granny's door (one thread at a time)
+
+Each of granny.dll's 101 exported functions begins with `lock inc byte ptr [0x1006CB38]` and waits, by reading `dword [0x1006CB38]` over and over, until it is 1; it ends
+with `lock dec byte ptr` of the same. (98 with ebx as the 1, 2 with eax, one with an immediate.) Two threads that come in the same moment both count two and wait for each
+other for ever: neither of them has done anything yet, so neither counts itself out. The same when one waits and the other leaves and comes in again at once. The game calls
+Granny from the thread that draws and from the window's thread: a click that loads the figure of a thing (a rune at the combat master: `0x6D4610` -> `0x4115D0` ->
+GrannyOpenModel, GrannyTransformModel) can meet a frame. Seen by a player on 2026-12-30: "Application Hang", no crash, the log ends in the middle of the game.
+`src/bild/render/granny_lock.cpp` replaces the wait by a `lock cmpxchg` of the count from 0 to 1; the way out stays Granny's. `[Debug] GrannyLock=0` leaves it as it is;
+the tour's `granny N SEC` asks Granny N times for the time on the window's thread while the frames go on: with 0 the game stands still at once, with 1 it never does.
+
 ## UI (`cUI_Control2` / `cUI_Window2` / `cUI_Manager`)
 
 `cUI_Control2` (vtable `0x897488`): `+0x10` flags (bit 0 visible), `+0x24` x, `+0x28` y, `+0x2C`/`+0x2E`
@@ -1032,3 +1042,72 @@ nothing behind them. The pairs, the tiles that let through and where one comes o
 the sectors of the mine, the armoury, the hall and the shrine arm type 355 (`dwarf_skeleton.grn`): that is who was to live there. The falls have the queen of the crabs
 (type 348 at 5789, 6235), the grotto of lights two gargoyles, three robbers and a mage. Who comes riding goes in on foot; his mount waits a few steps aside, for on
 the steps he couldn't reach it without going in again. From outside only who halts on the steps goes in: past the mine and the shrine leads a way.
+
+## Runes at the combat master
+
+`cUI_MasterLotto` (vtable `0x896834`): receiveEvent `0x6D5760`, render `0x6D49A0`, `0x6D5570` shows it, `0x6D3FD0` chooses a rune, `0x6D4250` the arrows, `0x6D4520`
+swaps, `0x6D4610` loads the figures of the four places. Four places at +0x154, 0x114 apart, the object's number at +0xFC of each.
+
+## The weather's calendar
+
+`cWorldView::showWorld` `0x625290`. The table of the region (`0x63CFC0(region)` + 0x18, four entries of 0x1C): kind (u16) at -0x13 (0 rain, 1 fog, 2 snow), shortest and
+longest pause in seconds at -0x11 and -0xD, how long at -9 and -5, how much at -1 and 0. The next one, a float in ms of the clock `0x6413E0` (object `[0xCD7A4C]`: +0x10
+ticks, +0x20 ticks a second): rain `0xAD77B4`, fog `0xAD77B0`, snow `0xAD77B8`; flags `0xAD77AC`; the random numbers are the table `0x95FA84` (256), its index
+`0xAD77C0`. Event 0x24 (vtable `0x890928`), read by `0x419A70`, sets what the world goes towards: WorldState +0x20 rain, +0x178 fog, +0x9158 snow. `Weather::hasten`
+shortens the pauses.
+
+The gust of wind (`0x524D80`-`0x524E80`) makes object 0x33A with effect 0x35 in the color of `groundColor` (`0x41BA00`: WorldState + 0x9DC8 + 4 * (nature / 16)), which is
+nearly black at night: `hookGroundColor` in `world_light.cpp`.
+
+## Numbers of savegames
+
+Event 0xF of `cEngine::receiveEvent` (`0x618090`, at `0x618F6D`): sub 1 loads, sub 2 saves; the number (u16) goes to +0x68, the name to +0x6A. For 0xFFFF the call at
+`0x619010` asks `0x619B80` for the first number without a file (`fopen` of SAVE/GAME%.2d.PAK from 1 to 0x1FD, else 0x1FF). 0x40 in +0x54 then asks the loop (`0x60E549`,
+`0x60E2A0`) to write it with `0x619BF0`, which clears 0xC0. Sacred Gear replaces `0x619B80` by a search of its own in the game's own Save folder: where the savegames are
+kept elsewhere (a way to play of its own) every new one gets the same number, over the last. `Saving::install` retargets the call at `0x619010`.
+The kind of an event is its second virtual function (+4): 2 mouse, 4 keys, 5 answers (0x3A).
+
+The game's savegame window `cUI_Savegame` (vtable `0x8970E4`): `0x71D720` shows it, receiveEvent `0x71D8A0`, commands `0x71CC90` (1 asks whether to write over, 2 saves, 4
+Enter or double click, 5 and 6 load, 7 to 9 delete, 10 reads again, 12 back), `0x71EAA0` reads the folder, `0x71E950` leaves out those of network games (header +0x2C not 0),
+`0x71EFC0` sorts by name; the chosen line +0x156, what it is open for +0x75C (1 to save, 2 to load).
+
+## Arts that last
+
+The statistics (hero + 0x3A8) keep what works on the hero at +0x11A..+0x11E, 32 bytes each: +0 kind, +4 value, +0x18 seconds left, +0x1C the art. `0x562470(stats, dt)`
+counts down (`0x562D1D`; over below 1.2e-7) and ends one with `0x586D80(index)`; for kind 0x28 the value is the shining object, taken away there (`0x5FBDB0`).
+Known arts: vector +0x102, 0x16 bytes each (+4 art, +6 level, +7 what is added, +0xA the time until it can be used again, +0xE its rhythm). Combos +0x10E, 0x26 bytes (+2 four
+arts, +0x12 four levels, +0x1A, +0x1E, +0x22 done), summed up (`0x5813D0`) only when one is made. `0x571080` gives f(level) + (f(level + added) - f(level)) / 2.
+
+What an art looks like is not in that list. `cObject3D` +0x60 says how a model is drawn (the table at `0x44B1B8`, 0x18 ways), +0x68 for how many seconds more, +0x6C a
+number of its own; event 0x109 sets them (+0x14, +0x18 whole seconds, +0x1C; `0x5305E7`), `0x44A520(this, dt)` counts down once a frame. Three of them end in another
+one that comes and goes five times a second for 2 s: 1 (hidden) in 3, 4 (cannot be hurt; five seconds after arriving somewhere) in 5, 7 (skin of stone) in 8. The game
+asks for 1, 2 and 3 alike (`0x54A6D0`: is he hidden) and for 4 and 5 (`0x54A780`), so there the blinking still protects; for 7 and 8 nobody asks (`render/endings`).
+Four systems of particles are tied to who casts them: `cParticleSystem_twister` (vtable `0x8980E4`, goes on in `0x7888E0`: +0x20A4 alive, +0x20A8 age, +0x20B4 0 rises,
+1 turns, 2 unwinds, +0x20C8 how long; unwinding takes 2 s after its time is over), `holyshield` (ends with it), `magicshield` (1 s) and `fireskin` (its last sparks).
+
+## Potions
+
+Drinking is `0x5CAA60`, which sends an event of the creature's (vtable `0x89095C`, +0x14 what, +0x18 how much) to `0x52E590`. Two of them last, as effects of kind 0x21 in
+the list above, with 90 in the place of the art: what 4 the black or violet one (death of the undead, 0.8), what 5 the blue one (mentors, 0.5). Small ones 90, 80, 70, 55
+and 40 s by the difficulty, middling 90, 90, 80, 70, 60, large 90, 90, 90, 90, 75. The others are over at once: red heals, green cures poison, yellow lets the arts come
+back sooner (`0x562470`). Types: black 5168, 5142, 5137; blue 5169, 5143, 5138; green 5170, 5144, 5139; red 5171, 5145, 5140; yellow 5172, 5146, 5141.
+
+## What the light knows of a model (Ancaria)
+
+The world's picture has a second target (RGBA16F) with each model's normal; its alpha says how much of the pixel moves by itself. 1: somebody (all of Granny's models). 0.15
+(`Luce::kStirs`): moves, but is nobody, as leaves and water weeds. In between: the clouds of particles. -1 (`Luce::kSign`): the sign over somebody's head, which stands but
+beats. In the light's shaders it goes on in sevenths, in the alpha of the history: 3 is the sign's alone, 5 the water's (`luce.hlsl`, `mosso`).
+
+A model's depth is not the ground's. The world's projection goes from -600 to 2500 around the middle of the screen, which lies 1341.64 from the camera (`Resolution::kCamera`);
+on a screen higher than 768 lines the range has to grow with height / 768 around that point (`resolution.cpp`), or the heads of the tall ones and the far corners are cut.
+
+## Pictures of the interface
+
+`0x9ECEB0`, 0x54 bytes each from number 0, filled by `0x761580`: +0 the number, +8 the name of the sheet, +0x28 its texture, +0x2C left, top, right, bottom (0 to 1),
++0x4C the size. Bottles of the belt: 175 empty, 176 red, 177 blue, 178 green, 179 black, 180 yellow, 181 the red one lit.
+
+## Picking up, bardings, saved heroes
+
+`0x4EC330` reads PICKUPAUTO (`0x81A4E0`): 0 everything, 1 gold and unique things, 2 gold alone. A barding is of kind 29 (`0x426740`) and lies in the horse's place 0
+(horse + 0x1A4), not in place 1 as `0x54ACC0` says; the mount is the hero's place 18.
+Saved heroes are SAVE\HERO00..07.PAX (header 0x228: +4 class, +8 name; read by `0x61D0F0`, put on their stands by `0x70C4A0(1)`).

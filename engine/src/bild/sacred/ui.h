@@ -22,7 +22,11 @@ namespace Sacred
 
     struct cEvent
     {
+        static constexpr uint32_t mouse = 2, key = 4;       // kind()
+
         uintptr_t vtable;
+
+        uint32_t kind() { return (*reinterpret_cast<uint32_t(__fastcall* const*)(cEvent*)>(vtable + 4))(this); }
     };
 
     // A mouse button event (cEventMouseDown / cEventMouseUp).
@@ -202,8 +206,8 @@ namespace Sacred
             void* _20;
             uint32_t(__fastcall* show)(cUI_Window2* self, void* edx, uint32_t show);    // bool in the low byte
             void* _28[3];
-            void* escape;           // Esc
-            void* enter;            // Enter
+            uint32_t(__fastcall* escape)(cUI_Window2* self);    // Esc, Enter: -> bool, it was for this one
+            uint32_t(__fastcall* enter)(cUI_Window2* self);
             void* _3c[2];
             // (device, ?, ?): blacksmith, merchant, net portraits and the options window draw here.
             uint32_t(__fastcall* render2)(cUI_Window2* self, void* edx, IDirect3DDevice7* device, uint32_t a,
@@ -605,7 +609,7 @@ namespace Sacred
         cUI_Control2* cancel;
         cUI_Control2* ok;
         cUI_Control2* detail[3];        // DETAILLEVEL 0, 1, 2
-        cUI_Control2* pickupAuto[3];    // PICKUPAUTO 0, 1, 2 (gold, gold and uniques, everything)
+        cUI_Control2* pickupAuto[3];    // PICKUPAUTO 0, 1, 2 (everything, gold and uniques, gold)
         cUI_Control2* pickupAnim;       // PICKUPANIM ("Atmospheric Animation")
         cUI_Control2* netFast;          // NETWORK_SPEEDSETTINGS 2 (DSL / cable / LAN)
         cUI_Control2* netSlow;          // NETWORK_SPEEDSETTINGS 1 (modem / ISDN)

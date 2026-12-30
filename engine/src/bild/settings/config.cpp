@@ -486,6 +486,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::debug.caravan = readInt(ini, L"Debug", L"Caravan", Config::debug.caravan);
     Config::debug.awake = readInt(ini, L"Debug", L"Awake", Config::debug.awake);
     Config::debug.look = readInt(ini, L"Debug", L"Look", Config::debug.look);
+    Config::debug.grannyLock = readInt(ini, L"Debug", L"GrannyLock", Config::debug.grannyLock) != 0;
     Config::debug.hour = std::clamp(static_cast<float>(_wtof(readString(ini, L"Debug", L"Hour", L"-1").c_str())), -1.0f, 23.99f);
     Config::debug.hourRuns = std::clamp(static_cast<float>(_wtof(readString(ini, L"Debug", L"HourRuns", L"0").c_str())), 0.0f, 1000.0f);
     Config::debug.original = readInt(ini, L"Debug", L"Original", Config::debug.original) != 0;

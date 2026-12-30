@@ -326,7 +326,9 @@ namespace
     // The taskbar's level-up button lies on the stats window's close button (both absolute 898, 10) and is meant to
     // be covered by it. Moved within the taskbar's frame to where the stats frame puts that spot, the taskbar draws,
     // highlights and hit-tests it there. Only a button still at its original position is moved (createGameWindows
-    // runs again for every game).
+    // runs again for every game), or one that was moved for another size of the windows (resize).
+    int g_levelUpBy[2] = {};
+
     void moveLevelUpButton(cUI_Manager* manager)
     {
         cUI_Taskbar2* taskbar = manager->taskbar();
@@ -337,12 +339,15 @@ namespace
             return;
         }
         cUI_Button2& button = taskbar->levelUpButton;
-        if (button.x != cUI_Taskbar2::levelUpX || button.y != cUI_Taskbar2::levelUpY)
+        const int x = button.x - cUI_Taskbar2::levelUpX, y = button.y - cUI_Taskbar2::levelUpY;
+        if ((x != 0 || y != 0) && (x != g_levelUpBy[0] || y != g_levelUpBy[1]))
         {
             return;
         }
-        button.x += static_cast<int>(std::lround(to->x - from->x));
-        button.y += static_cast<int>(std::lround(to->y - from->y));
+        g_levelUpBy[0] = static_cast<int>(std::lround(to->x - from->x));
+        g_levelUpBy[1] = static_cast<int>(std::lround(to->y - from->y));
+        button.x += g_levelUpBy[0] - x;
+        button.y += g_levelUpBy[1] - y;
         LOG("UI anchor: taskbar level-up button moved to {},{} in the taskbar's frame", button.x, button.y);
     }
 
@@ -390,7 +395,7 @@ namespace
     // explain a window move to that window's frame.
     void __fastcall hookShowHelp(cUI_Manager* manager, void* edx, IDirect3DDevice7* device, uint32_t screen)
     {
-        const bool help = manager->flags & cUI_Manager::helpScreen;
+        const bool help = g_anchored && (manager->flags & cUI_Manager::helpScreen);
         g_origShowHelp(manager, edx, device, screen);
         const size_t index = static_cast<size_t>(static_cast<int16_t>(screen) - 1);
         if (!help || index >= std::size(kHelpWindows))
@@ -476,14 +481,8 @@ namespace
     }
 }
 
-void UiAnchor::install()
+void UiAnchor::resize()
 {
-    if (!UiCanvas::enabled())
-    {
-        return;
-    }
-    // The handlers run whenever the canvas is on, so windows moved at run time (SacredBild_UiSetWindowFrame) have a
-    // frame even without the [UI.Layout] anchoring; the windows' frames stay the canvas then.
     const Frame left = UiCanvas::placed(0.0f, 0.0f), right = UiCanvas::placed(1.0f, 1.0f);
     const bool room = !(std::fabs(left.x) < 0.5f && std::fabs(left.y) < 0.5f && std::fabs(right.x) < 0.5f && std::fabs(right.y) < 0.5f);
     g_anchored = Config::ui.anchor && room;
@@ -502,6 +501,21 @@ void UiAnchor::install()
     {
         LOG("UI anchor: frames reach {:.1f},{:.1f} .. {:.1f},{:.1f} beyond the canvas", left.x, left.y, right.x, right.y);
     }
+    if (cUI_Manager* manager = g_handlersSet ? cUI_Manager::instance() : nullptr)
+    {
+        moveLevelUpButton(manager);
+    }
+}
+
+void UiAnchor::install()
+{
+    if (!UiCanvas::enabled())
+    {
+        return;
+    }
+    // The handlers run whenever the canvas is on, so windows moved at run time (SacredBild_UiSetWindowFrame) have a
+    // frame even without the [UI.Layout] anchoring; the windows' frames stay the canvas then.
+    resize();
     UiWindows::Handlers handlers;
     handlers.frame = &frameOf;
     handlers.receiveEvent = &onEvent;
@@ -509,7 +523,7 @@ void UiAnchor::install()
     handlers.windowsCreated = &onWindowsCreated;
     UiWindows::setHandlers(handlers);
     g_handlersSet = true;
-    if (g_anchored)
+    if (Config::ui.anchor)     // whatever the size is now: it may become a smaller one
     {
         Patch::hook(g_origShowHelp, Addr::cUI_Manager_showHelp, &hookShowHelp, "cUI_Manager::showHelp");
     }

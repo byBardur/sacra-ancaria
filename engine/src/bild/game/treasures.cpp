@@ -31,7 +31,7 @@ namespace
     constexpr float kTile = 53.66563f;          // a tile's edge, in the world's units
     constexpr int kLanguages = 11;
     constexpr int kMost = 3;                    // so many he has at a time
-    constexpr float kFirst = 1.0f / 45.0f, kChance = 1.0f / 260.0f;         // of a drawing, for each he beats: until the first, and from then on
+    constexpr float kFirst = 0.005f, kChance = 0.001f;  // of a drawing, for each he beats: until the first, and from then on. What helps him find things has no part in it
     constexpr float kAnother = 0.35f;           // of one more on a chest's lid
     constexpr float kNear = 900.0f, kNotHere = 70.0f;                       // tiles: how far the place is from where he is
     constexpr size_t kAmong = 5;                // one of the nearest so many

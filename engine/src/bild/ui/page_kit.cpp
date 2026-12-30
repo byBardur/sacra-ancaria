@@ -232,10 +232,10 @@ namespace PageKit
         }
     }
 
-    bool button(int id, float cx, float cy, float w, const std::string& name, bool can)
+    bool button(int id, float cx, float cy, float w, const std::string& name, bool can, bool lit)
     {
         const bool hot = can && kit.drag < 0 && over(cx - w * 0.5f, cy - 17, w, 34);
-        const float warm = warmth(id, hot), light = (can ? 0.88f : 0.62f) + 0.12f * warm, y = cy - 16.6f, x = cx - w * 0.5f;
+        const float warm = warmth(id, hot || lit), light = (can ? 0.88f : 0.62f) + 0.12f * warm, y = cy - 16.6f, x = cx - w * 0.5f;
         const float l = wide(Piece::PlateLeft), r = wide(Piece::PlateRight);
         along(Piece::PlateMiddle, x + l, x + w - r + 2.0f, y, light);
         piece(Piece::PlateLeft, x, y, light);

@@ -236,8 +236,9 @@ namespace DDrawRhi::Luce
     // How much a drawing between two of its pictures (moves.h) counts as something that moves by itself, in the shape's alpha: one seventh, the least
     // luce.hlsl's Accumula tells from nothing. What it leaves behind is gone at once; where all is quiet but for the wind it fades.
     constexpr float kStirs = 0.15f;
-    // The sign over somebody who stands (Device::setSign): its place is known, its light comes and goes.
-    constexpr float kSign = 0.45f;
+    // The sign over somebody who stands (Device::setSign): its place is known, its light comes and goes. Below zero, which nothing else is: a cloud
+    // that covers half of what is behind it must not be taken for one (luce.hlsl, daSe).
+    constexpr float kSign = -1.0f;
     // The last begin() could not make its textures: for want of video memory, most of the time.
     bool starved();
     // The world's target goes: another one may come to stand at its address.

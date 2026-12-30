@@ -1,8 +1,11 @@
 #include "ui/panels/facts_game.h"
+#include "ddrawrhi/device.h"
+#include "ddrawrhi/surface.h"
 #include "game/language.h"
 #include "log.h"
 #include "patch.h"
 #include "sacred/object.h"
+#include "sacred/render.h"
 #include "sacred/text.h"
 #include "settings/config/debug.h"
 #include "sig.h"
@@ -494,6 +497,10 @@ namespace Panels
                 {
                     return Place::None;
                 }
+                if (t.kind == Kind::HorseArmor)
+                {
+                    return Place::Mount;
+                }
                 // Of rings and amulets the first that is free. A weapon is held against the one in the hand, though the other hand may be free.
                 uint32_t slot = slotOf(m_object, t.type, sortOf(t.kind) == Sort::Weapons);
                 slot = slot < 19 ? slot : slotOf(m_object, t.type, true);
@@ -622,6 +629,13 @@ namespace Panels
                 const uint32_t left = hero ? get<uint32_t>(hero + kOther) : 0;
                 const uintptr_t o = left ? object(left) : 0;
                 return ridden ? ridden : o && get<uint32_t>(o + kOther) == get<uint32_t>(hero + kObjectId) ? left : 0;
+            }
+
+            uint32_t barding() override
+            {
+                const uint32_t which = mount();
+                const uintptr_t o = which ? object(which) : 0;
+                return o ? get<uint32_t>(o + kWorn) : 0;        // the first of its places, whatever ENG 0054ACC0 says it goes to
             }
 
             const Thing* horse(uint32_t id) override
@@ -1766,6 +1780,7 @@ namespace Panels
         {
             missing -= extra ? 0 : 1;       // without these the figure of a rune may be missing, no more
         }
+        missing -= Addr::guiImages.address ? 0 : 1;     // and without this the potions that last
         const bool own = Sacred::Addr::g_pObjectManager.address && Sacred::Addr::cObjectManager_hero.address && Sacred::Addr::textResources_instance.address &&
             Sacred::Addr::textResources_get.address && Sacred::Addr::cCreature_horseTip.address && Sacred::Addr::rtDynamicCast.address;
         if (missing || !own)
@@ -1825,6 +1840,16 @@ namespace Panels
         const std::vector<std::vector<int>>& pages = artRows(kind);
         static std::string s_told;
         std::string told;
+        struct Part
+        {
+            int art;
+            float glow, does;   // seconds: the one, and the longest of the rest
+        };
+        constexpr int kGlow = 0x22;
+        std::vector<Part> parts;
+        // Of all the potions two last: the blue one, with which he learns faster, and the black one, which the undead fear. The number in the place of the art is another.
+        constexpr int kPotion = 0x21, kBlack = 4, kBlue = 5, kBlueBottle = 177, kBlackBottle = 179;
+        std::vector<Lasting> potions;
         for (uintptr_t at = range[0]; at < range[1]; at += kEach)
         {
             const float left = get<float>(at + kLeft);
@@ -1833,31 +1858,81 @@ namespace Panels
             {
                 told += Fmt::format(" {}/{}/{}/{:.2f}", id, get<int>(at), get<int>(at + 4), get<float>(at + 0x14)) + (left > 0.0f ? "" : " for good");
             }
+            if (const int which = get<int>(at + 4); get<int>(at) == kPotion && (which == kBlack || which == kBlue))
+            {
+                const int bottle = which == kBlue ? kBlueBottle : kBlackBottle;
+                const auto there = std::find_if(potions.begin(), potions.end(), [&](const Lasting& l) { return l.image == bottle; });
+                if (left > 0.0f && left < 36000.0f)
+                {
+                    Lasting& potion = there == potions.end() ? potions.emplace_back(0, 0.0f, bottle) : *there;
+                    potion.left = std::max(potion.left, left);
+                }
+                continue;
+            }
             if (!(left > 0.0f) || left > 36000.0f || std::none_of(pages.begin(), pages.end(), [&](const std::vector<int>& r) { return std::find(r.begin(), r.end(), art) != r.end(); }))
             {
                 continue;
             }
-            const auto there = std::find_if(out.begin(), out.end(), [&](const Lasting& l) { return l.art == art; });
-            if (there == out.end())
+            const auto there = std::find_if(parts.begin(), parts.end(), [&](const Part& p) { return p.art == art; });
+            Part& part = there == parts.end() ? parts.emplace_back(art, 0.0f, 0.0f) : *there;
+            float& longest = get<int>(at) == kGlow ? part.glow : part.does;
+            longest = std::max(longest, left);
+        }
+        // An art begins in two steps: with the gesture its glow, and when the gesture is done, up to two seconds later, what it is good for. Each lasts as long as
+        // the other, so what shines on the hero goes out with the last of them, and the seconds are those of the second step: from the first on they went 31, 30
+        // and 31 again. An art that is nothing but a glow is told when nothing has come after it for so long.
+        constexpr ULONGLONG kGesture = 2500;
+        struct Glowing
+        {
+            int art;
+            ULONGLONG since;
+        };
+        static std::vector<Glowing> s_glowing;
+        std::erase_if(s_glowing, [&](const Glowing& g) { return std::none_of(parts.begin(), parts.end(), [&](const Part& p) { return p.art == g.art; }); });
+        const ULONGLONG now = GetTickCount64();
+        for (const Part& p : parts)
+        {
+            const auto there = std::find_if(s_glowing.begin(), s_glowing.end(), [&](const Glowing& g) { return g.art == p.art; });
+            const ULONGLONG since = there == s_glowing.end() ? s_glowing.emplace_back(p.art, now).since : there->since;
+            if (p.does > 0.0f || now - since > kGesture)
             {
-                out.push_back({art, left});
-            }
-            else
-            {
-                there->left = std::max(there->left, left);
+                out.push_back({p.art, p.does > 0.0f ? p.does : p.glow});
             }
         }
+        out.insert(out.end(), potions.begin(), potions.end());
         if (told != s_told)
         {
             s_told = told;
             std::string seconds;
             for (const Lasting& l : out)
             {
-                seconds += Fmt::format(" {} for {:.1f} s", l.art, l.left);
+                seconds += Fmt::format(" {}{} for {:.1f} s", l.image ? "bottle " : "", l.image ? l.image : l.art, l.left);
             }
             LOG("Panels: works on the hero (art/what/how much):{}; shown:{}", told, seconds);
         }
         return out;
+    }
+
+    Picture Live::image(int number)
+    {
+        constexpr uintptr_t kEach = 0x54, kTexture = 0x28, kPlace = 0x2C;
+        Picture p;
+        float place[4] = {};
+        const uintptr_t at = Addr::guiImages.address ? Addr::guiImages.address + kEach * static_cast<uintptr_t>(number) : 0;
+        Sacred::cTextureManager* const textures = Sacred::Addr::g_pTextureManager.address ? Sacred::cTextureManager::instance() : nullptr;
+        if (number <= 0 || number >= kImages || !at || get<uint32_t>(at) != static_cast<uint32_t>(number) || !read(at + kPlace, place) || !textures ||
+            !Sacred::Addr::cTextureManager_get.address)
+        {
+            return p;
+        }
+        const uint32_t handle = get<uint32_t>(at + kTexture);
+        const Sacred::cTexture* const texture = handle && handle < 0x10000 ? textures->get(handle) : nullptr;
+        if (DDrawRhi::Surface* const surface = texture && texture->surface ? DDrawRhi::Surface::from(texture->surface) : nullptr)
+        {
+            std::scoped_lock lock(DDrawRhi::Context::lock());
+            p = {surface->texture(), place[0], place[1], place[2], place[3]};
+        }
+        return p;
     }
 
     const void* Live::tabsOfMaster(const void* window)

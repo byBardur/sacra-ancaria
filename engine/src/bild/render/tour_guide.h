@@ -19,6 +19,7 @@
 //                     near (X, Y) in it (0..1)
 //   places N SEC      the same without pictures, at the game's own pace: where the view and the hero are in each, Capture\series.txt
 //   stall MS SEC      a frame that takes so long, as when a place is read from the disk: once (SEC 0) or every so many seconds, until stall 0 0
+//   lose              the graphics card gives the device up, as [Debug] Lose does in the tour without a guide
 //   ends 0|1 SEC      [Render] AnimationEnds is that from here on
 //   idlers 0|1 SEC    [Render] Idlers is that from here on
 //   script HEX...     a line of the game's scripts, byte by byte, given to its interpreter (game/script.h)

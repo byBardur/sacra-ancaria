@@ -259,6 +259,29 @@ namespace Panels
         drawKeeper(source, caravan ? Piece::WandererFace : Piece::Merchant, caravan ? *caravan : source.word(Game::Merchant));
     }
 
+    namespace
+    {
+        constexpr float kKeeperX = 977.0f, kKeeperWide = kPackWide - kKeeperX;
+        constexpr Style kKeeperName = kTitle.at(38.0f, 42.0f).in(kKeeperInk);
+
+        std::vector<std::wstring> nameLines(const std::wstring& name) { return Draw::wrap(name, kKeeperName, kKeeperWide - 40.0f); }
+    }
+
+    void drawCosts(Source& source, int price)
+    {
+        const Hero* hero = source.hero();
+        if (!hero || hero->gold < 0 || price < 0)
+        {
+            return;
+        }
+        const std::wstring* const caravan = Caravan::trades();
+        const float at = 466.0f + 42.0f * static_cast<float>(nameLines(caravan ? *caravan : source.word(Game::Merchant)).size());
+        const std::wstring& costs = source.word(Game::Price);
+        Draw::rule(kKeeperX + 34.0f, at, kKeeperWide - 68.0f);
+        Draw::textCenter(costs, kKeeperX, at + 9.0f, kKeeperWide, Draw::fit(costs, kText.in(Ink::Pale), kKeeperWide - 60.0f));
+        Draw::textCenter(std::to_wstring(price), kKeeperX, at + 40.0f, kKeeperWide, kText.at(40.0f, 46.0f).in(price > hero->gold ? Ink::Red : Ink::Yellow));
+    }
+
     void drawUpperTabs(const Scene& scene, std::initializer_list<const std::wstring*> words, float y)
     {
         drawTabRow(scene.stallTabs, words, y, scene.stall);
@@ -275,15 +298,14 @@ namespace Panels
 
     void drawKeeper(Source& source, Piece face, const std::wstring& name)
     {
-        constexpr float x = 977.0f, y = 14.0f, w = kPackWide - x;
-        constexpr Style style = kTitle.at(38.0f, 42.0f).in(kKeeperInk);
+        constexpr float x = kKeeperX, y = 14.0f, w = kKeeperWide;
         drawColumn(x);
         Draw::piece(face, x + 35.0f, y + 74.0f);
         // "Maestro di combo" takes two lines.
         float at = y + 330.0f;
-        for (const std::wstring& line : Draw::wrap(name, style, w - 40.0f))
+        for (const std::wstring& line : nameLines(name))
         {
-            Draw::textCenter(line, x, at, w, Draw::fit(line, style, w - 40.0f));
+            Draw::textCenter(line, x, at, w, Draw::fit(line, kKeeperName, w - 40.0f));
             at += 42.0f;
         }
         if (const Hero* hero = source.hero(); hero && hero->gold >= 0)

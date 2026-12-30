@@ -111,6 +111,18 @@ namespace
     bool g_settingsWindow = false;
     bool g_handsOver = false;       // this is Sacred.exe, and its copy with four gigabytes of addresses takes its place (FourGb)
 
+    // Who clears the mods of others away deletes SacredBild.ini with them. Without it this would be SacredBild as its author made it: its settings window, Direct3D 9,
+    // no light. The launcher keeps the one that belongs to the mod for its repairs.
+    void settingsBack(const std::wstring& gameDir)
+    {
+        const std::wstring ini = gameDir + L"\\SacredBild.ini", kept = gameDir + L"\\Sacra Ancaria - backup\\new\\SacredBild.ini";
+        if (GetFileAttributesW(ini.c_str()) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND && CopyFileW(kept.c_str(), ini.c_str(), TRUE))
+        {
+            SetFileAttributesW(ini.c_str(), FILE_ATTRIBUTE_NORMAL);
+            LOG("SacredBild.ini was gone: the one of Sacra Ancaria is back, what was chosen in it is not");
+        }
+    }
+
     // What everything else needs: the log, the settings, the dump of a crash, real pixels.
     void open(const std::wstring& gameDir)
     {
@@ -122,6 +134,7 @@ namespace
         {
             LOG("Addresses for the game: {} MB", memory.ullTotalVirtual >> 20);
         }
+        settingsBack(gameDir);
         ConfigFile::load(gameDir);
         CrashDump::install(Instance::active() ? Instance::directory(gameDir) : gameDir, L"SacredBild-crash");
         enableDpiAwareness();

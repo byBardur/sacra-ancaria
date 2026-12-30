@@ -11,8 +11,9 @@ namespace SavesPage
     struct Answer
     {
         enum What { None, Back, Load, Save, Erase } what = None;
-        uint32_t number = 0;            // GAMEnn.PAK; Saving::kFirstFree: a new one
+        uint32_t number = 0;            // GAMEnn.PAK; of Save: the one it takes the place of, 0: none, the others stay
         std::string name;               // to save it by, in the letters of the game (Savegames::codePage)
+        std::string shown;              // the same in UTF-8
     };
 
     // The page can be shown: [UI] SavesPage, Direct3D 12, the pictures.

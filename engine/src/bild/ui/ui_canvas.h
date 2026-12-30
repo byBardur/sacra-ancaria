@@ -15,6 +15,8 @@ namespace UiCanvas
     // Hooks the cursor and the world's mouse reads; call inside a Patch transaction after Resolution::install.
     void install();
     bool enabled();
+    // [UI] Scale is another one now: from the next picture on everything has that size.
+    void resize();
     // The UI manager is in game (not in the menus or leaving them).
     bool inGame();
 

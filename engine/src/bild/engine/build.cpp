@@ -7,6 +7,7 @@
 #include "perf/granny_simd.h"
 #include "perf/fast_inflate.h"
 #include "perf/texture_loader.h"
+#include "render/endings.h"
 #include "render/flights.h"
 #include "render/font_shadow.h"
 #include "perf/read_cache.h"
@@ -26,12 +27,14 @@
 #include "render/idlers.h"
 #include "render/saddle.h"
 #include "render/granny_async.h"
+#include "render/granny_lock.h"
 #include "render/granny_parallel.h"
 #include "render/ground_mesh.h"
 #include "render/ground_quads.h"
 #include "game/beasts.h"
 #include "game/caravan.h"
 #include "game/doors.h"
+#include "game/saving.h"
 #include "game/treasures.h"
 #include "game/lost_quest.h"
 #include "game/script.h"
@@ -160,6 +163,7 @@ void Sacred::installHooks()
 {
     D3DStats::setTiming(Config::debug.d3dStats);
     FileCache::install();
+    GrannyLock::install();
     GrannyAsync::install();
     Saddle::install();          // after it: it takes the imports as they are now
     GroundMesh::install();     // its own transaction first: its renderTileRow hook runs inside Resolution's
@@ -180,6 +184,7 @@ void Sacred::installHooks()
     WorldLabels::install();
     OptionsScreen::install();
     SavesScreen::install();
+    Saving::install();
     Movie::install();
     FastInflate::install();
     TextureLoader::install();
@@ -203,6 +208,7 @@ void Sacred::installHooks()
     Caravan::install();
     Mounts::install();
     Flights::install();
+    Endings::install();
     if (Patch::commit())
     {
         LOG("Game hooks installed");

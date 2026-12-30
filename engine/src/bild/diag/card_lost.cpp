@@ -415,6 +415,42 @@ namespace
 
     constexpr char kAfterFall[] = "The run before fell inside the graphics driver";
 
+    // How carefully the card is used is in SacredBild.ini ([DDraw] Careful), and here too: who clears the mods of others away deletes that file with them, the launcher
+    // writes a new one, and a card that had gone on for hours stopped again within two minutes.
+    std::wstring g_known;
+
+    void remember(const std::string& log)
+    {
+        constexpr std::string_view kAdapter = "adapter ";
+        const size_t at = log.find(kAdapter);
+        const size_t end = at == std::string::npos ? at : log.find(" (", at);
+        if (end != std::string::npos && end - at < 120)
+        {
+            const std::string name = log.substr(at + kAdapter.size(), end - at - kAdapter.size());
+            WritePrivateProfileStringW(L"Card", L"Name", std::wstring(name.begin(), name.end()).c_str(), g_known.c_str());
+        }
+        WritePrivateProfileStringW(L"Card", L"Careful", std::to_wstring(Config::ddraw.careful).c_str(), g_known.c_str());
+    }
+
+    // A SacredBild.ini that says nothing of it is a new one; a 0 in it is somebody's own wish.
+    void asBefore()
+    {
+        const std::wstring& ini = ConfigFile::path();
+        wchar_t said[8] = {};
+        GetPrivateProfileStringW(L"DDraw", L"Careful", L"", said, static_cast<DWORD>(std::size(said)), ini.c_str());
+        const int known = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Card", L"Careful", 0, g_known.c_str())), 0, 2);
+        if (!said[0] && known)
+        {
+            Config::ddraw.careful = known;
+            WritePrivateProfileStringW(L"DDraw", L"Careful", std::to_wstring(known).c_str(), ini.c_str());
+            LOG("This graphics card has stopped before: it is used carefully, step {}, although SacredBild.ini is a new one", known);
+        }
+        else if (Config::ddraw.careful > known)     // from a version that did not keep it here
+        {
+            WritePrivateProfileStringW(L"Card", L"Careful", std::to_wstring(Config::ddraw.careful).c_str(), g_known.c_str());
+        }
+    }
+
     // At once to the next way: a game that does not open is not opened a third and a fourth time.
     void afterFall(const std::wstring& gameDir)
     {
@@ -446,6 +482,8 @@ void CardLost::startAfter(const std::wstring& gameDir)
     {
         return;
     }
+    g_known = gameDir + L"\\remaster\\scheda.ini";
+    asBefore();
     DDrawRhi::Context::whenLost(&lost);
     // A run that never got to drawing says nothing: Steam starts the exe twice, and the settings window can be closed.
     for (const wchar_t* name : {L"SacredBild.prev.log", L"SacredBild.prev2.log"})
@@ -464,12 +502,14 @@ void CardLost::startAfter(const std::wstring& gameDir)
                 Config::ddraw.careful = step;
                 WritePrivateProfileStringW(L"DDraw", L"Careful", std::to_wstring(step).c_str(), ConfigFile::path().c_str());
             }
+            remember(log);
             Rhi::PipelineCache::forget();
             return;
         }
         if (fellInDriver(log))
         {
             afterFall(gameDir);
+            remember(log);
             return;
         }
         if (log.find("RHI: Direct3D 12 on ") != std::string::npos)

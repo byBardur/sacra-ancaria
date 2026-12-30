@@ -948,8 +948,11 @@ namespace
         const bool inside = !luce ? false : (record[8] & 8) != 0 && mask != 0
             ? (mask & 1) == 0 && !(what && what->what & Drawing::Shell && Opened::staysInView(index, placeX, placeY)) && !Opened::roofless(index, placeX, placeY)
             : Opened::guest(index, placeX, placeY);
+        // An open door. That of a tent is a piece of its own, the shadow over the ground behind it: to the light it is that ground.
+        Panes::Door way{};
+        const bool leads = what && Panes::door(index, way), shade = leads && way.sill <= 0.0f && way.wall <= 0.0f;
         float up = 0.0f;
-        const bool planks = inside && Opened::floor(index, up), flat = descFlags & 4 || planks || (what && what->what & Drawing::Floor);
+        const bool planks = inside && Opened::floor(index, up), flat = descFlags & 4 || planks || shade || (what && what->what & Drawing::Floor);
         if (planks && up >= 0.0f)
         {
             g_storey = {up, Moves::frame()};
@@ -997,7 +1000,7 @@ namespace
         const float level = row - (meets ? falls - line : storey);
         const uint32_t mark = !luce ? 0u : WorldLight::mark(
             flat ? inside ? WorldLight::Kind::Room : what && what->what & Drawing::Shaped ? WorldLight::Kind::Cliff
-                : house ? WorldLight::Kind::Deck : WorldLight::Kind::Flat
+                : house && !shade ? WorldLight::Kind::Deck : WorldLight::Kind::Flat
             : inside ? static_cast<WorldLight::Kind>(static_cast<uint32_t>(stands) + static_cast<uint32_t>(WorldLight::Kind::Inside)) : stands, lowest < 1e8f ? lowest : level, lowest, line,
             what ? volumeOf(index, *what, house) : 0);
         // A wall of a room is drawn in many pieces, and to the light it is one: each has the line where the floor meets it, from corner to corner of
@@ -1057,7 +1060,7 @@ namespace
         }
         // The windows and open doors of a house: each has its own light, or none.
         Panes::Pane panes[Panes::kMost];
-        const size_t glazed = what && (house || inside) && !shines ? Panes::of(index, placeX, placeY, panes) : 0;
+        const size_t glazed = what && (house || inside || leads) && !shines ? Panes::of(index, placeX, placeY, panes) : 0;
         if (what && count)
         {
             float room = 1.0f;
@@ -1067,10 +1070,10 @@ namespace
             }
             WorldLight::drawn(*what, box[0] / z + cx, box[1] / z + cy, box[2] / z + cx, box[3] / z + cy, level,
                 (descFlags & 4) != 0, room, inside ? Opened::staysIn(placeX, placeY) : 0);
-            if (Panes::Door d; glazed && Panes::door(index, d) && d.pane < glazed)
+            if (leads && way.pane < glazed)
             {
-                WorldLight::doorway((box[0] + d.x0) / z + cx, (box[1] + d.y0) / z + cy, (box[0] + d.x1) / z + cx, (box[1] + d.y1) / z + cy,
-                    d.height / z, d.sill / z, d.wall / z, 1.0f - panes[d.pane].dark);
+                WorldLight::doorway((box[0] + way.x0) / z + cx, (box[1] + way.y0) / z + cy, (box[0] + way.x1) / z + cx, (box[1] + way.y1) / z + cy,
+                    way.height / z, way.sill / z, way.wall / z, 1.0f - panes[way.pane].dark);
             }
         }
         uint32_t plant = what && !house && !inside && !depth ? WorldLight::bends(index) : 0;

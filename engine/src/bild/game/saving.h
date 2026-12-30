@@ -5,7 +5,13 @@
 // The game's own way to write a savegame, asked for from here as its savegame window asks for it. On the game's thread.
 namespace Saving
 {
-    constexpr uint32_t kFirstFree = 0xFFFF;     // instead of a number: the first there is no savegame of
+    constexpr uint32_t kFirstFree = 0xFFFF;     // instead of a number: one there is no savegame of (unused)
+
+    // The game asks here for the number of a new savegame, too.
+    void install();
+    // A number there is no file of, above the highest the player has: nothing is ever written over, and one in the recycle bin can come back to its own place.
+    // 0: there is none left.
+    uint32_t unused();
 
     // Why the world cannot be saved now; null: it can.
     const char* refusal();

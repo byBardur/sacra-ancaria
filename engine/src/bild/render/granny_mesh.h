@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <vector>
 
 // Granny 1.x meshes as granny.dll's deform routine (FUN_1001e660) sees them: bind-pose vertices, bone bindings with
@@ -59,6 +60,9 @@ namespace GrannyMesh
         uint32_t* normalsOut, uint32_t doNormals, uint32_t normalize);
 
     // Code in the loaded granny.dll by signature (`offset` bytes into the match), 0 if not found (logged with `who`).
+    // The code of granny.dll as it lies in memory; empty: it isn't loaded.
+    std::span<uint8_t> code();
+
     uintptr_t find(const char* who, const char* what, const char* pattern, uint16_t offset);
     // The target of the `call rel32` at `site`, 0 if there is none.
     uintptr_t callTarget(uintptr_t site);

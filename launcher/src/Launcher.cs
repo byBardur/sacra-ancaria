@@ -109,7 +109,7 @@ namespace SacraAncaria
                 {
                     engine = new Engine(m, game) { Log = log }; log(GameExe.Of(m, game).Say()); if (engine.Exe() == null) log("beside it: " + GameExe.Beside(game));
                     if (engine.Finish()) { engine = new Engine(m, game) { Log = log }; notes.Add("finished"); }
-                    if (Playable && !engine.Running()) { try { Mods.Settle(game, log); Languages.Settle(engine); engine.Ways(); notes.AddRange(engine.Notes); } catch (Exception e) { log(e.ToString()); } string g = game; Task.Run(() => { try { Mods.Mark(g, log); var l = Mods.Altered(g); Later(() => { if (game == g) { altered = l; if (!busy) Words(); } }); } catch (Exception e) { log(e.ToString()); } }); }
+                    if (Playable && !engine.Running()) { try { engine.Back(); } catch (Exception e) { log(e.ToString()); } try { Mods.Settle(game, log); Languages.Settle(engine); engine.Ways(); notes.AddRange(engine.Notes); } catch (Exception e) { log(e.ToString()); } string g = game; Task.Run(() => { try { Mods.Mark(g, log); var l = Mods.Altered(g); Later(() => { if (game == g) { altered = l; if (!busy) Words(); } }); } catch (Exception e) { log(e.ToString()); } }); }
                     if (mem.game != game) { mem.game = game; if (Home.There) Home.Save(mem); }
                     mode = Modes.Get(game); Letters(game); log("game: " + game + ", " + engine.Phase + (engine.ByHand ? ", by hand" : "") + ", " + mode);
                 }
@@ -254,7 +254,7 @@ namespace SacraAncaria
             scene = Scene.Starting; busy = true; stop = null; Show(); bool there = false; int gone = 0;
             try
             {
-                await Task.Run(() => { Copies.Make(game, log); Modes.Set(game, mode, log); engine.Fit(); }); var asked = DateTime.UtcNow; Play.Start(game);
+                await Task.Run(() => { Copies.Make(game, log); Modes.Set(game, mode, log); engine.Back(); engine.Fit(); }); var asked = DateTime.UtcNow; Play.Start(game);
                 for (int i = 0; i < 2 * Patience && !there && gone < 24 && !leaving; i++) { await Task.Delay(250); there = engine.Running(); if (Play.Came(game, asked)) gone++; }      // six seconds: Steam may start it twice
             }
             catch (Exception e) { log(e.ToString()); }

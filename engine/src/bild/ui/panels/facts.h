@@ -191,7 +191,9 @@ namespace Panels
         uint32_t wielded();
         // In what the game says of a bonus it puts two of its words one behind the other, "Physical Spell", which few languages do: ours, with the shield of its kind.
         void setRight(std::vector<Line>& lines);
-        // What such a thing is held against: what he has on in its place, for a weapon the one he wields. Null: nothing.
+        // What his mount wears, 0: nothing, or he has none. The game puts it where the hero has his armour (ENG 0054ACC0).
+        virtual uint32_t barding() { return 0; }
+        // What such a thing is held against: what he has on in its place, for a weapon the one he wields, for barding his mount's. Null: nothing.
         const Thing* rival(const Thing& thing);
         // The rings, or the amulets, he wears: such a thing takes the place of any of them. None for other things.
         std::vector<const Thing*> rivals(const Thing& thing);

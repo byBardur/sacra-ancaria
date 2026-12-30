@@ -89,6 +89,11 @@ namespace Panels
 
     const Thing* Source::rival(const Thing& t)
     {
+        if (t.kind == Kind::HorseArmor)
+        {
+            const uint32_t on = barding();
+            return on ? thing(on) : nullptr;
+        }
         const Place place = placeOf(t);
         const bool weapon = t.kind == Kind::Weapon;
         const uint32_t there = place == Place::None ? 0 : wornAt(place);

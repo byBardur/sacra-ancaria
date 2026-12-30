@@ -252,16 +252,20 @@ namespace Panels::Cards
 
         const wchar_t* useWord(const Thing& t)
         {
-            return Words::of(sortOf(t.kind) == Sort::Weapons ? Word::Wield : Word::PutOn);
+            return Words::of(t.kind == Kind::HorseArmor ? Word::PutOnMount : sortOf(t.kind) == Sort::Weapons ? Word::Wield : Word::PutOn);
         }
 
         // The price of a thing, and what stays of the hero's gold.
         void priceLines(Source& source, const Thing& t, bool buys, float x, float y, float w)
         {
-            constexpr Style large = kText.at(33.0f, 38.0f).in(Ink::Amber);
+            // Large, and red where the gold isn't enough, as the game wrote it: at the foot of a long card it was overlooked.
+            const Hero* hero = source.hero();
+            const bool lacks = hero && hero->gold >= 0 && hero->gold < t.price;
+            const Style large = kText.at(42.0f, 48.0f).in(lacks ? Ink::Red : Ink::Yellow);
             const std::wstring price = source.word(Game::Price) + L" " + std::to_wstring(t.price);
-            Draw::text(price, x + 30.0f, y + 10.0f, large);
-            if (const Hero* hero = source.hero(); hero && hero->gold >= 0)
+            Draw::fill(x + 26.0f, y + 1.0f, w - 52.0f, 53.0f, lacks ? 0x2CFF5030 : 0x26FFC850);
+            Draw::text(price, x + 30.0f, y + 3.0f, large);
+            if (hero && hero->gold >= 0)
             {
                 const int left = hero->gold - t.price;
                 const std::wstring s = Words::with(left >= 0 ? Word::GoldLeft : Word::GoldShort, std::to_wstring(hero->gold), std::to_wstring(std::abs(left)));
@@ -707,7 +711,9 @@ namespace Panels::Cards
         const bool pairs = Panels::worn(t.kind) && t.usable;
         const Thing* const other = pairs ? source.rival(t) : nullptr;
         const std::vector<const Thing*> all = pairs && other ? source.rivals(t) : std::vector<const Thing*>();
-        const Sides sides = {Words::of(where), Words::of(Word::Worn), Words::of(Word::NothingWorn), true, {}, {}, true};
+        const bool his = t.kind == Kind::HorseArmor;     // beside what his mount wears
+        const Sides sides = {Words::of(where), Words::of(his ? Word::YourMount : Word::Worn),
+            Words::of(his && !source.horse(0) ? Word::NoMount : Word::NothingWorn), true, {}, {}, true};
         const auto draw = [&](float x, float y, float w, bool measure) {
             return all.size() > 1 ? several(source, t, all, where, x, y, w, measure) : pairs ? pair(source, t, other, where, sides, x, y, w, measure) : alone(source, t, where, says, x, y, w, measure);
         };

@@ -1,16 +1,21 @@
 // A savegame by the game's own hand (saving.h).
 #include "game/saving.h"
+#include "engine/sacred_addr.h"
 #include "game/files.h"
+#include "game/savegames.h"
 #include "render/frame_hooks.h"
 #include "log.h"
+#include "patch.h"
 #include "sacred/engine.h"
 #include "sacred/object.h"
 #include "sacred/ui.h"
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 
 using namespace Sacred;
 
@@ -36,7 +41,30 @@ namespace
     constexpr uint32_t kSaving = 0xC0, kQueuedLoad = 0x200, kBusy = 0x2C0;       // of the engine's flags: asked for / being written, and loading
     constexpr size_t kSlot = 0x68;                          // uint16 in the engine: the number it writes
 
+    constexpr uint32_t kOwn = Savegames::kAuto - 1, kHighest = 0x7FFE;           // the player's numbers; the game sorts them as signed words
+
     cEngine* g_engine = nullptr;
+
+    // Only when Windows says that there is no such file. (The game took every number whose file it could not open: also one that something held.)
+    bool isFree(uint32_t number)
+    {
+        if (GetFileAttributesA(Saving::file(number).c_str()) != INVALID_FILE_ATTRIBUTES)
+        {
+            return false;
+        }
+        const DWORD why = GetLastError();
+        return why == ERROR_FILE_NOT_FOUND || why == ERROR_PATH_NOT_FOUND;
+    }
+
+    // In the place of ENG 00619B80, which looks for the first free number up to 509 and says 511 for ever when they are all taken. The engine asks when it was
+    // given none: the game's own savegame window for a new one, and its scripts. (Sacred Gear replaces that function by one that looks in the game's own
+    // folder, wherever this way to play keeps its savegames: every new one went to the same number, over the last.)
+    uint32_t __fastcall hookFirstFree(void*, void*)
+    {
+        const uint32_t n = Saving::unused();
+        LOG("Saving: a number for a new savegame: {}", n);
+        return n ? n : kHighest + 1;
+    }
 
     const char* reason(bool loading)
     {
@@ -96,8 +124,52 @@ const char* Saving::refusal()
     return reason(false);
 }
 
+void Saving::install()
+{
+    if (!Addr::saveFirstFreeCall || !Patch::redirectCall(Addr::saveFirstFreeCall, reinterpret_cast<const void*>(&hookFirstFree)))
+    {
+        LOG("Saving: the game looks for free numbers itself");
+    }
+}
+
+uint32_t Saving::unused()
+{
+    const std::string one = file(1);
+    uint32_t highest = 0;
+    WIN32_FIND_DATAA found;
+    const HANDLE h = FindFirstFileA((one.substr(0, one.find_last_of("\\/") + 1) + "GAME*.PAK").c_str(), &found);
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            const uint32_t n = static_cast<uint32_t>(std::strtoul(found.cFileName + 4, nullptr, 10));
+            highest = n <= kOwn ? std::max(highest, n) : highest;
+        } while (FindNextFileA(h, &found));
+        FindClose(h);
+    }
+    for (uint32_t n = highest + 1; n <= kOwn; ++n)
+    {
+        if (isFree(n))
+        {
+            return n;
+        }
+    }
+    for (uint32_t n = 1; n <= kHighest; ++n)
+    {
+        if ((n <= kOwn || n > Savegames::kAutoLast) && isFree(n))
+        {
+            return n;
+        }
+    }
+    return 0;
+}
+
 const char* Saving::ask(uint32_t number, const char* name, bool picture, bool anyWindow)
 {
+    if (number == kFirstFree && !(number = unused()))
+    {
+        return "there is no free number";
+    }
     return send(kSave, number, name, picture, anyWindow);
 }
 

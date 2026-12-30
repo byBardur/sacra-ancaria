@@ -524,6 +524,16 @@ namespace SacraAncaria
         // again from the mod's own, in the folder of that mode, which comes first of all. If one of them does not take the beasts, they are in none: the mods count more, and the
         // player is told (Plain). It is done when that mode is the chosen one, and again when the mods change; the second time there is nothing to do.
         public bool Plain { get { return st != null && st.plain; } }
+        // SacredBild.ini is gone: who clears the mods of others away deletes it with them. Without it the game would be SacredBild as its author made it: its own settings
+        // window, Direct3D 9, no light. It comes back as the mod brought it, with the language that was chosen here.
+        public void Back()
+        {
+            const string f = "SacredBild.ini"; if (st == null || st.phase != "installed" || st.Find(f) == null || File.Exists(G(f)) || !File.Exists(Fresh(f))) return;
+            string[][] force; if (!M.force.TryGetValue(f, out force)) force = new string[0][];
+            using (Alone()) { Util.WriteAll(G(f), Ini.Latin.GetBytes(Choices(f, Ini.Latin.GetString(Util.Read(Fresh(f))), force))); st.Find(f).sha = "written"; Save(); }
+            Log(f + " was gone: it is back as it came"); Languages.Settle(this);
+        }
+
         public void Fit(bool again = false)
         {
             if (st == null || st.phase != "installed" || Modes.Get(Game) != Modes.NewOwn || !HasNew) return; string folder = Modes.Folder(Modes.NewOwn);

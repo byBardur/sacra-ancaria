@@ -558,9 +558,16 @@ bool Overlay::isOpen()
 
 bool Overlay::message(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
 {
-    if (!isOpen() || !isInput(message))
+    // The letter of a key comes after the key, and that may have closed the screen: the game would take the letter for its own.
+    static bool s_key = false;                  // the last key was the screen's; the window's thread only
+    const bool ours = isOpen() && isInput(message);
+    if (message == WM_KEYDOWN || message == WM_SYSKEYDOWN)
     {
-        return false;
+        s_key = ours;
+    }
+    if (!ours)
+    {
+        return s_key && (message == WM_CHAR || message == WM_SYSCHAR || message == WM_DEADCHAR);
     }
     if (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST && message != WM_MOUSEWHEEL && message != WM_MOUSEHWHEEL)
     {

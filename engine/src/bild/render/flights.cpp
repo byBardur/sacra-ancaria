@@ -4,6 +4,9 @@
 #include "engine/sacred_addr.h"
 #include "log.h"
 #include "patch.h"
+#include "controller/ui_nav.h"
+#include "render/world_light.h"
+#include "settings/config/debug.h"
 #include "settings/config/render.h"
 #include "sig.h"
 
@@ -103,6 +106,7 @@ namespace
     {
         std::unordered_map<const System*, Trail> trails;
         std::vector<Kept> kept;
+        std::vector<float> were;    // the alphas of a system that is drawn thinner
         double swept = 0.0;
     } g;
 
@@ -233,14 +237,44 @@ namespace
         }
     }
 
+    // How much of a system's particles is left in the light. The dust of the mage's gust was laid over the game's flat picture as thick as smoke, and
+    // whoever stood in it was gone for a second. In the light it is worse: it only gives its color to what is behind it, which keeps its own shape, so
+    // people turn into figures of wax, and at night a fire nearby lights all of it (Marco, 30/12/2026). Who fights in it is to be seen.
+    float leftOf(const System& system)
+    {
+        static std::unordered_map<const void*, float> known;
+        const auto [it, fresh] = known.try_emplace(system.vtable, 1.0f);
+        if (fresh)
+        {
+            const std::string name = UiNav::className(&system);
+            it->second = name == "cParticleSystem_windstrike" ? 0.30f : 1.0f;
+            if (Config::debug.uiTrace)
+            {
+                LOG("Flights: {} is drawn, {:.2f} of it in the light", name, it->second);
+            }
+        }
+        return it->second;
+    }
+
     void __fastcall hookDraw(void* manager, void* edx, void* device, uint32_t slot, const void* matrix)
     {
-        System* const* const systems = Config::render.smoothFlights ? *reinterpret_cast<System* const* const*>(static_cast<const uint8_t*>(manager) + kSystems) : nullptr;
+        System* const* const systems = *reinterpret_cast<System* const* const*>(static_cast<const uint8_t*>(manager) + kSystems);
         System* const system = systems ? systems[slot & 0xFFFF] : nullptr;
+        const float left = system && WorldLight::active() ? leftOf(*system) : 1.0f;
         g.kept.clear();
-        if (system)
+        g.were.clear();
+        for (const Particle* p = system && left < 1.0f ? system->first : nullptr; p && p < system->end; ++p)
+        {
+            g.were.push_back(p->alpha);
+        }
+        if (system && Config::render.smoothFlights)
         {
             even(*system);
+        }
+        for (size_t i = 0; i < g.were.size(); ++i)
+        {
+            // All of it comes out of the one who casts it, a hundred clouds in one place: there each is thinner still.
+            system->first[i].alpha *= left * (0.2f + 0.8f * smooth(30.0f, 170.0f, (system->first[i].place - system->place).length()));
         }
         g_origDraw(manager, edx, device, slot, matrix);
         for (const Kept& k : g.kept)
@@ -248,7 +282,12 @@ namespace
             k.which->place = k.place;
             k.which->alpha = k.alpha;
         }
+        for (size_t i = 0; i < g.were.size(); ++i)
+        {
+            system->first[i].alpha = g.were[i];
+        }
         g.kept.clear();
+        g.were.clear();
     }
 }
 

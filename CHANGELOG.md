@@ -1,5 +1,32 @@
 # Changes
 
+## 0.9.8.1, beta
+
+The same in all four ways to play:
+
+- **A new savegame never lands on another one.** The game looks for the first free number itself, and a mod that is loaded beside this one (Sacred Gear) replaces that search by one of its own, which looks in the folder of the 2004 game: where the savegames are kept elsewhere it gave the same number every time, and every "New savegame" went over the last. The number is found here now, always past the highest. Choosing an old savegame asks: write over it, or save as a new one, which is the button that is lit. What is written over goes to the recycle bin of Windows, once the new file is there and whole.
+- **The page of the savegames stays.** If the game stood still for a moment while it was open, or the Options had just been closed, the window of 2004 came up in its place, with everything in it. The page comes back now, with what was typed.
+- **Automatic saves come when they are due** (`[Game] AutoSave`). They waited for a moment without enemies, which in a long fight never came: ten minutes, then an hour with nothing. After two minutes of waiting they do not ask the hero to stand still any more, after five they come in a fight, too, unless he is close to death. Three are kept for every hero, instead of three for all of them, and a savegame of yours is never among those that take turns.
+- **Ctrl and a click on a rune can no longer freeze the game.** The model library of 2004 (`granny.dll`) lets one thread in at a time, with a counter that does not hold when two come at the same moment: each waits for the other for good. It could happen with any click that brings a new figure while another is being drawn. The 101 places where a thread goes in have a proper lock now; outside the game the old one hangs within a second, the new one has done 570 million rounds.
+- **Whoever moves, walks.** Townsfolk, soldiers, robbers, monsters and whoever follows the hero kept the movement of someone standing for a moment too long, and glided, or went backwards. Of 383 stretches measured 48 were wrong; of 382 now, 2.
+- **Whoever is slim casts a shadow again** in the new light: the hero, townsfolk, soldiers, most enemies. The light keeps how thick a creature is in the same number that says whether something stands in a room, and since 0.9.8 a person's thickness fell on the mark of a room, whose shadows nobody outside is to see. A horse, a unicorn or a dragon is thick enough and kept its own. Whoever stands in a house that is open is marked for it now, and no longer by chance.
+- **Open doors and gates** no longer cover the half of whoever stands before them.
+- **Doors, chests and whoever stands still** kept changing their brightness in jumps while the view went on, on graphics cards that make 30 to 40 pictures a second: the light took them for things that move, and made them anew from half its pictures. Measured on the open door of a tavern, 4.5 steps of 255 from one picture to the next before, 0.1 now.
+- **What stands still is at rest on slow graphics cards, too.** Where the world is drawn smaller than it is shown (`[Render] LuceSize` under 100) the pictures of the last two seconds were put together: 120 at sixty a second, but only fifty at 26, and everything quivered twice as much. Now they are those of 5.3 seconds, and never more than 137. The edges of posts and fences were made crisper by the measure of the ground in one picture and by that of things in the next: there is one measure for both now. Points that change by more than one step of 255 from picture to picture, standing still in the square of Bellevue at 26 pictures a second: 1.4% before, 0.16% now.
+- **The flocks**: sheep left and entered their pen through one and the same point, one inside the other. Each has its own lane and its own turn, and room to lie down.
+- **What the townsfolk say** is written anew, in eleven languages: 280 lines, shorter and plainer.
+- **The seconds beside the portrait** (`[UI] Lasting`) start when the art takes effect and no longer at the click. Two things went on for two seconds after the art was over, the Battle Mage's Whirlwind and the blinking of his Stoneskin: they end with it. The Potion of Mentors and the Potion of Undead Death stand there, too, each with its bottle.
+- **At the merchant** the price stands out on the card, in red if the gold is not enough. A **barding** is compared with the one the mount wears, not with the hero's own armor.
+- **Options**: the size of the interface changes at once, not from the next start on. *Collect* had everything and gold the wrong way round.
+- **The weather** changes more often: rain, fog and snow pause for six tenths of the time they did.
+- **Light comes out of the tents** in the evening: nine of the thirteen, the other four have no lamp. Where a door shows the floor behind it the light begins there already, without a straight line on the threshold.
+- **The Battle Mage's Gust of Wind** takes the color of the ground as it is lit, and is lighter: in the desert at night it was a yellow patch with black edges that hid everything.
+- **The care for a graphics card that has stopped once** (`[DDraw] Careful`) is remembered in `remaster/scheda.ini` as well, by the name of the card. If `SacredBild.ini` is lost, the game and the launcher put back the one of Sacra Ancaria. The save that is made when the card stops works with Sacred Gear, too.
+
+In *Sacra Ancaria* and *Sacra Ancaria MOD*:
+
+- **Drawings of buried treasure** are rarer: 0.5% for the first, 0.1% for each one after it, and the hero's bonus for finding things no longer counts.
+
 ## 0.9.8, beta
 
 The same in all four ways to play:

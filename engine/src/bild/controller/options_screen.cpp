@@ -433,7 +433,7 @@ namespace
         sliderRow(l.mapAlpha, o.mapAlpha, "##mapAlpha");
         heading(l.collectTitle);
         ImGui::Checkbox((l.anim + "##anim").c_str(), &o.pickupAnim);
-        radioRow(l.collect, o.pickupAuto, {&l.gold, &l.uniques, &l.everything}, "collect");
+        radioRow(l.collect, o.pickupAuto, {&l.everything, &l.uniques, &l.gold}, "collect");
         heading(l.other);
         ImGui::Checkbox((l.follow + "##follow").c_str(), &o.autoTrack);
         ImGui::Checkbox((l.autosave + "##autosave").c_str(), &o.autosave);

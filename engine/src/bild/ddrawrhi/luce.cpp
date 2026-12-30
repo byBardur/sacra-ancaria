@@ -1815,9 +1815,11 @@ namespace DDrawRhi::Luce
             o.unione[3] = 1.0f / (whole ? std::clamp(0.4f / std::clamp(passed, 0.001f, 0.1f), 16.0f, 48.0f) : 8.0f);
             if (pixel < 1.0f)
             {
-                // All the places the frames look in, or half of them when they are brought over by parts of a pixel.
+                // All the places the frames look in, several times over, or half of them when they are brought over by parts of a pixel. A card that needs
+                // the world drawn smaller shows few frames a second: with two seconds of them (up to 0.9.8) that were some fifty, and everything that
+                // stood still quivered twice as much as at sixty.
                 const float all = static_cast<float>(places(pixel));
-                o.unione[3] = 1.0f / (whole ? std::clamp(2.0f / std::clamp(passed, 0.001f, 0.1f), all, 137.0f) : std::max(0.5f * all, 8.0f));
+                o.unione[3] = 1.0f / (whole ? std::clamp(5.3f / std::clamp(passed, 0.001f, 0.1f), all, 137.0f) : std::max(0.5f * all, 8.0f));
             }
             o.uscita[0] = static_cast<float>(g.shown.width);
             o.uscita[1] = static_cast<float>(g.shown.height);

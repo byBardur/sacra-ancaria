@@ -9,8 +9,10 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <thread>
 
 namespace
 {
@@ -18,8 +20,14 @@ namespace
     // PC's at 0x5C (year, month, day, day of week, hour, minute, second, ms; int32 each); at 0x100 the parts, 12 bytes each: kind, place, size.
     constexpr size_t kHeader = 0x100;
     constexpr uint8_t kVersion = 0x1B;                      // the game loads no other (ENG 0071CD8E)
+    constexpr size_t kNetwork = 0x2C;                       // not 0: a network game's, which the game lists only there (ENG 0071E950)
     constexpr uint32_t kName = 0x83, kPicture = 0x93, kHero = 0xC3, kMostParts = 4096;
     constexpr int kFirstDay[3] = {1370, 2, 14};             // every hero's
+    constexpr const char* kAutomatic[] = {"Autosave", "Salvataggio automatico", "Automatisch gespeichert", "Sauvegarde automatique", "Guardado autom\xE1tico",
+        "Autosave", "Autosave", "Autosave", "Autosave", "Salvamento autom\xE1tico", "Autosave"};
+    constexpr size_t kStay = 3;                             // of a hero's automatic ones
+    // Two heroes of one class often have the name that the game proposed: as long as they are that many levels apart, each keeps his own three.
+    constexpr int kSameHero = 5;
 
     struct Close
     {
@@ -73,7 +81,7 @@ namespace
         }
         const File f(opened);
         uint8_t head[kHeader];
-        if (std::fread(head, 1, kHeader, f.get()) != kHeader || std::memcmp(head, "AMS", 3) != 0)
+        if (std::fread(head, 1, kHeader, f.get()) != kHeader || std::memcmp(head, "AMS", 3) != 0 || values<uint32_t, 1>(head + kNetwork)[0])
         {
             return false;
         }
@@ -112,6 +120,8 @@ namespace
         char name[64] = {};
         part(kName, name, sizeof(name) - 1);
         s.name = words(name, sizeof(name) - 1, codePage);
+        s.automatic = s.number >= Savegames::kAuto && s.number <= Savegames::kAutoLast &&
+            std::any_of(std::begin(kAutomatic), std::end(kAutomatic), [&](const char* own) { return std::strcmp(own, name) == 0; });
         uint8_t hero[0x50] = {};
         if (part(kHero, hero, sizeof(hero)) == sizeof(hero))        // his level, his kind, his name (UTF-16)
         {
@@ -195,6 +205,53 @@ std::vector<Savegames::Save> Savegames::read(unsigned codePage)
     return all;
 }
 
+const char* Savegames::automaticName(int language)
+{
+    return kAutomatic[language >= 0 && language < static_cast<int>(std::size(kAutomatic)) ? language : 0];
+}
+
+void Savegames::tidyAside(uint32_t newest, std::function<void(uint32_t)> then)
+{
+    std::thread([newest, then = std::move(then)] {
+        std::vector<Save> own;
+        uint32_t others = 0;
+        for (uint32_t n = kAuto; n <= kAutoLast; ++n)
+        {
+            Save s;
+            s.number = n;
+            if (::read(fileOf(n), 1252, s) && s.automatic)
+            {
+                own.push_back(std::move(s));
+            }
+            else if (GetFileAttributesA(fileOf(n).c_str()) != INVALID_FILE_ATTRIBUTES)
+            {
+                others |= 1u << (n - kAuto);
+            }
+        }
+        if (const auto made = std::find_if(own.begin(), own.end(), [newest](const Save& s) { return s.number == newest; }); made != own.end() && made->whole)
+        {
+            std::vector<const Save*> his;
+            for (const Save& s : own)
+            {
+                if (s.number != newest && s.kind == made->kind && s.hero == made->hero && std::abs(static_cast<int>(s.level) - static_cast<int>(made->level)) <= kSameHero)
+                {
+                    his.push_back(&s);
+                }
+            }
+            std::stable_sort(his.begin(), his.end(), [](const Save* a, const Save* b) { return a->saved > b->saved; });
+            for (size_t i = kStay - 1; i < his.size(); ++i)
+            {
+                const bool gone = DeleteFileA(fileOf(his[i]->number).c_str()) != 0;
+                LOG("Savegames: GAME{:02}.PAK, an older automatic one of the same hero, {}", his[i]->number, gone ? "is gone" : "could not be deleted");
+            }
+        }
+        if (then)
+        {
+            then(others);
+        }
+    }).detach();
+}
+
 bool Savegames::written(uint32_t number, uint64_t since)
 {
     constexpr uint32_t kPacked = 0xBAADC0DE;                // a part that begins so says how long it is packed, and has 32 bytes before that
@@ -227,6 +284,22 @@ bool Savegames::written(uint32_t number, uint64_t since)
         return false;
     }
     return data.nFileSizeLow >= last[1] + (begins[0] == kPacked ? 32 + begins[1] : last[2]);
+}
+
+void Savegames::eraseAside(uint32_t number, std::function<void(bool)> then)
+{
+    std::thread([number, then = std::move(then)] {
+        const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE));
+        const bool gone = erase(number);
+        if (com)
+        {
+            CoUninitialize();
+        }
+        if (then)
+        {
+            then(gone);
+        }
+    }).detach();
 }
 
 bool Savegames::erase(uint32_t number)

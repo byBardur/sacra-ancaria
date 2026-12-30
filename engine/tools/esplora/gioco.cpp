@@ -34,6 +34,8 @@ Gioco::Counts Gioco::counts;
 void Resolution::install() {}
 int Resolution::width() { return Gioco::settings.width; }
 int Resolution::height() { return Gioco::settings.height; }
+float Resolution::nearest() { return kCamera - (kCamera + 600.0f) * static_cast<float>(Gioco::settings.height) / 768.0f; }
+float Resolution::farthest() { return kCamera + (2500.0f - kCamera) * static_cast<float>(Gioco::settings.height) / 768.0f; }
 bool Resolution::active() { return true; }
 void Resolution::refresh() {}
 void Resolution::beforeFlip(Sacred::dxDriver7*) {}

@@ -21,6 +21,7 @@
 #include "settings/config/sound.h"
 #include "settings/config/ui.h"
 #include "sound/space.h"
+#include "ui/ui_canvas.h"
 
 #include <imgui.h>
 
@@ -467,6 +468,8 @@ namespace
 
     float fullSize(int width, int height) { return std::min(width / 1024.0f, height / 768.0f); }
     float fullSize() { return fullSize(Resolution::width(), Resolution::height()); }
+    // [UI] Scale for one of the sizes; none is smaller than the game's own drawings.
+    float scaleOf(int size) { return size ? std::max(std::round(fullSize() * kSizes[size] * 100.0f) / 100.0f, 1.0f) : fullSize(); }
 
     bool framed(WindowMode::Kind mode) { return mode == WindowMode::Kind::Window || mode == WindowMode::Kind::Resizable; }
 
@@ -527,10 +530,10 @@ namespace
         o.hero = Config::render.heroLight;
         o.edges = Config::render.smaa >= 3 && Config::render.worldScale > 1.0f ? 4 : std::clamp(Config::render.smaa, 0, 3);     // 4: and a larger world
         o.look = Filter::chosen();
-        const float part = Config::ui.scale > 0.0f ? Config::ui.scale / std::max(fullSize(), 0.1f) : 1.0f;
+        const float now = Config::ui.scale > 0.0f ? Config::ui.scale : fullSize();
         for (int i = 1; i < static_cast<int>(std::size(kSizes)); ++i)
         {
-            o.size = std::fabs(part - kSizes[i]) < std::fabs(part - kSizes[o.size]) ? i : o.size;
+            o.size = std::fabs(now - scaleOf(i)) < std::fabs(now - scaleOf(o.size)) ? i : o.size;
         }
         g_monitors = {{L"auto", text(Automatic)}, {L"primary", text(Primary)}};
         g_plugged = Monitor::list();
@@ -892,7 +895,7 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     top = after(top, 5);
     y = box(kLeft, top, 2, l.collectTitle);
     check(7, kLeft, y, l.anim, game.pickupAnim, text(AnimTip));
-    const std::string* collect[] = {&l.gold, &l.uniques, &l.everything};
+    const std::string* collect[] = {&l.everything, &l.uniques, &l.gold};     // in the order of the setting's values (the filter at ENG 004EC330)
     turn(game.pickupAuto, choose(8, kLeft, y + kRow, l.collect, *collect[std::clamp(game.pickupAuto, 0, 2)]), 3);
     const float leftEnd = after(top, 2) - kGap;
 
@@ -923,7 +926,7 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     const int others = 7 + (g_windows ? 1 : 0) + (maps ? 1 : 0) + (g_films ? 1 : 0) + (game.violenceShown ? 1 : 0);
     y = box(kRight, top, others, l.other);
     const char* sizes[] = {text(Large), text(Middle), text(Small)};
-    turn(g_ours.size, choose(3, kRight, y, text(Size), sizes[g_ours.size], text(SizeTip), later), 3);
+    turn(g_ours.size, choose(3, kRight, y, text(Size), sizes[g_ours.size], text(SizeTip)), 3);
     if (g_windows)
     {
         y += kRow;
@@ -1101,6 +1104,9 @@ void OptionsPage::apply()
             swprintf_s(value, L"%.2f", std::max(std::round(next(g_ours) * kSizes[g_ours.size] * 100.0f) / 100.0f, 1.0f));
         }
         put(L"UI", L"Scale", value);
+        // ... and for the one it has now, at once.
+        Config::ui.scale = g_ours.size ? scaleOf(g_ours.size) : 0.0f;
+        UiCanvas::resize();
     }
     if (g_ours.monitor != g_before.monitor)
     {

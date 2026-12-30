@@ -1,12 +1,16 @@
 // The weather by a key (weather.h).
 #include "pch.h"
 #include "render/weather.h"
+#include "game/files.h"
 #include "log.h"
+#include "mem.h"
 #include "settings/config/render.h"
+#include "sig.h"
 #include "ui/note.h"
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 
 namespace
 {
@@ -54,6 +58,23 @@ namespace
         Sky mine, shown;                // what was asked for, as far as it has come; what the last frame showed
         Weather::Place place;
     } g;
+
+    // The game's calendar (cWorldView::showWorld, ENG 00625290). For rain, fog and snow a float each: the moment, in milliseconds of its clock, when it begins or is over.
+    // Then it draws the next one, from the times and the strength in the table of the land the hero is in, and sends the sky what is to come: 0 when it is over.
+    struct Turn
+    {
+        const char* name;
+        size_t comes;           // of WorldState: how hard it is to come down
+        uintptr_t at = 0;
+        float known = 0.0f;
+    } g_turns[] = {{"rain", 0x20}, {"fog", 0x178}, {"snow", 0x9158}};
+    uintptr_t g_timer = 0;
+    const Sig::Entry kSigs[] = {
+        {"the game's next rain", "D9 15 ?? ?? ?? ?? D8 0D ?? ?? ?? ?? 83 EC 08 DD 1C 24 68 ?? ?? ?? ?? E8 ?? ?? ?? ?? 83 C4 0C 8B 6C 24 20 83 C6 1C", 2, Sig::Take::Abs32, &g_turns[0].at},
+        {"the game's next fog", "D9 1D ?? ?? ?? ?? E8 ?? ?? ?? ?? 8B 50 10 D1 EA 80 E2 01 88 54 24 1B", 2, Sig::Take::Abs32, &g_turns[1].at},
+        {"the game's next snow", "89 9C 24 80 00 00 00 DF 6C 24 7C D8 44 24 14 D9 1D", 17, Sig::Take::Abs32, &g_turns[2].at},
+        {"the game's timer (weather)", "A1 ?? ?? ?? ?? 53 33 DB 3B C3 0F 85 ?? ?? ?? ?? 56 6A 60 E8 ?? ?? ?? ?? 8B F0 83 C4 04 3B F3", 1, Sig::Take::Abs32, &g_timer},
+    };
 
     float toward(float x, float to, float most) { return x + std::clamp(to - x, -most, most); }
     float between(float a, float b, float t) { return a + (b - a) * t; }
@@ -114,6 +135,48 @@ void Weather::next(bool lit, int language)
     const Aside aside = kind == Natural ? asides : g.place.dungeon ? Under : snow && g.place.takes < 0.2f ? Warm : rain && g.place.painted > 0.5f ? White : asides;
     Note::show(kNames[kind][language], aside < asides ? kAsides[aside][language] : "");
     LOG("Weather: {} by its key", kInTheLog[kind]);
+}
+
+void Weather::install()
+{
+    if (Sig::resolve(kSigs) != 0)
+    {
+        g_timer = 0;
+        LOG("Weather: the game's calendar was not found, it stays as it is");
+    }
+}
+
+void Weather::hasten(const uint8_t* state)
+{
+    constexpr float kPart = 0.6f;
+    const uint8_t* const timer = g_timer && state ? *reinterpret_cast<const uint8_t* const*>(g_timer) : nullptr;
+    if (!timer)
+    {
+        return;
+    }
+    const int64_t ticks = Mem::field<int64_t>(timer, 0x10), second = Mem::field<int64_t>(timer, 0x20);
+    const double now = second > 0 ? static_cast<double>(ticks) * 1000.0 / static_cast<double>(second) : 0.0;
+    const bool sooner = Config::render.storms && GameFiles::newAncaria();
+    for (Turn& t : g_turns)
+    {
+        float& next = *reinterpret_cast<float*>(t.at);
+        if (next == t.known)
+        {
+            continue;
+        }
+        const double waits = next - now;
+        const int32_t comes = Mem::field<int32_t>(state, t.comes);
+        const bool pause = comes == 0 && waits > 1000.0 && waits < 1.0e8;
+        if (pause && sooner)
+        {
+            next = static_cast<float>(now + waits * kPart);
+        }
+        if (t.known != 0.0f || pause)
+        {
+            LOG("Weather: {} {} for {:.0f} s{}", t.name, comes ? "comes down" : "stays away", 0.001 * waits, pause && sooner ? std::format(", {:.0f} of them", 0.001 * waits * kPart) : "");
+        }
+        t.known = next;
+    }
 }
 
 Weather::Sky Weather::now(const Sky& game, const Place& place, float passed, bool anew)

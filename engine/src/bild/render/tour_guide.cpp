@@ -11,6 +11,7 @@
 #include "game/movie.h"
 #include "game/screenshot.h"
 #include "game/script.h"
+#include "render/menu_tour.h"
 #include "render/world_light.h"
 #include "render/world_map.h"
 #include "sacred/object.h"
@@ -19,6 +20,7 @@
 #include "settings/config/render.h"
 #include "ui/ui_canvas.h"
 #include "log.h"
+#include "patch.h"
 
 #include <algorithm>
 #include <cmath>
@@ -353,6 +355,10 @@ bool TourGuide::onFrame(bool world, double seconds)
             g_sinceStall = s.b;
             g_rest = 0.2;
         }
+        else if (is(s, "lose"))
+        {
+            MenuTour::lose();
+        }
         else if (is(s, "ends"))     // [Render] AnimationEnds from here on
         {
             Config::render.animationEnds = s.a != 0.0;
@@ -368,6 +374,20 @@ bool TourGuide::onFrame(bool world, double seconds)
         else if (is(s, "beams"))    // [Render] Sunbeams from here on: the same room with them and without
         {
             Config::render.sunbeams = s.a != 0.0;
+        }
+        else if (is(s, "granny"))   // the window's thread asks Granny for the time, so often, while the frames go on: two threads at her door
+        {
+            Inject::call([](void* times)
+            {
+                static const auto s_time = reinterpret_cast<int(__stdcall*)(void*, void*)>(Patch::importTarget("granny.dll", "_GrannyGetCurrentTime@8"));
+                uint8_t time[16] = {};
+                for (uintptr_t i = reinterpret_cast<uintptr_t>(times); s_time && i; --i)
+                {
+                    s_time(nullptr, time);
+                }
+                LOG("Tour: Granny was asked {} times by the window's thread", reinterpret_cast<uintptr_t>(times));
+            }, reinterpret_cast<void*>(static_cast<uintptr_t>(s.a)));
+            g_rest = s.b;
         }
         else if (is(s, "look"))     // [Debug] Look from here on: what the light reads, in place of the picture (0: the picture again)
         {

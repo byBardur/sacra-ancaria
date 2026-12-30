@@ -192,6 +192,7 @@ set(DDRAW_SOURCES
   src/bild/perf/granny_math.cpp
   src/bild/perf/granny_simd.cpp
   src/bild/render/granny_async.cpp
+  src/bild/render/granny_lock.cpp
   src/bild/render/granny_parallel.cpp
   src/bild/game/language.cpp
   src/bild/perf/map_cache.cpp
@@ -207,6 +208,7 @@ set(DDRAW_SOURCES
   src/bild/render/footprints.cpp
   src/bild/render/crowd.cpp
   src/bild/render/crowd_models.cpp
+  src/bild/render/endings.cpp
   src/bild/render/flights.cpp
   src/bild/render/smoke.cpp
   src/bild/render/brush.cpp

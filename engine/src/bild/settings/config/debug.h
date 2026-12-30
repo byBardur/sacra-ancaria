@@ -33,6 +33,7 @@ namespace Config
         float hourRuns = 0.0f;         // ... and goes on from there, so many times as fast as the clock does; 0 = it stands still
         int day = -1;                  // the day it shows (the snow, the lit windows), counted from the first of a new game; -1 = the clock's. Only for looking at it
         int awake = 0;                 // of a hundred houses so many are lit in the evening (1000: all, all night); 0 = the usual share. Only for looking at it
+        bool grannyLock = true;        // 0: the door of Granny's functions as the game has it, where two threads can lock each other out (GrannyLock)
         int look = 0;                  // instead of the lit world what the light reads of it (Luce::look): 3 height over the ground, 4 row, 6 kind and glass
         int aura = 0;                  // the hero shows a resistance to blows (1), fire (2), magic (4), poison (8), whatever is worn. Only for looking at it
         int silent = 0;                // 1: not a sound of the game's or the films': tests at night; more: so many thousandths of the volume (diag/silence.h)

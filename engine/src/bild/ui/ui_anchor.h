@@ -16,6 +16,9 @@ namespace UiAnchor
     // Call inside a Patch transaction after UiWindows::install.
     void install();
 
+    // The canvas has another size: where the frames lie now.
+    void resize();
+
     // The frame an anchored window (one of the UI manager's windows, or a popup) runs in; false for any other window.
     bool frame(Sacred::cUI_Window2* window, UiCanvas::Frame& out);
 }

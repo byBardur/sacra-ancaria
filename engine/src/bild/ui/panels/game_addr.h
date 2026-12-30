@@ -36,4 +36,6 @@ namespace Panels::Addr
     inline Sacred::Global<uint8_t> abilityTable2End{};
     // ENG 00AD4B2C: what the combo master asks, by the number of runes in his places.
     inline Sacred::Global<uint32_t> masterPriceTable{};
+    // ENG 009ECEB0: the pictures of the game's interface, 0x54 bytes each from number 0 on: +0x28 the texture, +0x2C where it lies in it (left, top, right, bottom).
+    inline Sacred::Global<uint8_t> guiImages{};
 }

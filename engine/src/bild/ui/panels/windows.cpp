@@ -57,6 +57,10 @@ namespace Panels
                 return;
             }
             const bool toExchange = scene.above == Scene::Above::Master && scene.stall == 1 && thing->kind == Kind::Rune && cell->where == Word::InPack;
+            if (cell->where == Word::OnSale && scene.above == Scene::Above::Merchant)
+            {
+                drawCosts(source, thing->price);
+            }
             Cards::thing(source, *thing, cell->where, place, toExchange ? Words::of(Word::ToExchange) : nullptr);
         }
 

@@ -207,6 +207,8 @@ namespace Panels
     // Beside it, from `x` to its right edge: a column of steel; who keeps the shop, and the hero's gold.
     void drawColumn(float x);
     void drawKeeper(Source& source, Piece face, const std::wstring& name);
+    // Below the merchant's name and the hero's gold: what the thing under the pointer costs, red if that is more than he has.
+    void drawCosts(Source& source, int price);
     void drawSmith(Source& source, const Scene& scene);             // trades.cpp
     void drawMaster(Source& source, const Scene& scene);
     void drawCombos(Source& source, const Scene& scene);

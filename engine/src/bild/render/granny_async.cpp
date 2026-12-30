@@ -1,5 +1,6 @@
 #include "granny_async.h"
 #include "diag/d3d_stats.h"
+#include "render/granny_lock.h"
 #include "render/idlers.h"
 #include "render/saddle.h"
 #include "settings/config/debug.h"
@@ -30,6 +31,7 @@ namespace
     HANDLE g_jobEvent = nullptr;            // auto reset: a job is ready
     HANDLE g_idleEvent = nullptr;           // manual reset: set while no job runs
     std::atomic<bool> g_busy{false};
+    SRWLOCK g_turn = SRWLOCK_INIT;          // the two change together: a job that begins in between would find the event set by the last one
     DWORD g_workerId = 0;
     void* g_jobHandle = nullptr;
     double g_jobSeconds = 0.0;
@@ -105,8 +107,10 @@ namespace
         g_total += seconds;
         g_jobFpu = _control87(0, 0);
         g_jobMxcsr = _mm_getcsr();
+        AcquireSRWLockExclusive(&g_turn);
         ResetEvent(g_idleEvent);
         g_busy.store(true, std::memory_order_release);
+        ReleaseSRWLockExclusive(&g_turn);
         g_firstWaitPending.store(true);
         SetEvent(g_jobEvent);
     }
@@ -145,8 +149,10 @@ namespace
             Saddle::move(false);
             g_advanceTicks.fetch_add(qpc() - start, std::memory_order_relaxed);
             g_jobs.fetch_add(1, std::memory_order_relaxed);
+            AcquireSRWLockExclusive(&g_turn);
             g_busy.store(false, std::memory_order_release);
             SetEvent(g_idleEvent);
+            ReleaseSRWLockExclusive(&g_turn);
         }
     }
 
@@ -330,5 +336,12 @@ void GrannyAsync::onFrame()
         g_advanceTicks.exchange(0) * ms, g_waitTicks.exchange(0) * ms,
         static_cast<double>(g_waits.exchange(0)) / std::max<uint32_t>(frames, 1), top.empty() ? " -" : top);
     g_jobs.exchange(0);
+    // As the game was, each of these could be its end: worth to be seen in a log a player sends.
+    static uint32_t s_told = 0;
+    if (const uint32_t meetings = GrannyLock::meetings(); meetings > 2 * s_told)
+    {
+        s_told = meetings;
+        LOG("Granny's door: a thread has found another one inside {} times so far, and waited", meetings);
+    }
     frames = 0;
 }

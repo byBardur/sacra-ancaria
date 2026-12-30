@@ -1272,7 +1272,7 @@ namespace Panels
         {
             struct Shown
             {
-                int art, seconds;
+                int art, image, seconds;
                 bool operator==(const Shown&) const = default;
             };
             struct Laid
@@ -1287,7 +1287,7 @@ namespace Panels
             Laid now;
             for (const Live::Lasting& l : Live::lasting(now.kind))
             {
-                now.all.push_back({l.art, static_cast<int>(std::ceil(l.left))});
+                now.all.push_back({l.art, l.image, static_cast<int>(std::ceil(l.left))});
             }
             DeviceProxy* const proxy = DeviceProxy::instance();
             if (now.all.empty() || !proxy)
@@ -1312,7 +1312,15 @@ namespace Panels
                 Draw::place(now.x, now.y, now.k);
                 for (size_t i = 0; i < now.all.size(); ++i)
                 {
-                    Draw::art(now.kind, now.all[i].art, true, now.right - kDisc - static_cast<float>(i) * kStep, kTop, kDisc);
+                    const float x = now.right - kDisc - static_cast<float>(i) * kStep;
+                    if (!now.all[i].image)
+                    {
+                        Draw::art(now.kind, now.all[i].art, true, x, kTop, kDisc);
+                    }
+                    else if (const Picture bottle = Live::image(now.all[i].image); bottle.texture)
+                    {
+                        Draw::picture(bottle.texture, x, kTop, kDisc, kDisc, bottle.u0, bottle.v0, bottle.u1, bottle.v1);
+                    }
                 }
                 for (size_t i = 0; i < now.all.size(); ++i)
                 {

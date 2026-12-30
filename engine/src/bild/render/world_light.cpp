@@ -1824,6 +1824,7 @@ void WorldLight::install()
     {
         LOG("Luce: the game's clock was not found; the hour comes from the night's level");
     }
+    Weather::install();
     Patch::begin();
     const bool hooked = Patch::hook(g_origDrawModel, Addr::cObject3D_drawModel, &hookDrawModel, "cObject3D::drawModel (Luce)");
     if (lit && Addr::groundColor)
@@ -2710,6 +2711,7 @@ namespace
         const float here = placed ? takes(w * 0.5f, h * 0.5f) : 0.0f;
         v.painted = placed ? Snowfall::painted((w * 0.5f + v.originX) / v.art, (h * 0.5f + v.originY) / v.art) : 0.0f;
         // The game's weather, or what a key asked for.
+        Weather::hasten(light);
         const Weather::Sky sky = Weather::now({Config::debug.rain >= 0 ? 0.01f * static_cast<float>(Config::debug.rain) : now(0x1C, 1200.0f), now(0x17C, 80.0f),
             now(0x9154, 1200.0f), windOf(v.hour)}, {placed ? here : 1.0f, v.painted, v.dungeon}, passed, anew);
         v.rain = v.dungeon ? 0.0f : sky.rain;

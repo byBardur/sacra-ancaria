@@ -62,8 +62,8 @@ namespace PageKit
     float frame(float x, float y, float w, float h, const std::string& title);
     float box(float x, float y, int rows, const std::string& title);
     void orb(Piece p, float cx, float cy, float warm, float alpha = 1.0f);
-    // Clicked.
-    bool button(int id, float cx, float cy, float w, const std::string& name, bool can = true);
+    // Clicked. `lit`: the one Enter takes.
+    bool button(int id, float cx, float cy, float w, const std::string& name, bool can = true, bool lit = false);
     // `s` word by word into `room`, from the middle of its first line down; the last line's middle comes back.
     float paragraph(const std::string& s, float x, float y, float room, float warm, float alpha);
 }
