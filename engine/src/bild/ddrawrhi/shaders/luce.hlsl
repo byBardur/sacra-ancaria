@@ -1267,6 +1267,9 @@ void faiPrepara(uint3 id)      // A0 = la riga di terra delle case, A1 = la lumi
             else if (stanza > -0.5) spolvera(p, G[p], N, c);
         }
 #ifndef BANCO
+        // Fumo e polvere davanti a una cosa dritta stanno per aria: prendono la luce come sopra la terra che c'è intorno, non come la cosa. Un cactus, dietro alla
+        // polvere, era una sagoma liscia più chiara di lei. (0.15: un disegno che si muove da sé, Luce::kStirs; di un personaggio quel numero dice altro)
+        if (!vivo) N = normalize(lerp(N, SU, saturate((forma.w - 0.15) / 0.85)));
         [branch] if (resta < 0.999)
         {
             // Quello che c'è dietro, con la sua neve o la sua acqua (Dietro). Quando è asciutto è già nel colore che si vede

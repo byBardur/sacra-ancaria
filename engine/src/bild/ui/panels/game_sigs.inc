@@ -21,4 +21,5 @@ const Sig::Entry kGameSigs[] = {
     {"abilityTable2End", "3D ?? ?? ?? ?? 72 EE 33 C0 C3 8D 04 C9 8D 0C 81", 1, Sig::Take::Abs32, &Panels::Addr::abilityTable2End}, // 00955344, 00953344
     {"masterPriceTable", "8B 04 95 ?? ?? ?? ?? C3 90 90 90 90 90 90 90 56", 3, Sig::Take::Abs32, &Panels::Addr::masterPriceTable}, // 00AD4B2C, 00AD2AAC
     {"guiImages", "8D 04 85 ?? ?? ?? ?? 8D 14 95 ?? ?? ?? ?? 89 B1 80 00 00 00", 3, Sig::Take::Abs32, &Panels::Addr::guiImages}, // 009ECEB0
+    {"particleSystems", "A1 ?? ?? ?? ?? 85 C0 75 44 68 24 0C 00 00", 1, Sig::Take::Abs32, &Panels::Addr::particleSystems}, // 017EEBCC; ours
 };

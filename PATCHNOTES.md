@@ -5,6 +5,60 @@ In it one thing after the other, each said once in every language: `language: ti
 with all the versions the rest too. After `### Nuova Ancaria` come those that are only there.
 The whole list, in English: [CHANGELOG.md](CHANGELOG.md).
 
+## 0.9.8 | 2026-12-31
+
+0.9.8.2
+
+it: Il prezzo dal mercante lo vedono tutti | Chi ha imparato l'abilità Commerciare non vedeva nessun prezzo, né per comprare né per vendere: per lui il gioco ne scrive due, e la scheda non sapeva leggerli. | Adesso c'è il suo prezzo e, accanto, quanto vale la cosa.
+en: Everyone sees the price at the merchant | Whoever had learned Trading saw no price at all, neither for buying nor for selling: the game writes two for such a hero, and the card could not read them. | Now there is the hero's own price and, beside it, what the thing is worth.
+de: Den Preis beim Händler sehen jetzt alle | Wer die Fertigkeit Handel gelernt hatte, sah überhaupt keinen Preis, weder beim Kaufen noch beim Verkaufen: Für ihn schreibt das Spiel zwei, und die Karte konnte sie nicht lesen. | Jetzt steht dort der eigene Preis und daneben, was die Sache wert ist.
+fr: Tout le monde voit le prix chez le marchand | Qui avait appris le Marchandage ne voyait aucun prix, ni pour acheter ni pour vendre : pour ce héros, le jeu en écrit deux, et la fiche ne savait pas les lire. | On voit maintenant son propre prix et, à côté, ce que vaut l'objet.
+es: Todos ven el precio en el mercader | Quien había aprendido Comercio no veía ningún precio, ni al comprar ni al vender: para ese héroe el juego escribe dos, y la ficha no sabía leerlos. | Ahora aparece su propio precio y, al lado, lo que vale el objeto.
+pl: Cenę u kupca widzą wszyscy | Kto nauczył się umiejętności Handel, nie widział żadnej ceny, ani przy kupnie, ani przy sprzedaży: gra zapisuje dla niego dwie, a karta nie umiała ich odczytać. | Teraz jest tam własna cena bohatera, a obok wartość przedmiotu.
+cs: Cenu u obchodníka vidí všichni | Kdo se naučil dovednost Obchod, neviděl žádnou cenu, ani při nákupu, ani při prodeji: hra pro něj píše dvě a karta je neuměla přečíst. | Teď tam je hrdinova vlastní cena a vedle ní, jakou má věc hodnotu.
+ja: 商人の値段が誰にでも見えるように | 取引の技能を覚えた主人公には、買うときも売るときも値段がまったく表示されませんでした。その場合ゲームは値段を二つ書くのですが、カードがそれを読めなかったのです。 | 今は自分の値段と、その横に品物の本来の価値が表示されます。
+pt: Todos veem o preço no mercador | Quem tinha aprendido a comerciar não via preço nenhum, nem para comprar nem para vender: para esse herói o jogo escreve dois, e a ficha não sabia lê-los. | Agora aparece o preço do herói e, ao lado, quanto vale o item.
+
+it: I secondi di ogni magia | Accanto al ritratto compare anche quanto durano le magie che restano nel mondo o su un nemico: gli anelli di fuoco e di ghiaccio, i muri, le spine, chi diventa di pietra. Prima c'erano solo quelle addosso all'eroe. | Vale per tutti gli otto eroi, e il numero è quello del gioco.
+en: The seconds of every spell | Beside the portrait you now see how long the spells last that stay in the world or on a foe, too: rings of fire and ice, walls, thorns, whoever turns to stone. Before, only those on the hero were there. | It works for all eight heroes, and the number is the game's own.
+de: Die Sekunden jedes Zaubers | Neben dem Porträt steht jetzt auch, wie lange die Zauber dauern, die in der Welt oder auf einem Gegner bleiben: Ringe aus Feuer und Eis, Wände, Dornen, wer zu Stein wird. Vorher waren es nur die auf dem Helden selbst. | Das gilt für alle acht Helden, und die Zahl ist die des Spiels.
+fr: Les secondes de chaque sort | À côté du portrait apparaît aussi la durée des sorts qui restent dans le monde ou sur un ennemi : anneaux de feu et de glace, murs, épines, ennemis changés en pierre. Avant, il n'y avait que ceux qui agissent sur le héros. | Cela vaut pour les huit héros, et le nombre est celui du jeu.
+es: Los segundos de cada hechizo | Junto al retrato aparece también cuánto duran los hechizos que quedan en el mundo o sobre un enemigo: anillos de fuego y de hielo, muros, espinas, quien se vuelve de piedra. Antes solo estaban los que actúan sobre el héroe. | Vale para los ocho héroes, y el número es el del juego.
+pl: Sekundy każdego zaklęcia | Obok portretu widać też, ile trwają zaklęcia, które zostają w świecie albo na wrogu: kręgi ognia i lodu, ściany, ciernie, wrogowie zamienieni w kamień. Wcześniej były tam tylko te, które działają na samego bohatera. | Dotyczy to wszystkich ośmiu bohaterów, a liczba pochodzi z samej gry.
+cs: Sekundy každého kouzla | Vedle portrétu teď vidíš i to, jak dlouho trvají kouzla, která zůstávají ve světě nebo na nepříteli: kruhy z ohně a ledu, stěny, trny, zkamenělí nepřátelé. Dřív tam byla jen ta, která působí na hrdinu. | Platí to pro všech osm hrdinů a číslo je přímo ze hry.
+ja: どの魔法にも残り秒数 | 肖像の横に、世界や敵に残る魔法の残り時間も表示されるようになりました。炎と氷の輪、壁、いばら、石になった敵などです。これまでは主人公自身にかかるものだけでした。 | 八人の主人公すべてに対応し、数字はゲームそのものの値です。
+pt: Os segundos de cada magia | Ao lado do retrato aparece também quanto duram as magias que ficam no mundo ou em um inimigo: anéis de fogo e de gelo, muros, espinhos, inimigos que viram pedra. Antes só havia as que agem sobre o herói. | Vale para os oito heróis, e o número é o do próprio jogo.
+
+it: La Folata di vento si vede di nuovo | Nel deserto il Mago guerriero quasi non la vedeva più: aveva il colore della sabbia. Adesso è polvere chiara e scura che corre sul terreno, di giorno e di notte. | Passa dietro le persone: tu e chi hai davanti restate sempre nitidi.
+en: The Gust of Wind can be seen again | In the desert the Battle Mage hardly saw it any more: it had the color of the sand. Now it is light and dark dust that runs over the ground, by day and at night. | It goes behind people: you and whoever stands before you always stay clear.
+de: Die Windböe ist wieder zu sehen | In der Wüste sah der Kampfmagier sie kaum noch: Sie hatte die Farbe des Sandes. Jetzt ist sie heller und dunkler Staub, der über den Boden läuft, bei Tag und bei Nacht. | Sie zieht hinter den Leuten vorbei: Sie und wer vor Ihnen steht, bleiben immer klar zu sehen.
+fr: La Bourrasque se voit de nouveau | Dans le désert, le Mage de bataille ne la voyait presque plus : elle avait la couleur du sable. C'est maintenant une poussière claire et sombre qui court sur le sol, de jour comme de nuit. | Elle passe derrière les gens : vous et ceux qui vous font face restez toujours nets.
+es: El Vendaval vuelve a verse | En el desierto el Mago casi no lo veía: tenía el color de la arena. Ahora es polvo claro y oscuro que corre por el suelo, de día y de noche. | Pasa por detrás de la gente: tú y quien tengas delante os veis siempre con nitidez.
+pl: Podmuch Wiatru znów widać | Na pustyni Mag Bitewny prawie go już nie widział: miał kolor piasku. Teraz to jasny i ciemny pył, który biegnie po ziemi, w dzień i w nocy. | Przechodzi za ludźmi: ty i ten, kto stoi przed tobą, zawsze jesteście wyraźni.
+cs: Poryv větru je zase vidět | V poušti ho Bojový čaroděj skoro neviděl: měl barvu písku. Teď je to světlý a tmavý prach, který běží po zemi, ve dne i v noci. | Prochází za lidmi: ty i ten, kdo stojí před tebou, zůstáváte vždy zřetelní.
+ja: 疾風がまた見えるように | 砂漠では、疾風が砂と同じ色だったため、バトルメイジにはほとんど見えませんでした。今は明るい砂ぼこりと暗い砂ぼこりが、昼も夜も地面を走ります。 | 人の後ろを通るので、自分も目の前の相手もいつもはっきり見えます。
+pt: A rajada de vento volta a ser vista | No deserto, o mago de batalha quase não a via mais: tinha a cor da areia. Agora é uma poeira clara e escura que corre pelo chão, de dia e de noite. | Ela passa por trás das pessoas: você e quem está na sua frente ficam sempre nítidos.
+
+it: La Tromba d'aria è polvere che gira | Attorno al Mago guerriero c'era una macchia piatta: gialla nel deserto roccioso, scura sull'erba. Adesso è una colonna di polvere del colore del terreno, e si vede girare.
+en: The Whirlwind is dust that turns | Around the Battle Mage there was a flat patch: yellow in the stony desert, dark on grass. Now it is a column of dust in the color of the ground, and you see it turn.
+de: Der Wirbelwind ist Staub, der sich dreht | Um den Kampfmagier lag ein flacher Fleck: gelb in der Steinwüste, dunkel auf Gras. Jetzt ist es eine Staubsäule in der Farbe des Bodens, und man sieht, wie sie sich dreht.
+fr: La Tornade est une poussière qui tourne | Autour du Mage de bataille, il y avait une tache plate : jaune dans le désert de pierre, sombre sur l'herbe. C'est maintenant une colonne de poussière de la couleur du sol, et on la voit tourner.
+es: El Ciclón es polvo que gira | Alrededor del Mago había una mancha plana: amarilla en el desierto de piedra, oscura sobre la hierba. Ahora es una columna de polvo del color del suelo, y se la ve girar.
+pl: Trąba Powietrzna to wirujący pył | Wokół Maga Bitewnego była płaska plama: żółta na kamienistej pustyni, ciemna na trawie. Teraz to słup pyłu w kolorze ziemi i widać, jak się obraca.
+cs: Vichřice je vířící prach | Kolem Bojového čaroděje byla plochá skvrna: žlutá v kamenité poušti, tmavá na trávě. Teď je to sloup prachu v barvě země a je vidět, jak se točí.
+ja: 竜巻が渦巻く砂ぼこりに | バトルメイジの周りには平らな染みが見えていました。岩の砂漠では黄色、草の上では黒っぽい色でした。今は地面の色をした砂ぼこりの柱になり、回っているのが見えます。
+pt: O turbilhão é poeira que gira | Ao redor do mago de batalha havia uma mancha chapada: amarela no deserto de pedra, escura na grama. Agora é uma coluna de poeira da cor do chão, e dá para vê-la girar.
+
+it: Il mercante ambulante ha il suo nome | Tenendo premuto Alt, sopra il mercante col carro non compariva niente. Adesso si legge chi è.
+en: The Travelling Merchant has his name | With Alt held down, nothing stood over the merchant with the wagon. Now you can read who he is.
+de: Der Fahrende Händler hat seinen Namen | Hielt man Alt gedrückt, stand über dem Händler mit dem Wagen nichts. Jetzt liest man, wer er ist.
+fr: Le Marchand ambulant a son nom | Avec Alt enfoncé, rien ne s'affichait au-dessus du marchand à la roulotte. On lit maintenant qui il est.
+es: El Mercader ambulante tiene su nombre | Al mantener pulsada Alt, sobre el mercader del carro no aparecía nada. Ahora se lee quién es.
+pl: Wędrowny kupiec ma swoje imię | Po przytrzymaniu klawisza Alt nad kupcem z wozem nie było żadnego napisu. Teraz widać, kto to jest.
+cs: Potulný obchodník má své jméno | Při podržení klávesy Alt nad obchodníkem s vozem nic nestálo. Teď je vidět, kdo to je.
+ja: 行商人に名前がつきました | Altキーを押しても、荷馬車の商人の上には何も表示されませんでした。今は誰なのかが読めます。
+pt: O Mercador ambulante tem seu nome | Com a tecla Alt pressionada, nada aparecia sobre o mercador da carroça. Agora dá para ler quem ele é.
+
 ## 0.9.8 | 2026-12-30
 
 0.9.8.1

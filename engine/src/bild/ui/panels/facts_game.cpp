@@ -1,9 +1,12 @@
 #include "ui/panels/facts_game.h"
 #include "ddrawrhi/device.h"
 #include "ddrawrhi/surface.h"
+#include "diag/layout_check.h"
 #include "game/language.h"
 #include "log.h"
 #include "patch.h"
+#include "render/frame_hooks.h"
+#include "sacred/engine.h"
 #include "sacred/object.h"
 #include "sacred/render.h"
 #include "sacred/text.h"
@@ -292,6 +295,114 @@ namespace Panels
             }
             const char* const end = std::strstr(name, "@@");
             return end ? std::string(name + 4, static_cast<size_t>(end - name) - 4) : std::string();
+        }
+
+        // What an art leaves in the world, a ring of fire, a wall of light, thorns, the stone a foe has turned to: an object of its own, of the class cObjectFX. Whoever cast
+        // it and the record of the art; and where its particle system keeps the object's number.
+        constexpr uint32_t kFirstEffect = 0x300, kLastEffect = 0x49D;
+        constexpr uintptr_t kEffectBy = 0x54, kEffectRecord = 0x118, kSystemEffect = 0xAC;
+
+        // The particle system counts for itself, and the object goes when it is through. Where its seconds are is another matter for each class: out of the code of these
+        // classes, which start the count with what the record says for the level (docs/RE_NOTES.md, "What an art leaves in the world").
+        struct Clock
+        {
+            enum class Kind : uint8_t
+            {
+                Up,         // `now` goes up to `end`
+                Down,       // `end` itself goes down to 0
+                Share       // `now` goes from 1 to 0, and all of it are `end` seconds
+            };
+            std::string_view of;
+            uint16_t now, end;
+            Kind kind = Kind::Up;
+            uint16_t art = 0;   // where the object has no record: whose it is
+        };
+        constexpr Clock kClocks[] = {
+            {"battlefog", 0x20A0, 0x20A4}, {"beherrschung", 0x20A0, 0x2540, Clock::Kind::Up, 1024}, {"bubbletrap", 0x20A0, 0x20A4}, {"burninglight", 0x20A4, 0x2534}, {"circleofice", 0x20A0, 0x2140}, {"confusion", 0x20A0, 0x20A4},
+            {"dayofthetentacle", 0x20A0, 0x20A4}, {"demonfire", 0x20A0, 0x24B0}, {"dwarf_gier", 0x20A0, 0x20A8}, {"dwarf_shield", 0x20A0, 0x20A8}, {"fireCircle", 0x20A0, 0x20A4},
+            {"fireskin", 0x20A0, 0x20A4}, {"forceofhell", 0x20A0, 0x20A8}, {"groundPoison", 0x20A0, 0x20A4}, {"groundsymbol", 0x20A0, 0x2140}, {"hellFire", 0x20A0, 0x20A4},
+            {"helldisk", 0x20A0, 0x20A8}, {"hellscream", 0x20A0, 0x20A4}, {"highspeed", 0x20A0, 0x2530}, {"holyconvert", 0x20A0, 0x20B0},
+            {"holylight", 0x20B0, 0x2148, Clock::Kind::Share}, {"holyshield", 0x20A0, 0x20B0}, {"holywall", 0x20A0, 0x20B4}, {"hpregen", 0x20A0, 0x20A8},
+            {"killerplants", 0, 0x20B0, Clock::Kind::Down}, {"lostsouls", 0x20A0, 0x20A8}, {"magicshield", 0x20A0, 0x20B4}, {"maglite", 0x20A0, 0x20A8},
+            {"manaregen", 0x20A0, 0x20A8}, {"panzer", 0x20A0, 0x20A8}, {"pentagrammKiller", 0x20A0, 0x24BC}, {"plantcage", 0, 0x20BC, Clock::Kind::Down},
+            {"songsfromhell", 0x20A0, 0x20A4}, {"soulcatcher", 0x28A4, 0x28A8}, {"stahl", 0x20A0, 0x20A8}, {"stoned", 0x20A0, 0x20A8}, {"transdim", 0x20A0, 0x20C0},
+            {"twister", 0x20A8, 0x20C8}};
+
+        const Clock* clockOf(uintptr_t system)
+        {
+            static std::unordered_map<uintptr_t, const Clock*> s_known;     // by the table of its functions: a few dozen classes
+            const uintptr_t table = get<uintptr_t>(system);
+            if (!inProgram(table))
+            {
+                return nullptr;
+            }
+            const auto [at, isNew] = s_known.try_emplace(table, nullptr);
+            if (isNew)
+            {
+                constexpr std::string_view kFamily = "cParticleSystem_";
+                const std::string name = classOf(system);
+                const auto clock = std::find_if(std::begin(kClocks), std::end(kClocks), [&](const Clock& c) { return name.starts_with(kFamily) && name.substr(kFamily.size()) == c.of; });
+                at->second = clock == std::end(kClocks) ? nullptr : clock;
+            }
+            return at->second;
+        }
+
+        // 0: it is over, or has not begun.
+        float leftOf(uintptr_t system, const Clock& clock)
+        {
+            const float end = get<float>(system + clock.end), now = clock.kind == Clock::Kind::Down ? 0.0f : get<float>(system + clock.now);
+            const float left = clock.kind == Clock::Kind::Share ? end * now : end - now;
+            return left > 0.0f && left < 36000.0f ? left : 0.0f;
+        }
+
+        // The art whose record this is; 0: it is none.
+        int artOfRecord(uintptr_t record)
+        {
+            const auto in = [&](const auto& first, const auto& end, size_t size) {
+                return first.address && end.address && record >= first.address && record < end.address && (record - first.address) % size == 0;
+            };
+            return in(Addr::abilityTable1First, Addr::abilityTable1End, kArtRecord) || in(Addr::abilityTable2First, Addr::abilityTable2End, kSpellRecord) ? get<uint16_t>(record) : 0;
+        }
+
+        struct Effect
+        {
+            int art;                // by its place on the page
+            float left;
+        };
+
+        // What there is in the world of someone's arts, as far as it lasts. By the particle systems, a few dozen at a time, and not by the objects.
+        std::vector<Effect> effectsOf(uint32_t who)
+        {
+            static std::vector<uintptr_t> s_systems;
+            std::vector<Effect> found;
+            const uintptr_t all = Addr::particleSystems.address ? get<uintptr_t>(Addr::particleSystems) : 0;
+            uintptr_t range[2] = {};
+            if (!all || !read(all + 0x18, range) || range[1] <= range[0] || range[1] - range[0] > 0x10000)
+            {
+                return found;
+            }
+            s_systems.resize((range[1] - range[0]) / 4);
+            if (!copy(s_systems.data(), range[0], s_systems.size() * 4))
+            {
+                return found;
+            }
+            for (const uintptr_t system : s_systems)
+            {
+                const Clock* const clock = system ? clockOf(system) : nullptr;
+                const uintptr_t effect = clock ? object(get<uint32_t>(system + kSystemEffect)) : 0;
+                const uint32_t type = effect ? get<uint32_t>(effect + kObjectType) : 0;
+                if (type < kFirstEffect || type > kLastEffect || get<uint32_t>(effect + kEffectBy) != who)
+                {
+                    continue;
+                }
+                const int art = clock->art ? clock->art : artOfRecord(get<uintptr_t>(effect + kEffectRecord));
+                const float left = art ? leftOf(system, *clock) : 0.0f;
+                if (left > 0.0f)
+                {
+                    found.push_back({pageArt(Growth::whose(art)), left});
+                }
+            }
+            return found;
         }
 
         // The container whose cells a page of a window shows (its grid is at +0x154); -1: none.
@@ -1781,6 +1892,7 @@ namespace Panels
             missing -= extra ? 0 : 1;       // without these the figure of a rune may be missing, no more
         }
         missing -= Addr::guiImages.address ? 0 : 1;     // and without this the potions that last
+        missing -= Addr::particleSystems.address ? 0 : 1;       // and without this what an art left in the world
         const bool own = Sacred::Addr::g_pObjectManager.address && Sacred::Addr::cObjectManager_hero.address && Sacred::Addr::textResources_instance.address &&
             Sacred::Addr::textResources_get.address && Sacred::Addr::cCreature_horseTip.address && Sacred::Addr::rtDynamicCast.address;
         if (missing || !own)
@@ -1824,20 +1936,103 @@ namespace Panels
         return stalls;
     }
 
-    std::vector<Live::Lasting> Live::lasting(int& kind)
+    namespace
     {
         // The stats of a creature hold what works on it: records of 0x20 bytes, each with what it is, how much, the seconds left (less than 0: for good) and the art it
         // comes from. An art may have more than one.
-        constexpr uintptr_t kAll = 0x11A, kEach = 0x20, kLeft = 0x18, kArt = 0x1C;
+        namespace Works
+        {
+            constexpr uintptr_t kAll = 0x11A, kEach = 0x20, kLeft = 0x18, kArt = 0x1C;
+
+            // From the first to behind the last; nothing: both are 0.
+            std::array<uintptr_t, 2> on(uintptr_t creature)
+            {
+                uintptr_t range[2] = {};
+                const bool any = read(creature + kBlock + kAll, range) && range[0] && range[1] >= range[0] && (range[1] - range[0]) % kEach == 0 && range[1] - range[0] <= 128 * kEach;
+                return any ? std::array{range[0], range[1]} : std::array<uintptr_t, 2>{};
+            }
+        }
+
+        // Some arts work on nobody but those they are meant for: the Wood Elf's Transformation, which makes beasts of them, the Gladiator's Awe, the Vampiress' bite and kiss
+        // and the Dark Elf's kick, which leaves one stunned.
+        constexpr int kAwe = 1014;
+        constexpr int kOnFoes[] = {36, kAwe, 1031, 1033, 1042};
+
+        // Awe has no record there. It pushes a foe back and has him stand still, and for how long is in the creature itself, with the number of whoever pushed him. A blow
+        // that makes one reel uses the same place, but for 3 seconds at most: so it has to begin with more, and while he is still being pushed. `known`: it has.
+        float leftOfAwe(uintptr_t foe, uint32_t hero, bool known)
+        {
+            constexpr uintptr_t kState = 0x200, kFor = 0x204, kPassed = 0x208, kPushedBy = 0x259;
+            constexpr uint32_t kPushed = 0x20000, kStands = 0x40000;
+            constexpr float kReels = 3.0f;
+            const uint32_t state = get<uint32_t>(foe + kState);
+            const float left = get<float>(foe + kFor) - get<float>(foe + kPassed);
+            return (state & kStands) && get<uint32_t>(foe + kPushedBy) == hero && (known || ((state & kPushed) && left > kReels)) ? left : 0.0f;
+        }
+
+        // How much longer such an art works on anybody, seconds; 0: on nobody. Who is in the picture is looked at, and whoever has it is followed by his number from then
+        // on, for some leave the picture.
+        float leftOnFoes(int art, uint32_t hero)
+        {
+            static std::map<int, std::vector<uint32_t>> s_foes;
+            std::vector<uint32_t>& foes = s_foes[art];
+            const size_t followed = foes.size();
+            Sacred::cEngine* const engine = Sacred::Layout::worldPick() ? FrameHooks::engine() : nullptr;
+            if (Sacred::cWorldView* const view = engine ? engine->worldView() : nullptr)
+            {
+                constexpr ptrdiff_t kMost = 4096;
+                EnterCriticalSection(&view->pickLock);
+                const Sacred::PickEntry *p = view->pickBegin, *const end = view->pickEnd;
+                for (; p && p < end && end - p <= kMost; ++p)
+                {
+                    if (p->id != hero && std::find(foes.begin(), foes.end(), p->id) == foes.end())
+                    {
+                        foes.push_back(p->id);
+                    }
+                }
+                LeaveCriticalSection(&view->pickLock);
+            }
+            float longest = 0.0f;
+            size_t still = 0;
+            for (size_t i = 0; i < foes.size(); ++i)
+            {
+                const uintptr_t foe = object(foes[i]);
+                float left = 0.0f;
+                if (foe && creature(foe) && art == kAwe)
+                {
+                    left = leftOfAwe(foe, hero, i < followed);
+                }
+                else if (foe && creature(foe))
+                {
+                    const auto [first, end] = Works::on(foe);
+                    for (uintptr_t at = first; at < end; at += Works::kEach)
+                    {
+                        left = std::max(left, pageArt(get<int>(at + Works::kArt)) == art ? get<float>(at + Works::kLeft) : 0.0f);
+                    }
+                }
+                if (left > 0.0f && left < 36000.0f)
+                {
+                    longest = std::max(longest, left);
+                    foes[still++] = foes[i];
+                }
+            }
+            foes.resize(still);
+            return longest;
+        }
+    }
+
+    std::vector<Live::Lasting> Live::lasting(int& kind)
+    {
+        using Works::kEach, Works::kLeft, Works::kArt;
         std::vector<Lasting> out;
         const uintptr_t hero = heroObject();
-        uintptr_t range[2] = {};
         kind = hero ? static_cast<int>(get<uint32_t>(hero + kObjectType)) : 0;
-        if (!hero || !read(hero + kBlock + kAll, range) || !range[0] || range[1] < range[0] || (range[1] - range[0]) % kEach || range[1] - range[0] > 128 * kEach)
+        if (!hero)
         {
             return out;
         }
-        const std::vector<std::vector<int>>& pages = artRows(kind);
+        const std::array<uintptr_t, 2> range = Works::on(hero);
+        const auto his = [&](int art) { return std::any_of(artRows(kind).begin(), artRows(kind).end(), [&](const std::vector<int>& r) { return std::find(r.begin(), r.end(), art) != r.end(); }); };
         static std::string s_told;
         std::string told;
         struct Part
@@ -1850,10 +2045,13 @@ namespace Panels
         // Of all the potions two last: the blue one, with which he learns faster, and the black one, which the undead fear. The number in the place of the art is another.
         constexpr int kPotion = 0x21, kBlack = 4, kBlue = 5, kBlueBottle = 177, kBlackBottle = 179;
         std::vector<Lasting> potions;
+        // The Vampiress' form of the night. In the place of the art it has a clock that goes round and round: now and then that was the number of one of her arts,
+        // whose disc came up for a moment, and the form itself had none.
+        constexpr int kNight = 0x16, kTurnIntoVampire = 1022;
         for (uintptr_t at = range[0]; at < range[1]; at += kEach)
         {
             const float left = get<float>(at + kLeft);
-            const int id = static_cast<int>(get<uint32_t>(at + kArt)), art = pageArt(id);
+            const int id = get<int>(at) == kNight ? kTurnIntoVampire : static_cast<int>(get<uint32_t>(at + kArt)), art = pageArt(id);
             if (Config::debug.uiTrace)
             {
                 told += Fmt::format(" {}/{}/{}/{:.2f}", id, get<int>(at), get<int>(at + 4), get<float>(at + 0x14)) + (left > 0.0f ? "" : " for good");
@@ -1869,7 +2067,7 @@ namespace Panels
                 }
                 continue;
             }
-            if (!(left > 0.0f) || left > 36000.0f || std::none_of(pages.begin(), pages.end(), [&](const std::vector<int>& r) { return std::find(r.begin(), r.end(), art) != r.end(); }))
+            if (!(left > 0.0f) || left > 36000.0f || !his(art))
             {
                 continue;
             }
@@ -1898,6 +2096,71 @@ namespace Panels
             {
                 out.push_back({p.art, p.does > 0.0f ? p.does : p.glow});
             }
+        }
+        // The rest is in the world and not on him: rings, walls, thorns, what holds a foe. Of an art that does both, a skin of fire, the seconds are those on him, and its
+        // flames go out a moment later: for so long it isn't taken for one of these.
+        constexpr ULONGLONG kFades = 5000;
+        struct OnHim
+        {
+            int art;
+            ULONGLONG last;
+        };
+        static std::vector<OnHim> s_onHim;
+        static std::vector<int> s_order;        // the first he cast comes first
+        for (const Part& p : parts)
+        {
+            if (p.does > 0.0f)
+            {
+                std::erase_if(s_onHim, [&](const OnHim& h) { return h.art == p.art; });
+                s_onHim.push_back({p.art, now});
+            }
+        }
+        std::vector<Lasting> world;
+        const auto lasts = [&](int art, float left) {
+            const auto there = std::find_if(world.begin(), world.end(), [&](const Lasting& l) { return l.art == art; });
+            Lasting& l = there == world.end() ? world.emplace_back(art, 0.0f) : *there;
+            l.left = std::max(l.left, left);
+        };
+        for (const Effect& e : effectsOf(get<uint32_t>(hero + kObjectId)))
+        {
+            if (his(e.art) && std::none_of(s_onHim.begin(), s_onHim.end(), [&](const OnHim& h) { return h.art == e.art && now - h.last < kFades; }))
+            {
+                lasts(e.art, e.left);
+            }
+        }
+        for (const int art : kOnFoes)
+        {
+            if (const float left = his(art) ? leftOnFoes(art, get<uint32_t>(hero + kObjectId)) : 0.0f; left > 0.0f)
+            {
+                lasts(art, left);
+            }
+        }
+        // The Battle Mage's Transformation does nothing but hide him, and that is in how he is drawn (docs/RE_NOTES.md, "Arts that last").
+        constexpr int kTransformation = 4;
+        constexpr uint32_t kHidden = 1;
+        constexpr uintptr_t kDrawn = 0x60, kDrawnFor = 0x68;
+        if (const float left = get<float>(hero + kDrawnFor); get<uint32_t>(hero + kDrawn) == kHidden && left > 0.0f && left < 36000.0f && his(kTransformation))
+        {
+            lasts(kTransformation, left);
+        }
+        if (Config::debug.uiTrace)
+        {
+            for (const Lasting& l : world)
+            {
+                told += Fmt::format(" world {}", l.art);
+            }
+        }
+        std::erase_if(s_order, [&](int art) { return std::none_of(world.begin(), world.end(), [&](const Lasting& l) { return l.art == art; }); });
+        for (const Lasting& l : world)
+        {
+            if (std::find(s_order.begin(), s_order.end(), l.art) == s_order.end())
+            {
+                s_order.push_back(l.art);
+            }
+        }
+        for (const int art : s_order)
+        {
+            out.push_back(*std::find_if(world.begin(), world.end(), [&](const Lasting& l) { return l.art == art; }));
         }
         out.insert(out.end(), potions.begin(), potions.end());
         if (told != s_told)

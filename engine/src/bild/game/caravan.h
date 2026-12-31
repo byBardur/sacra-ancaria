@@ -20,6 +20,8 @@ namespace Caravan
     bool on();          // and the game has all he needs
 
     void install();     // the game's functions; in the caller's Patch transaction
+    void installName(); // the game's texts, for the name over his head: in a transaction of its own, after the one with Beasts::install. It asks the same function, and
+                        // of two detours of one function made in one transaction only the first is ever reached: he had no name (0.9.8, 0.9.8.1)
     void frame();       // once a frame of the world, as soon as the game has drawn it, on its thread
 
     // His name, while the window of a merchant shows his wares; null: another's.

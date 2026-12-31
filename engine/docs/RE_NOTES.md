@@ -1056,8 +1056,18 @@ ticks, +0x20 ticks a second): rain `0xAD77B4`, fog `0xAD77B0`, snow `0xAD77B8`; 
 `0xAD77C0`. Event 0x24 (vtable `0x890928`), read by `0x419A70`, sets what the world goes towards: WorldState +0x20 rain, +0x178 fog, +0x9158 snow. `Weather::hasten`
 shortens the pauses.
 
-The gust of wind (`0x524D80`-`0x524E80`) makes object 0x33A with effect 0x35 in the color of `groundColor` (`0x41BA00`: WorldState + 0x9DC8 + 4 * (nature / 16)), which is
-nearly black at night: `hookGroundColor` in `world_light.cpp`.
+The whirlwind (28, `0x524D80`-`0x524E80`) makes object 0x33A with effect 0x35, the gust of wind (29, `0x525072`-`0x525279`) one to twenty of object 0x33F with effect 0x37, both in
+the color of `groundColor` (`0x41BA00`: WorldState + 0x9DC8 + 4 * (nature / 16)); nobody else asks for it. The sixteen are set at `0x418EF3`: 1 sand EFEFC0, 2 snow E0E0EF, 3 and 4
+earth and grass 304010, 5 869A26, 6 EF9019, 7, 11 and 12 808080, 8 C0C0C0, 9 and 10 water 19C1EF and 194AEF, 13 B5B3B3, 14 E3752B, 15 the stony desert ECCB30: 700,000 tiles of it.
+`hookGroundColor` in `world_light.cpp`. The gust's system (`cParticleSystem_windstrike`, vtable `0x898134`) is drawn by `0x761B00`, as most are; the byte 0x64
+there says: turned, each particle in its own color. A particle has 0x40 bytes: +0 its place (x to the right in the picture, y towards the eye, z up), +0x18 its speed, +0x24 how it falls,
++0x28 its size, +0x2C its alpha (0 to 255), +0x30 how far it is turned, +0x34 its color. They are tested against the depth of the models and don't write it. The game's view has no
+perspective: x' = x, y' = -0.4472 y + 0.8944 z, z' = -0.8944 y - 0.4472 z (`GetTransform`, 2). So what is moved along its third axis, by (0, -0.894, -0.447) times as far
+as one likes, keeps its place in the picture and goes behind whoever stands there (`render/flights.cpp`).
+The whirlwind's system (`cParticleSystem_twister`, vtable `0x8980E4`) is worked out at `0x7888E0`: 250 particles, +0xC the angle, +0x10 how far from the middle (30 to 35), +0x14
+how high (0 to 1, a random number to the third power, so most are low), +0x18 radians a second. Its own: +0x20A8 its age, +0x20AC its height (100 after 3.3 s), +0x20B0 1, and 2 when it
+is gone, +0x20B4 it rises, turns, unwinds, +0x20B8 four times the color, +0x20C8 its life. It is drawn (`0x788B80`) with the byte 0x44: in the colors of the four corners, and the
+particles' own alpha counts for nothing. Of that byte: 2 the corners' color with the particle's alpha, 4 turned, 8 the picture goes by its alpha, 0x20 its own color and alpha.
 
 ## Numbers of savegames
 
@@ -1075,6 +1085,7 @@ Enter or double click, 5 and 6 load, 7 to 9 delete, 10 reads again, 12 back), `0
 
 The statistics (hero + 0x3A8) keep what works on the hero at +0x11A..+0x11E, 32 bytes each: +0 kind, +4 value, +0x18 seconds left, +0x1C the art. `0x562470(stats, dt)`
 counts down (`0x562D1D`; over below 1.2e-7) and ends one with `0x586D80(index)`; for kind 0x28 the value is the shining object, taken away there (`0x5FBDB0`).
+Kind 0x16 is the Vampiress' form of the night (`0x57D3BA` looks whether she is in it): there +0x1C is no art but a clock, milliseconds from 0 to 1,200 and around again.
 Known arts: vector +0x102, 0x16 bytes each (+4 art, +6 level, +7 what is added, +0xA the time until it can be used again, +0xE its rhythm). Combos +0x10E, 0x26 bytes (+2 four
 arts, +0x12 four levels, +0x1A, +0x1E, +0x22 done), summed up (`0x5813D0`) only when one is made. `0x571080` gives f(level) + (f(level + added) - f(level)) / 2.
 
@@ -1084,6 +1095,42 @@ one that comes and goes five times a second for 2 s: 1 (hidden) in 3, 4 (cannot 
 asks for 1, 2 and 3 alike (`0x54A6D0`: is he hidden) and for 4 and 5 (`0x54A780`), so there the blinking still protects; for 7 and 8 nobody asks (`render/endings`).
 Four systems of particles are tied to who casts them: `cParticleSystem_twister` (vtable `0x8980E4`, goes on in `0x7888E0`: +0x20A4 alive, +0x20A8 age, +0x20B4 0 rises,
 1 turns, 2 unwinds, +0x20C8 how long; unwinding takes 2 s after its time is over), `holyshield` (ends with it), `magicshield` (1 s) and `fireskin` (its last sparks).
+
+### What an art leaves in the world
+
+A ring of fire, a wall of light, thorns, the stone a foe has turned to: each is an object of the class `cObjectFX` (types 0x300 to 0x49D, vtable `0x89199C`), and the hero's
+list above has nothing of it. The object: +0x54 whoever cast it (an object's number), +0x60 whoever it is on, +0x6E (word) the number of its particle system, +0x88 its age in
+seconds, +0xE4 (word) the level, +0x114 a factor, +0x118 the record of the art (its first word is the art; 0 for the gesture, type 791), flag 0x10 of +0x14 when it is over.
+Five of the Dark Elf's arts have the record of a spell: 1044 of 47, 1050 of 6, 1051 of 48, 1052 of 12, 1053 of 46 (`Growth::whose`).
+
+The particle systems: `*(*0x017EEBCC + 0x18)`, a vector of pointers by number (`0x7CC0D0` gives whoever keeps them), each of a class `cParticleSystem_...`; +0x84, +0x88 and +0x80
+what it asks of its object, which is at +0xAC by number. A system counts for itself: when it starts it takes `0x4D26B0(record, 0, level)` times the factor, seconds, and goes
+when its age is past that. Age and end, by class (`kClocks` in `ui/panels/facts_game.cpp`):
+
+- 0x20A0 and 0x20A4: battlefog, bubbletrap, confusion, dayofthetentacle, fireCircle, fireskin, groundPoison, hellFire, hellscream, songsfromhell, terrorsprinter
+- 0x20A0 and 0x20A8: dwarf_gier, dwarf_shield, forceofhell, helldisk, hpregen, lostsouls, maglite, manaregen, panzer, stahl, stoned
+- 0x20A0 and 0x20B0: holyconvert, holyshield; 0x20B4: holywall, magicshield; 0x20C0: transdim; 0x2140: circleofice, groundsymbol; 0x24B0: demonfire; 0x24BC:
+  pentagrammKiller; 0x2530: highspeed
+- burninglight 0x20A4 and 0x2534, twister 0x20A8 and 0x20C8, soulcatcher 0x28A4 and 0x28A8
+- killerplants 0x20B0 and plantcage 0x20BC go down to 0; holylight has a share that goes from 1 to 0 at 0x20B0, and all of it is 0x2148
+
+What a system asks of its object (`0x5B26F7`, 1 to 11): 6 is to work on whoever it is on. `0x5B5723` draws him in the way of +0x84 for the seconds of the record (event 0x109)
+and puts into his list whatever the record has numbers for (+0x52 to +0x74). The Battle Mage's Transformation (art 4, class superfluid, way 1) has none of them: it is only in how he
+is drawn, `cObject3D` +0x60 = 1 for +0x68 seconds. 7 is to hold a foe: turned to stone, in a cage, converted.
+
+Mind Control (1024, and 1025 in the form of the night) makes an object without a record, type 857 (`0x5124CF`), of the class beherrschung: 0x20A0 and 0x2540, which it has from
+the event that starts it (+0x38, milliseconds). It is the only one that lasts and has none.
+
+### What an art leaves on a foe
+
+The same list as the hero's own, in the statistics of whoever was hit, and nothing in the world and nothing on the hero: the Dark Elf's Cobra (1042: kind 35), the Vampiress'
+Master Bite (1031: kind 14) and Blood Kiss (1033: kinds 1, 2 and 23 at once), the Wood Elf's Transformation (36: kind 20), all with the art at +0x1C and the seconds left at
++0x18. Her Plant Cage (40: kind 15) is there too, and in the world as well. The numbers of these creatures are nowhere else: `leftOnFoes` looks at whoever is on the screen
+(`cWorldView` +0x96B24, the list for the pointer) and then follows him by his number.
+
+The Gladiator's Awe (1014) leaves nothing in that list. It sends each foe near him a message (the case at `0x531ACD`), and what follows is in the creature: +0x200 bit 0x20000 while he is
+pushed (+0x24D how far still, 72 = 1.44 m), bit 0x40000 while he stands still, +0x259 the number of whoever pushed him. He stands until +0x208, which goes up with the time, has come to
++0x204 (2.5 s, how often he acts): for an art +0x208 is set to that less its duration, 4.75 s at level 5. A blow that makes one reel uses the same two, for 3 s (`0x502772`, `0x535D38`).
 
 ## Potions
 

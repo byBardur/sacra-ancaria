@@ -213,6 +213,7 @@ void Sacred::installHooks()
     {
         LOG("Game hooks installed");
     }
+    Caravan::installName();     // after Beasts, which has the same function
     AreaSectors::install();
     ViewEdge::install();
     HiddenStar::install();

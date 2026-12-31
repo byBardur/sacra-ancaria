@@ -38,4 +38,6 @@ namespace Panels::Addr
     inline Sacred::Global<uint32_t> masterPriceTable{};
     // ENG 009ECEB0: the pictures of the game's interface, 0x54 bytes each from number 0 on: +0x28 the texture, +0x2C where it lies in it (left, top, right, bottom).
     inline Sacred::Global<uint8_t> guiImages{};
+    // ENG 017EEBCC: whoever keeps the particle systems, +0x18 the first of the pointers to them. An effect in the world has its own by number.
+    inline Sacred::Global<void*> particleSystems{};
 }

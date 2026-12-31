@@ -715,8 +715,17 @@ void Caravan::install()
     ok = Patch::hook(g_origPage, g_receive.address, &hookPage, "cUI_Merchandise::receiveEvent") && ok;
     ok = Patch::hook(g_origAdd, g_add.address, &hookAdd, "cUI_Merchandise adds") && ok;
     ok = Patch::hook(g_origPrice, g_price.address, &hookPrice, "cTypeManager's price") && ok;
-    ok = Patch::hook(g_origText, Addr::textResources_get.address, &hookText, "textResources_get") && ok;
     g.installed = ok;
+}
+
+void Caravan::installName()
+{
+    Patch::begin();
+    const bool hooked = Patch::hook(g_origText, Addr::textResources_get.address, &hookText, "textResources_get");
+    if (!Patch::commit() || !hooked)
+    {
+        LOG("Caravan: the game's texts were not found in this build, he has no name over his head");
+    }
 }
 
 void Caravan::frame()

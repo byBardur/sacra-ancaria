@@ -56,6 +56,8 @@ namespace Panels::Growth
         uint32_t word, tail;    // the game's words for it; 0: only the label has them
     };
     std::span<const Row> of(int art);
+    // The art whose numbers are in this record: five of the Dark Elf's have theirs in that of a spell. The record's own art where there is no other.
+    int whose(int record);
 
     constexpr size_t kRecord = 0x94;
     // False: there is none. `record`: a copy of the one of Row::from.

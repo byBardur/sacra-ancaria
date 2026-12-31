@@ -76,6 +76,7 @@ namespace Panels
         std::vector<Inside> inside;             // of the first of them, one after the other
         int art = 0;                            // the art a rune teaches
         int price = -1;                         // what the label says
+        int worth = -1;                         // beside it for a hero who has learned to trade: what it is worth, whoever buys it
         int wide = 1, high = 1;                 // cells
         bool usable = true;                     // by this hero
 
@@ -86,6 +87,9 @@ namespace Panels
         int socketsFree() const;                // what can still go in
         const std::wstring* value(std::wstring_view label) const;   // of a line; null: there is none
     };
+    // The price out of its line of the label: "72084", and for a hero who has learned to trade "72084 (61884)", where the second is what the thing is worth.
+    // Whatever else may stand there, the first number is the price. False: there is no number.
+    bool readPrice(std::wstring_view value, int& price, int& worth);
     // The name, the sort, the price and the lines out of the game's label; `price`: the game's word for it.
     void describe(Thing& thing, std::wstring_view label, const std::wstring& price);
     // The same for an art of the smith's. Its label has no name, which is the text of its kind ("Improve Weapon: Level 1"), and has what it adds in two ways,

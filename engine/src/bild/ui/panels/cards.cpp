@@ -55,6 +55,10 @@ namespace Panels::Cards
         // A shield says its kind.
         std::wstring labelOf(Source& source, const std::wstring& label)
         {
+            if (label == L"As")        // what the game's English makes of the speed of an attack: "As: - 8.16%"
+            {
+                return L"Attack Speed";
+            }
             return ofKind(label) ? label + L" " + source.word(Game::Physical + static_cast<uint32_t>(label[0] - kResist)) : label;
         }
 
@@ -85,7 +89,9 @@ namespace Panels::Cards
             std::vector<Text> out;
             for (const Line& l : t.lines)
             {
-                if (std::find(skip.begin(), skip.end(), l.label) != skip.end() ||
+                // The price has a place of its own. Were it ever written in a way that isn't understood here, the game's line for it stays.
+                const bool unread = t.price < 0 && l.label == source.word(Game::Price);
+                if ((std::find(skip.begin(), skip.end(), l.label) != skip.end() && !unread) ||
                     std::any_of(rows.begin(), rows.end(), [&](const Row& r) { return !l.value.empty() && r.label == l.label && (r.mine == l.value || r.other == l.value); }))
                 {
                     continue;
@@ -273,19 +279,30 @@ namespace Panels::Cards
                 Draw::textRight(s, x + from, y + 12.0f, w - 32.0f - from, Draw::fit(s, kText.in(left >= 0 ? Ink::Green : Ink::Red), w - 32.0f - from));
                 if (buys || left < 0)
                 {
-                    Draw::text(Words::of(left >= 0 ? Word::BuyNow : Word::NotEnough), x + 30.0f, y + 56.0f, kSmallPale);
+                    const std::wstring worth = t.worth >= 0 ? Words::with(Word::WorthOf, std::to_wstring(t.worth)) : std::wstring();
+                    const float right = worth.empty() ? 0.0f : Draw::wide(worth, kSmall) + 16.0f;
+                    const wchar_t* const says = Words::of(left >= 0 ? Word::BuyNow : Word::NotEnough);
+                    Draw::text(says, x + 30.0f, y + 56.0f, Draw::fit(says, kSmallPale, w - 62.0f - right));
+                    Draw::textRight(worth, x + w * 0.5f, y + 56.0f, w * 0.5f - 32.0f, kSmall.in(Ink::Amber));
                 }
             }
+        }
+
+        // What a merchant gives for it; for a hero who has learned to trade, what it is worth, too.
+        std::wstring sellsFor(const Thing& t)
+        {
+            return t.price < 0 ? std::wstring() : Words::with(Word::SellsFor, std::to_wstring(t.price)) +
+                (t.worth < 0 ? std::wstring() : L" \u00B7 " + Words::with(Word::WorthOf, std::to_wstring(t.worth)));
         }
 
         // What the right button does to it in the backpack, and what a merchant gives.
         void footLines(const Thing& t, Word where, float x, float y, float w)
         {
-            const std::wstring sells = t.price >= 0 ? Words::with(Word::SellsFor, std::to_wstring(t.price)) : std::wstring();
+            const std::wstring sells = sellsFor(t);
             const float room = w - 80.0f - Draw::wide(sells, kSmall);
             const std::wstring use = where == Word::InPack ? useWord(t) : L"";
             Draw::text(use, x + 30.0f, y, Draw::fit(use, kSmallPale, room));
-            Draw::textRight(sells, x + w * 0.5f, y, w * 0.5f - 30.0f, kSmall.in(Ink::Amber));
+            Draw::textRight(sells, x + 30.0f, y, w - 60.0f, Draw::fit(sells, kSmall.in(Ink::Amber), w - 60.0f));
         }
 
         // The free sockets of two things, as a line of what is compared; without a label: neither has any.
@@ -415,7 +432,7 @@ namespace Panels::Cards
                 Draw::textRight(b, edgeOther - 110.0f, at, 110.0f, Draw::fit(b, kText, 112.0f));
                 if (two)
                 {
-                    Draw::textRight(r.change, edge - 122.0f, at, 122.0f, Draw::fit(r.change, kText.in(inkOf(r.better)), 122.0f));
+                    Draw::textRight(r.change, edge - 122.0f, at, 122.0f, Draw::fit(r.change, kText.in(inkOf(r.better)), 108.0f));      // clear of the number before it
                 }
             }
             for (size_t i = 0; i < across.size(); ++i)
@@ -686,7 +703,7 @@ namespace Panels::Cards
             }
             else if (price)
             {
-                Draw::text(Words::with(Word::SellsFor, std::to_wstring(t.price)), at, y + foot + 2.0f, kSmall.in(Ink::Amber));
+                Draw::text(sellsFor(t), at, y + foot + 2.0f, Draw::fit(sellsFor(t), kSmall.in(Ink::Amber), room));
             }
             if (says)
             {
@@ -779,7 +796,7 @@ namespace Panels::Cards
         Draw::text(sub, x + 196.0f, y + 80.0f, Draw::fit(sub, kSmallPale, w - 226.0f));
         if (t.price >= 0)
         {
-            Draw::text(Words::with(Word::SellsFor, std::to_wstring(t.price)), x + 196.0f, y + 112.0f, kSmall.in(Ink::Amber));
+            Draw::text(sellsFor(t), x + 196.0f, y + 112.0f, Draw::fit(sellsFor(t), kSmall.in(Ink::Amber), w - 226.0f));
         }
         Draw::rule(x + 26.0f, y + 170.0f, w - 52.0f);
         float at = y + 180.0f;
@@ -1134,8 +1151,8 @@ namespace Panels::Cards
         const std::wstring& rides = source.word(Game::Riding);
         const auto named = [&](const Thing& of) {
             Thing t = of;
-            t.price = -1;           // what he asks or gives for it stands below
-            std::erase_if(t.lines, [&](const Line& l) { return l.label == rides; });
+            t.price = -1;           // what he asks or gives for it stands below, and is not always what the game writes among the numbers
+            std::erase_if(t.lines, [&](const Line& l) { return l.label == rides || l.label == source.word(Game::Price); });
             for (Line& l : t.lines)
             {
                 // "Hitpoint Bonus": in Italian and in Spanish the game calls it a bonus to the damage.

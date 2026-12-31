@@ -1,5 +1,19 @@
 # Changes
 
+## 0.9.8.2, beta
+
+The same in all four ways to play:
+
+- **The price at the merchant is there for everyone.** For a hero who has learned to trade the game writes two numbers, the hero's own price and what the thing is worth ("72084 (61884)"), and the card took only a line with one: such a hero saw no price at all, neither for buying nor for selling, and nothing about gold that is not enough. Both are read now and both are shown, whatever the language, for what the merchant has and for what the hero carries. What the smith, the master of the arts and the stable ask was never wrong.
+- **The seconds beside the portrait** (`[UI] Lasting`) are there for the arts that stay in the world or on a foe, too. The game keeps them elsewhere: what works on the hero is in a list of his own, and only that was read; a ring of fire or of ice, a wall of light, thorns, a cage, the stone a foe has turned to count for themselves, each in a place of its own. The Gladiator's Awe, the Dark Elf's Cobra, the Vampiress' Master Bite and Blood Kiss and the Wood Elf's Transformation are on nobody but the foes they hit, and are read there. The number is the game's, not a guess, and of several of the same art it is the longest. The Battle Mage's Transformation, which is nothing but the way he is drawn, has its seconds as well.
+  The night form of the Vampiress has them too: the game keeps a running clock where the art's number should be, and the card showed whatever discs that clock happened to name.
+- **The Gust of Wind can be seen in the desert again.** Its dust has the color of the ground it comes from. In the light of the mod it used to lie over everybody, so 0.9.8.1 made it thin, and of sand on sand nothing was left. Now it is fewer clouds, each lighter or darker than the ground; many of them in one place cover no more than a few do; and they go behind whoever stands there, so nobody disappears in them any more, by day or at night.
+  The game knows sixteen kinds of ground and has one color for the dust of each, and some are nothing like the ground: the stony desert's is a bright yellow, others are orange, green or blue. The dust has the color of the mod's own ground now, on every one of them, and under snow that of the snow.
+- **The Whirlwind is dust that turns.** It has the same dust as the Gust, and the game draws two hundred and fifty clouds of it round the mage, each as thick as can be and all in one color: in the light of the mod a flat patch, bright yellow in the stony desert, dark on grass. Now it is a thin column of dust in the color of the ground, and a thicker band winds up through it, lighter than the ground on grass and darker on sand, so that one sees it turn. It is thinner still where it passes before the mage, and when its time is over it fades instead of going from one frame to the next.
+- **Smoke and dust in front of a house, a tree or a rock** no longer have the relief of the thing behind them, but the light of the air: a cactus in a cloud of dust at night stood out as a pale shape, and does so much less now. The edge of a shadow that runs behind a cloud still shows through it a little.
+- **The Travelling Merchant has his name over his head** while Alt is held down. The mod asks the game for its texts in two places, and only the first of the two was ever reached, so nothing stood there since 0.9.8.
+- **The cards**: what a thing changes keeps clear of the number before it, and the English one says "Attack Speed" where the game writes "As".
+
 ## 0.9.8.1, beta
 
 The same in all four ways to play:

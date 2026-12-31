@@ -36,6 +36,7 @@
 #include "render/mounts.h"
 #include "render/panes.h"
 #include "render/idlers.h"
+#include "render/flights.h"
 #include "render/saddle.h"
 #include "render/shoal.h"
 #include "render/smoke.h"
@@ -704,13 +705,20 @@ namespace
         const cObject* hero = objects ? objects->hero() : nullptr;
         if (!hero || !(g.light.cover > 0.0f))
         {
+            Flights::rises(ground, Flights::dustOf(nature));
             return ground;
         }
         const double column = hero->x / 53.66563, row = hero->y / 53.66563, x = 48.0 * (column - row), y = 24.0 * (column + row);
         const float lies = WorldLight::underRoof(x, y) ? 0.0f : g.light.cover * Snowfall::takes(static_cast<float>(x), static_cast<float>(y));
         const uint32_t part = static_cast<uint32_t>(256.0f * std::clamp(1.25f * lies, 0.0f, 1.0f));
-        const auto mix = [ground, snow, part](int at) { return (((ground >> at & 255) * (256 - part) + (snow >> at & 255) * part) >> 8) << at; };
-        return (ground & 0xFF000000) | mix(16) | mix(8) | mix(0);
+        const auto snowed = [snow, part](uint32_t of)
+        {
+            const auto mix = [of, snow, part](int at) { return (((of >> at & 255) * (256 - part) + (snow >> at & 255) * part) >> 8) << at; };
+            return (of & 0xFF000000) | mix(16) | mix(8) | mix(0);
+        };
+        const uint32_t made = snowed(ground);
+        Flights::rises(made, snowed(Flights::dustOf(nature)));
+        return made;
     }
 
     // The object stands on a pond the snow has frozen over (the shader's imbiancaTerra does so from the shore on, at half its snow).

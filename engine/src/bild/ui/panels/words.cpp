@@ -31,6 +31,7 @@ namespace Panels
             {L"of its own", L"di base", L"Grundwert", L"de base", L"de base", L"własna", L"alapérték", L"базовая", L"základní", L"de base", L"基本値"},
             {L"If you sell it: %1", L"Se lo vendi: %1", L"Beim Verkauf: %1", L"Si tu le vends : %1", L"Si lo vendes: %1", L"Przy sprzedaży: %1", L"Ha eladod: %1",
                 L"Если продать: %1", L"Při prodeji: %1", L"Se venderes: %1", L"売値：%1"},
+            {L"worth %1", L"vale %1", L"Wert %1", L"valeur %1", L"vale %1", L"wartość %1", L"értéke %1", L"стоимость %1", L"hodnota %1", L"vale %1", L"価値 %1"},
             {L"your gold", L"il tuo oro", L"dein Gold", L"ton or", L"tu oro", L"twoje złoto", L"aranyad", L"твоё золото", L"tvoje zlato", L"o teu ouro", L"所持金"},
             {L"you have %1: %2 left", L"hai %1: ti restano %2", L"du hast %1: %2 bleiben", L"tu as %1 : il te reste %2", L"tienes %1: te quedan %2", L"masz %1: zostanie %2",
                 L"van %1: marad %2", L"у тебя %1: останется %2", L"máš %1: zbude %2", L"tens %1: sobram %2", L"所持金 %1：残り %2"},

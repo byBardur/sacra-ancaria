@@ -12,7 +12,7 @@ namespace Panels
         // the shelf under the backpack
         Sort, Search, Weapons, Armor, Jewels, Potions, Runes,
         // the cards of things
-        InPack, InChest, OnSale, Worn, NothingWorn, FreeSlots, InSlots, Base, SellsFor, YourGold, GoldLeft, GoldShort, BuyNow, NotEnough, PutOn, Wield, PutOnMount, NotYours, InPlaceOf, ToExchange,
+        InPack, InChest, OnSale, Worn, NothingWorn, FreeSlots, InSlots, Base, SellsFor, WorthOf, YourGold, GoldLeft, GoldShort, BuyNow, NotEnough, PutOn, Wield, PutOnMount, NotYours, InPlaceOf, ToExchange,
         // the hero's sheet and the cards of skills
         Now, OneMorePoint, AtLevel, Level, ForYou, FromTo, PointsToSpend, ClickOn, AllSpent, PickOne, InBook, PhysicalRegen, MentalRegen, NextLevel, Arts, Resistances,
         // what a skill raises, as it stands within a sentence

@@ -446,6 +446,37 @@ namespace Panels
             out.insert(out.end(), found.begin(), found.end());
             return !found.empty();
         }
+
+        // What stands there in digits, -1: nothing. No thing costs more than the game can count.
+        int digits(std::wstring_view s, size_t& at)
+        {
+            long long sum = -1;
+            for (; at < s.size() && s[at] >= L'0' && s[at] <= L'9'; ++at)
+            {
+                sum = std::min(std::max(sum, 0LL) * 10 + (s[at] - L'0'), 2000000000LL);
+            }
+            return static_cast<int>(sum);
+        }
+
+        // The label of a line against a word of the game's; a translation may have written the colon into the word.
+        bool sameWord(std::wstring_view label, std::wstring_view word)
+        {
+            const auto bare = [](std::wstring_view s) { return s.substr(0, s.find_last_not_of(L" :\u00A0\uFF1A") + 1); };
+            return !bare(word).empty() && bare(label) == bare(word);
+        }
+    }
+
+    bool readPrice(std::wstring_view value, int& price, int& worth)
+    {
+        size_t at = std::min(value.find_first_of(L"0123456789"), value.size());
+        price = digits(value, at);
+        worth = -1;
+        if (const size_t open = value.find_first_not_of(L' ', at); price >= 0 && open != std::wstring_view::npos && value[open] == L'(')
+        {
+            at = open + 1;
+            worth = digits(value, at);
+        }
+        return price >= 0;
     }
 
     void describe(Thing& thing, std::wstring_view label, const std::wstring& price)
@@ -481,15 +512,13 @@ namespace Panels
             thing.sort = all[0].label;
             all.erase(all.begin());
         }
-        thing.price = -1;
+        thing.price = thing.worth = -1;
         thing.lines.clear();
         for (Line& l : all)
         {
-            float low = 0, high = 0;
-            wchar_t unit = 0;
-            if (l.label == price && number(l.value, low, high, unit) && !unit)
+            if (sameWord(l.label, price))
             {
-                thing.price = static_cast<int>(low);
+                readPrice(l.value, thing.price, thing.worth);
             }
             if (!byKind(l, thing.lines))
             {
@@ -550,11 +579,9 @@ namespace Panels
         horse.name.clear();
         horse.sort.clear();
         horse.lines.clear();
-        horse.price = -1;
+        horse.price = horse.worth = -1;
         for (Line& l : lines(label))
         {
-            float low = 0, high = 0;
-            wchar_t unit = 0;
             if (l.label.empty() && l.value.empty())
             {
                 continue;
@@ -565,9 +592,9 @@ namespace Panels
                 horse.color = l.color;
                 continue;
             }
-            if (l.label == price && number(l.value, low, high, unit) && !unit)
+            if (sameWord(l.label, price))
             {
-                horse.price = static_cast<int>(low);
+                readPrice(l.value, horse.price, horse.worth);
             }
             // Its four resistances stay in one line.
             horse.lines.push_back(std::move(l));

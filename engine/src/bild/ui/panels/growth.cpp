@@ -66,6 +66,12 @@ namespace Panels::Growth
         return {first, std::find_if_not(first, std::end(kRows), is)};
     }
 
+    int whose(int record)
+    {
+        const auto other = std::find_if(std::begin(kRows), std::end(kRows), [&](const Row& row) { return row.from == record && row.art != record; });
+        return other == std::end(kRows) ? record : other->art;
+    }
+
     // Measured on five classes, levels 1 and 29, attributes up to 2000: every point of dexterity or strength is half a percent, beside the skills and not on top of them.
     void reckon(Adds& adds, const Hero& hero)
     {
