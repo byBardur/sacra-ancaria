@@ -179,6 +179,7 @@ uint caso(int2 v)                       // un numero a caso, sempre lo stesso pe
 static bool leggera = false;
 static const uint2 SPARSI[4] = { uint2(1, 0), uint2(3, 1), uint2(0, 2), uint2(2, 3) };     // quattro dei sedici punti di un quadretto
 
+static const float3 BRACE = float3(1, 0.88, 0.64);         // il bianco che le fiamme del 2004 hanno al piede, nel fuoco vero è giallo
 float4 morbida(Texture2D<float4> t, float2 uv)      // B-spline cubica con quattro letture: niente quadretti nei bagliori larghi
 {
     if (leggera) return t.SampleLevel(fermo, uv, 0);
@@ -1204,6 +1205,31 @@ float grossa(int2 p)
 }
 #endif
 
+// La terra disegnata insieme a una roccia, o ai piedi di una casa, è terra: il suo rilievo guarda in su, e così tutto quello che ha sotto, fino alla riga su
+// cui sta (il piano di un gradino o di un piedistallo ha sotto la sua faccia davanti). Presa per roccia, l'ombra di quella accanto la saltava, e restava
+// chiara, coi bordi a denti, come ritagliata (31/12/2026)
+float inSu(float2 n) { return n.y * SU_Y + sqrt(saturate(1 - dot(n, n))) * SU_Z; }
+bool suolo(int2 p, float4 g)
+{
+    const float3 n = Nt[p].xyz;                             // n.z: ne ha, e lo dice render/feet.inc (ff.hlsl, foot)
+    float r = inSu(n.xy);
+    if (g.z < 2.5 || g.y < 0 || g.x > 90 * S || r < 0.75 || n.z > -0.47 || n.z < -0.95) return false;
+    const int2 fine = int2(dim) - 1;
+    [loop] for (uint i = 4; i < 8; i++)
+    {
+        const int2 q = clamp(p + int2(round(GIRO[i] * float2(4.5, 3) * S)), 0, fine);
+        r += G[q].z > 2.5 ? inSu(Nt[q].xy) : 1;
+    }
+    if (r < 5 * 0.84) return false;
+    [loop] for (uint k = 1; k <= 8; k++)
+    {
+        const int2 q = clamp(p + int2((k & 1 ? 2 : -2) * S, round((g.x + 2 * S) * k / 8)), 0, fine);
+        const float4 v = G[q];
+        if (v.z > 2.5 && q.y + v.x < p.y + g.x + 12 * S && inSu(Nt[q].xy) < 0.70) return false;      // più in giù c'è un altro pezzo, che gli sta davanti
+    }
+    return true;
+}
+
 void faiPrepara(uint3 id)      // A0 = la riga di terra delle case, A1 = la luminosità larga del terreno, A2 = quella a 1/4, A3 = i dintorni
 {
     int2 p = id.xy + rett.xy, m = int2(dim) - 1;
@@ -1282,6 +1308,11 @@ void faiPrepara(uint3 id)      // A0 = la riga di terra delle case, A1 = la lumi
             return;
         }
 #endif
+        [branch] if (suolo(p, forma))
+        {
+            prepara(p, float4(c, 0), float4(N, -daSe(forma.w)), float4(0, 4 * S, 0, 0));
+            return;
+        }
         prepara(p, float4(c, 1), float4(N, f.z > 2.5 && Nt[p].z > 0 ? Nt[p].z : -daSe(forma.w)), float4(max(f.x, 0), f.y, stanza, f.z > 2.5 ? f.z - 2 : f.z > 2.1 ? 0.3 + 2 * (f.z - 2.25) : f.z > 2.087 && f.z < 2.089 ? 0.1 : 0));
 #ifndef BANCO
         [branch] if (!sfondo && vivo && ((p.x | p.y) & 1) == 0)
@@ -2194,11 +2225,37 @@ void faiMaschere(uint3 id)      // a 1/4: contatto a terra, vetri accesi, non è
         r *= 0.25;
     }
     else r = A0.SampleLevel(fermo, (q * 2 + 1) / d, 0);     // in mezzo ai quattro: la loro media, con una lettura
-    if (par.y > 0) r *= COMPARSO(q);
+    if (par.y > 0)                                          // la luce propria: in a quanta ce n'è di troppo, dove le fiamme cadono una sull'altra (Rogo)
+    {
+        r.a = max(max(r.r, max(r.g, r.b)) - 0.85, 0);
+        r *= COMPARSO(q);
+    }
     U0[q] = par.z > 0 ? min(r, par.z) : r;
 }
 
 #ifndef BANCO
+// Il colore di una fiamma: giallo verso l'arancio. L'oro di una guarigione, l'azzurro di un lampo, il verde di un veleno no
+float fiammante(float3 l)
+{
+    const float m = max(l.r, max(l.g, l.b));
+    return m <= 0 ? 0 : smoothstep(0.25, 0.45, 1 - l.b / m) * smoothstep(0.07, 0.14, (l.r - l.g) / m);
+}
+// A0, la luce propria a 1/32, com'è; e in a quanto c'è vicino un fuoco grande: anche l'orlo delle fiamme, e il prato che hanno davanti, sono suoi. Grande è dove
+// le fiamme cadono una sull'altra (Riduci): la lava, una torcia, un falò, una lanterna stanno sotto, e restano come sono
+[numthreads(8, 8, 1)] void Rogo(uint3 id : SV_DispatchThreadID)
+{
+    float2 d; A0.GetDimensions(d.x, d.y);
+    const uint4 zona = ZONA(uint2(d));
+    const uint2 q = id.xy + zona.xy;
+    if (any(q >= zona.zw)) return;
+    float quanto = 0;
+    for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++)
+    {
+        const float4 l = A0.SampleLevel(fermo, (q + 0.5 + 2 * float2(x, y)) / d, 0);
+        quanto = max(quanto, (1 - smoothstep(0.35, 2.3, length(float2(x, y)))) * smoothstep(0.03, 0.30, l.a) * fiammante(l.rgb));
+    }
+    U0[q] = float4(A0[q].rgb, quanto);
+}
 float splendore(float a) { return a < 0 ? -1 - a : a; }                 // quanto di quello che si vede splende da sé (Aria)
 [numthreads(8, 8, 1)] void Quarto(uint3 id : SV_DispatchThreadID)        // due volte Riduci in una, dall'immagine intera
 {
@@ -2340,11 +2397,13 @@ uint righe() { return uint(schermo.y + LATO - 1) / LATO; }
         {
             // Quello che brilla lì dice il colore, non la forza. Un fuoco a terra però fa sempre la stessa luce di fiamma: la brace è
             // rossa da vicino e gialla da lontano, cambia da un momento all'altro, e la neve intorno non deve cambiare colore con lei
-            float3 brilla = Fl.SampleLevel(fermo, float2(l.x, l.y - l.z) / dim, 0).rgb;
+            const float4 lume = Fl.SampleLevel(fermo, float2(l.x, l.y - l.z) / dim, 0);
+            const float rogo = lume.a;                      // quanto c'è lì un fuoco grande (Rogo)
+            float3 brilla = lume.rgb;
             float forte = max(brilla.r, max(brilla.g, brilla.b));
             brilla /= max(forte, 1e-5);
             float falo = FALO(i) * smoothstep(0.10, 0.45, brilla.r - brilla.b) * smoothstep(-0.05, 0.10, brilla.r - brilla.g);
-            tinge = lerp(tinge, pow(brilla, 1.5) * max(tinge.r, max(tinge.g, tinge.b)), saturate(forte * 400) * (1 - falo));
+            tinge = lerp(tinge, pow(brilla, lerp(1.5, 3.5, rogo)) * max(tinge.r, max(tinge.g, tinge.b)), saturate(forte * 400) * (1 - falo));
         }
         const float viva = lampade * fiamma(i);
         U0[uint2(i, 0)] = float4(tinge, viva * FORZA(i));
@@ -2585,6 +2644,23 @@ void faiIllumina(uint3 id)
     luce += daSotto * cav;
 #endif
     float om = A0.SampleLevel(fermo, uv, 0).x, intera1 = om;
+#ifndef BANCO
+    // Fumo e polvere stanno per aria: l'orlo dell'ombra di una roccia, che hanno dietro, li tagliava in due come carta. Prendono il sole che c'è in media lì intorno.
+    // (nt.w, daSe: 1 su 7 è un disegno che si muove, 3 il segno sopra una testa)
+    const float quanto = saturate(-nt.w) * 7, perAria = persona || abs(quanto - 3) < 0.1 ? 0 : smoothstep(1.5, 4.5, quanto);
+    [branch] if (perAria > 0)
+    {
+        float intorno = 0;
+        [loop] for (uint k = 0; k < 20; k++)
+        {
+            float sn, cs;
+            sincos(2.39996 * k, sn, cs);
+            intorno += A0.SampleLevel(fermo, uv + float2(cs, 0.8 * sn) * (75 * S * sqrt((k + 0.5) / 20)) * px, 0).x;
+        }
+        om = lerp(om, intorno / 20, perAria);
+        intera1 = om;
+    }
+#endif
     om = lerp(om, 1, 0.35 * ogg);
 #ifndef BANCO
     // al piede di quello che ci poggia la terra è più scura, anche al sole: un filo, che lo tiene fermo dov'è
@@ -2765,9 +2841,17 @@ void faiIllumina(uint3 id)
     if (fuoco > 0)                                          // la luce di lava e fuochi intorno: accanto a un lago di lava non brucia tutto
 #endif
     {
-        float3 arde = Fu.SampleLevel(fermo, uv, 0).rgb * 2.4 + morbida(Fl, uv).rgb * 5;
+        const float4 vicino = morbida(Fl, uv);
+        float3 arde = Fu.SampleLevel(fermo, uv, 0).rgb * 2.4 + vicino.rgb * 5;
+        const float tanto = max(arde.r, max(arde.g, arde.b)), rogo = vicino.a;
+        [branch] if (rogo > 0)                              // un prato lo illumina d'arancio, non di verde limone
+        {
+            const float verde = arde.g;
+            arde = tanto * pow(arde / max(tanto, 1e-6) * lerp(1, BRACE, rogo), 1 + 2 * rogo);
+            arde.g = max(arde.g, min(verde, 0.24 * tanto));
+        }
         giunta += arde * fuoco;
-        fuori += base * arde * (fuoco / (1 + 0.28 * max(arde.r, max(arde.g, arde.b))));
+        fuori += base * arde * (fuoco / (1 + lerp(0.28, 0.45, rogo) * tanto));
     }
 #ifdef BANCO
     U0[id.xy] = float4(fuori, 1);
@@ -3006,6 +3090,17 @@ float3 velata(float3 fuori, int2 p, float aperto_, float3 larga)
 #ifndef BANCO
 // Quanto splende una luce propria (Fu, com'è scritta): fino a 0,85 (la lava, le fiamme, le lanterne) resta com'è; oltre si ferma poco più su, vedi raccolta
 float3 raccolta(float3 a);
+// Un fuoco grande e fitto, il soffio di un drago: le sue scintille, dieci una sull'altra, per la curva di tono erano una macchia bianca, nel 2004 come da noi
+// (31/12/2026). Il fuoco vero è arancio dov'è rado, giallo dov'è pieno, e chiaro solo nel cuore: il colore è il suo, tanto più carico quanto meno è fitto
+float3 soffio(float3 a)
+{
+    const float m = max(a.r, max(a.g, a.b));
+    if (m <= 0) return 0;
+    const float fitto = saturate(log2(1 + m) / 4), cuore = smoothstep(0.35, 1, fitto), giallo = lerp(0.04, 0.22, cuore);
+    float3 tinta = pow(a / m * BRACE, lerp(7, 5, cuore));
+    tinta.g = sqrt(tinta.g * tinta.g + giallo * giallo);    // anche una fiamma già arancio ha l'orlo più scuro e il cuore d'oro, mai rosso puro
+    return min(pow(m / 0.85, 1.8), 1) * lerp(1.3, 2.0, fitto) * tinta;
+}
 // Cristalli, braci, lanterne: un respiro appena, e di giorno la loro luce si vede poco
 float respiro(float2 p) { return lerp(0.85, 1.15, smoothstep(0.25, 0.75, nuvole(posto(p) + tempo * float2(23, 31), 70))) * lerp(0.42, 1.0, saturate(lampade)); }
 // La lava non è uguale dappertutto: zone più calde che scorrono piano (e la trama ripetuta non si nota)
@@ -3820,9 +3915,16 @@ void faiAria(uint3 id)
 #else
         if (pieno(C[p].a)) vivo = respiro(pf);
 #endif
+#ifdef BANCO
+        const float grande = 0;
         const float3 splende = raccolta(acceso) * (2.6 * fuoco * vivo);
+#else
+        // A2: Fl di Illumina. Una fiamma intorno alla quale non brilla niente di verde o d'azzurro è fuoco anche dov'è bianca
+        const float mio = max(acceso.r, max(acceso.g, acceso.b)), grande = saturate(morbida(A2, uv).a * 1.5) * smoothstep(-0.10, 0, (acceso.r - max(acceso.g, acceso.b)) / mio);
+        const float3 splende = lerp(raccolta(acceso) * (2.6 * fuoco * vivo), soffio(acceso) * fuoco, grande);
+#endif
         // Dov'è fitta copre quello che ha dietro: sommata alla sabbia chiara una fiamma diventava color crema
-        fuori *= 1 - 0.55 * smoothstep(0.85, 3.5, max(acceso.r, max(acceso.g, acceso.b)));
+        fuori *= 1 - lerp(0.55, 0.85, grande) * smoothstep(0.85, 3.5, max(acceso.r, max(acceso.g, acceso.b)));
         fuori += splende;
         propria += splende;
     }
@@ -3953,6 +4055,53 @@ float faville(float2 p, float4 a, float4 b)
     return somma;
 }
 
+// Il portale degli orchi (render/smoke.cpp, gate): in piedi sulla sua riga un anello di fuoco, dentro un gorgo scuro che gira. a: il mezzo, la riga di terra (due
+// volte) e mezza larghezza; b: quanto è aperto (0..1), il lampo di quando si apre o si chiude, il seme, 10. Dà la luce che manda; w: quanto copre quello che sta dietro
+float4 portale(float2 p, float4 a, float4 b)
+{
+    const float t = tempo + 7.3 * b.z;
+    // Si apre come uno squarcio: prima alto e stretto, poi largo
+    const float2 mezzi = a.w * float2(lerp(0.05, 1, smoothstep(0.22, 1.0, b.x)), 1.62 * smoothstep(0.0, 0.5, b.x)) + 0.5;
+    const float2 q = (p - float2(a.x, a.z - mezzi.y)) / mezzi, g = (p - float2(a.x, a.z)) / a.w;       // sull'anello q è lungo 1; g: uguale in tutti e due i versi
+    const float r = length(q);
+    // Le lingue salgono: chi sta sopra l'orlo guarda in giù, quanto lo dice un rumore che va verso l'alto
+    const float grosso = nuvole(g * float2(6.5, 3.9) + float2(5.1 * b.z, 3.9 * t), 1), fine = nuvole(g * float2(15, 9.5) + float2(-3.7 * b.z, 7.1 * t), 1);
+    const float n = 0.60 * grosso + 0.40 * fine, lingua = saturate(2.6 * n - 0.80);
+    const float2 giu = q + float2(0.15 * (fine - 0.5), 0.62 * lingua * lingua) * smoothstep(0.62, 1.0, r);
+    const float d = length(giu) - 1;
+    const float fuoco = exp(-d * d / (d > 0 ? 0.0075 : 0.0180)) * lerp(0.32, 1.30, smoothstep(0.25, 0.75, n)) + 0.42 * exp(-d * d / 0.0012);
+    // Il gorgo: due trame che girano, quella vicina al mezzo più storta; in mezzo il buio
+    const float storto = 3.8 * (1 - r) * (1 - r);
+    float2 v, w;
+    sincos(0.42 * t + storto, v.y, v.x);
+    sincos(-0.23 * t + 1.7 * storto + 1, w.y, w.x);
+    const float2 q1 = float2(q.x * v.x - q.y * v.y, q.x * v.y + q.y * v.x), q2 = float2(q.x * w.x - q.y * w.y, q.x * w.y + q.y * w.x);
+    const float nubi = saturate(2.3 * (0.6 * nuvole(q1 * 3.4 + 31 * b.z, 1) + 0.4 * nuvole(q2 * 7.0 + 17, 1)) - 0.90);
+    const float dentro = 1 - smoothstep(0.93, 1.01, r), orlo = exp(-max(1 - r, 0) / 0.075);
+    const float3 gorgo = float3(0.200, 0.020, 0.006) * nubi * smoothstep(0.18, 0.95, r) + float3(0.55, 0.095, 0.014) * orlo * (0.20 + 0.8 * n) + float3(0.0016, 0.0008, 0.0014);
+    const float3 brace = lerp(float3(0.50, 0.030, 0.005), float3(1.0, 0.27, 0.035), smoothstep(0.10, 0.70, fuoco)), vivo = lerp(brace, float3(1.0, 0.70, 0.27), smoothstep(0.85, 1.60, fuoco));
+    const float alone = 0.075 * exp(-abs(r - 1) / 0.16) * b.x * lerp(0.6, 1, lampade) + b.y * exp(-2.1 * dot(g + float2(0, 1.6), g + float2(0, 1.6)) / 2.6);
+    return float4(gorgo * dentro + vivo * fuoco * 2.6 + float3(1.0, 0.30, 0.07) * alone, saturate(max(dentro, 0.85 * fuoco)));
+}
+
+// Le sue scintille: nascono sull'anello e salgono girando
+float favilleAnello(float2 p, float4 a, float4 b)
+{
+    const float2 q = float2(p.x - a.x, a.z - p.y) / a.w;
+    float somma = 0;
+    for (int i = 0; i < 26; i++)
+    {
+        const float t = tempo / (1.3 + 1.3 * frac(i * 0.618 + b.z)) + 0.37 * i + b.z, giro = floor(t), u = t - giro;
+        const uint h = caso(int2(int(giro) + 977, i + 64 * int(b.z)));
+        const float ang = 6.2832 * caso1(h, 0);
+        const float2 nasce = float2(cos(ang), 1.62 * (1 + sin(ang)));
+        const float2 d = (q - nasce - float2(0.10 * sin(6.2832 * (caso1(h, 8) + 1.3 * u)) + 0.25 * nasce.x * u, (0.45 + 1.25 * caso1(h, 16)) * u)) * a.w / S;
+        const float grande = lerp(1.65, 0.75, u);
+        somma += exp(-dot(d, d) / (grande * grande)) * sqrt(1 - u) * (0.65 + 0.35 * sin(37 * u + 2 * i));
+    }
+    return somma * b.x;
+}
+
 // Una foglia che cade da un albero (render/smoke.cpp). a: dov'è, la riga di terra, mezza misura del suo quadrato; b: quanto c'è, il verso in cui è
 // lunga, il colore (0xRRGGBB), 7 più quanto mostra della sua faccia (0,3 quasi di taglio, 1 piatta). Dà il colore dipinto e quanto copre
 float4 foglia(float2 p, float4 a, float4 b)
@@ -4047,7 +4196,7 @@ float4 fascio(float2 s, float riga, float4 a, float4 b, float4 via)
     const float riga = s.y + G[p].x;                        // dove sta a terra quello che si vede qui
     const bool cosa = pieno(C[p].a);
     const float3 aria = cielo * 1.02 + sole * 0.33 + morbida(A2, (visto + 0.5) / mostrata).rgb * 0.30;
-    float vede = 1;
+    float vede = 1, arde = 0;
     // In casa il sole viene un po' da dietro, verso chi guarda: la luce della finestra cade in mezzo alla stanza, a ogni ora
     const float gradi = 0.5 * atan2(verso.y, -verso.x) - radians(18), scende = 0.42 + 0.20 * saturate(verso.z / max(length(verso.xy), 0.01) - 0.3);
     const float4 via = float4(cos(gradi), -0.5 * sin(gradi), SU_Y * scende, 2 / (cos(gradi) - sin(gradi)));
@@ -4056,6 +4205,21 @@ float4 fascio(float2 s, float riga, float4 a, float4 b, float4 via)
     {
         const float4 a = Anello[rett.z + 2 * i], b = Anello[rett.z + 2 * i + 1];
         float terra = a.z;
+        [branch] if (b.w > 9.5)
+        {
+            const float2 f = float2(s.x + 0.5 - a.x, s.y + 0.5 - a.z) / a.w;
+            if (abs(f.x) > 2.1 || f.y > 1.05 || f.y < -5.2) continue;
+            // La terra sotto è bruciata; chi sta davanti lo copre, e chi ne esce sta davanti
+            const float bruciata = cosa ? 0 : b.x * smoothstep(0.12, 0.62, exp(-1.35 * (f.x * f.x * 0.42 + f.y * f.y * 1.75)) * (0.45 + 1.10 * nuvole(f * float2(6, 11), 1)));
+            const float libero = cosa ? 1 - smoothstep(1 * S, 7 * S, riga - terra) : 1;
+            const float4 e = portale(s + 0.5, a, b);
+            const float forza = lerp(0.70, 0.62, lampade) * esposizione * libero;
+            fuori = lerp(fuori * lerp(1, 0.17, bruciata), 0, e.a * libero) + (e.rgb * 3.1 + FUOCO * (17 * favilleAnello(s + 0.5, a, b))) * forza;
+            vede *= 1 - e.a * libero;
+            // Splende da sé: la curva di tono lo tratta come i fuochi del gioco anche a mezzogiorno, col cuore giallo
+            arde = max(arde * (1 - e.a * libero), libero * saturate(0.9 * max(e.r, max(e.g, e.b))));
+            continue;
+        }
         [branch] if (b.w > 8.5)
         {
             const float2 f = float2(s.x + 0.5 - a.x, s.y - a.y);
@@ -4122,7 +4286,8 @@ float4 fascio(float2 s, float riga, float4 a, float4 b, float4 via)
         const float pieno_ = saturate(3 * dot(sole, float3(0.2126, 0.7152, 0.0722)) - 1.65);     // di giorno la stanza è chiara: il raggio lo è di più
         fuori += (suo * (lerp(0.95, 1.45, pieno_) * entra.x + 4.5 * entra.w) * vede + sole * (lerp(0.075, 0.15, pieno_) * min(entra.y, 1.2) + lerp(0.55, 0.85, pieno_) * entra.z)) * esposizione;
     }
-    U0[visto] = float4(fuori, prima_.a < 0 ? (prima_.a + 1) * vede - 1 : prima_.a * vede);
+    const float splende = saturate(splendore(prima_.a) * vede + arde);
+    U0[visto] = float4(fuori, prima_.a < 0 ? -1 - splende : splende);
 }
 #endif
 
@@ -4317,7 +4482,7 @@ float3 alone(int2 q, int2 d)
         {
             const float2 w = (q + (float2(i % n, i / n) + 0.5) / n) * par.x * uscita.z + finestra.xy;
             const float3 luce = Fl.SampleLevel(fermo, w / dim, 0).rgb;
-            [branch] if (any(luce > 0)) tot += clamp(raccolta(luce) * (2.6 * fuoco * (pieno(C[clamp(int2(w), 0, int2(dim) - 1)].a) ? respiro(w) : calda(w))) - 0.85, 0, 40);
+            [branch] if (any(luce > 0)) tot += clamp(lerp(raccolta(luce) * (2.6 * fuoco * (pieno(C[clamp(int2(w), 0, int2(dim) - 1)].a) ? respiro(w) : calda(w))), soffio(luce) * fuoco, fiammante(luce) * smoothstep(0.9, 2, max(luce.r, max(luce.g, luce.b)))) - 0.85, 0, 40);
         }
         r += tot / (n * n);
     }
@@ -4479,6 +4644,11 @@ void faiFinale(uint3 id, bool oltre = false)
     {
         uint n = id.x / 2, b = id.x < 32 && id.y < 64 ? asuint(Lam[uint2(id.y, n < 8 ? n / 4 : n / 4 + 1)][n % 4]) >> (id.x % 2 ? 0 : 16) : 0;
         UF[id.xy] = float4(((b >> 8) & 255) / 255.0, (b & 255) / 255.0, 0, 1);
+        return;
+    }
+    if (cosa == 29)                                         // la luce propria (Fu), un sedicesimo
+    {
+        UF[id.xy] = float4(saturate(Fu[p].rgb / 16), 1);
         return;
     }
     if (cosa >= 20)

@@ -3,6 +3,7 @@
 #include "controller/prompts.h"
 #include "ddraw9/gpu.h"
 #include "ddrawrhi/context.h"
+#include "ddrawrhi/recorder.h"
 #include "overlay/imgui_rhi.h"
 #include "controller/gamepad.h"
 #include "controller/input_mode.h"
@@ -445,7 +446,7 @@ namespace
     {
         g_lastPresent = GetTickCount();
         rearmDemo();
-        const bool something = g_draw.load(std::memory_order_acquire) || Prompts::pending() || Voices::pending() || Sheets::pending() || Note::pending();
+        const bool something = g_draw.load(std::memory_order_acquire) || Prompts::pending() || Voices::pending() || Sheets::pending() || Note::pending() || DDrawRhi::Recorder::runs(DDrawRhi::Recorder::What::All);
         if (!something)
         {
             Screenshot::over(nullptr);
@@ -472,6 +473,10 @@ namespace
             ImGuiRhi::render(ImGui::GetDrawData(), target);
         }
         Screenshot::over(target);
+        if (DDrawRhi::Recorder::runs(DDrawRhi::Recorder::What::All))
+        {
+            DDrawRhi::Recorder::frame(target);
+        }
         if (draw && !keep)
         {
             Overlay::DrawFn expected = draw;

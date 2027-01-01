@@ -1,4 +1,5 @@
 #include "game/files.h"
+#include "settings/config/debug.h"
 
 #include <windows.h>
 #include <cwchar>
@@ -69,4 +70,17 @@ bool GameFiles::newAncaria()
 bool GameFiles::othersMods()
 {
     return !asks() || way().ends_with("_mod");
+}
+
+bool GameFiles::chooses() { return othersMods() || Config::debug.choose; }
+
+bool GameFiles::adds(int setting)
+{
+    return !chooses() ? newAncaria() : setting == 1 || setting == (newAncaria() ? -1 : 2);
+}
+
+int GameFiles::chosen(int setting, bool on)
+{
+    const bool there = newAncaria() ? on : setting == 1 || setting == -1, vanilla = newAncaria() ? setting == 1 || setting == 2 : on;
+    return there ? vanilla ? 1 : -1 : vanilla ? 2 : 0;
 }

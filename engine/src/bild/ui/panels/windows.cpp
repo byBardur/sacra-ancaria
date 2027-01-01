@@ -354,8 +354,36 @@ namespace Panels
                 drawFitting(source, scene);
                 drawShelf(source, scene);
             }
+            Cards::plain(scene.plain);
+            if (const float k = scene.scale; scene.screenWide > 0.0f)
+            {
+                const auto window = [&](float x, float y, float left, float top, float right, float bottom) {
+                    Cards::within({scene.screenWide, scene.screenHigh, x + left * k, y + top * k, x + right * k, y + bottom * k});
+                };
+                const Scene::Cell* const cell = scene.over == Spot::Thing ? scene.cell(scene.overId) : nullptr;
+                if (scene.over == Spot::Art || scene.over == Spot::Combo || (cell && cell->where == Word::InPack))
+                {
+                    window(scene.leftX, scene.leftY, 0.0f, 637.0f, 1230.0f, 1440.0f);
+                }
+                else if (cell || scene.over == Spot::Bay || scene.over == Spot::Work || scene.over == Spot::Make)
+                {
+                    window(scene.aboveX, scene.aboveY, 0.0f, 0.0f, 1230.0f, 664.0f);
+                }
+                else
+                {
+                    window(scene.rightX, scene.rightY, 1863.0f, 0.0f, 2350.0f, 1425.0f);
+                }
+            }
             switch (scene.over)
             {
+            case Spot::Gold:
+                if (const Zone* zone = Zones::find(Spot::Gold, scene.overId); zone && hero && scene.sheet)
+                {
+                    Draw::place(scene.rightX, scene.rightY, scene.scale);
+                    drawChosen(zone->left, zone->top, zone->wide, zone->high);
+                    Cards::gold(source, *hero, 1852.0f, zone->top);
+                }
+                break;
             case Spot::Thing:
                 if (const Scene::Cell* cell = scene.cell(scene.overId))
                 {
@@ -445,7 +473,8 @@ namespace Panels
                 break;
             default: break;
             }
-            if (scene.stable.horse)
+            Cards::within({});
+            if (scene.stable.there())
             {
                 Draw::place(scene.stable.x, scene.stable.y, scene.stable.k);
                 Cards::stable(source, scene);

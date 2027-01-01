@@ -240,6 +240,14 @@ void Shoal::walker(double x, double y)
     }
 }
 
+void Shoal::ring(double x, double y, float strong)
+{
+    if (g.waves.size() < kRings)
+    {
+        g.waves.push_back({{x, 2.0 * y}, g.now, strong});
+    }
+}
+
 void Shoal::gather(DDrawRhi::Luce::View& v, float width, float height, double now)
 {
     v.fish = nullptr;

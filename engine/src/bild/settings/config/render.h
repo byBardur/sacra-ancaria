@@ -85,16 +85,29 @@ namespace Config
         bool eyes = true;
         // [Render] Variety, with the light: every creature has a size and a shade of its own (render/variety.h).
         bool variety = true;
-        // [Render] Crowd, with the light: the towns have the people towns have (render/crowd.h). 0 no, 1 yes, -1 in Sacra Ancaria only, with mods or without
-        // (Crowd::on).
+        // What Ancaria adds to the world, down to Fishing: what the player chose, for GameFiles::adds, which says where that counts at all.
+        // [Render] Crowd, with the light: the towns have the people towns have (render/crowd.h).
         int crowd = -1;
-        // [Render] Caravan: a merchant with a wagon comes to one of the towns now and then (game/caravan.h). 0 no, 1 yes, -1 in Sacra Ancaria only, where
-        // there are people, too (Caravan::on).
+        // [Render] Caravan: a merchant with a wagon comes to one of the towns now and then (game/caravan.h), of himself only where there are people, too.
         int caravan = -1;
-        // [Render] Doors: the caves that led nowhere lead to the rooms nobody could enter (game/doors.h). 0 no, 1 yes, -1 in Sacra Ancaria only.
+        // [Render] Guards: soldiers and people of the towns who fell are replaced after ten minutes of play (game/garrison.h).
+        int guards = -1;
+        // [Render] Returns: the bosses that were slain are back after an hour and a half of play (game/returns.h).
+        int returns = -1;
+        // [Render] Invasions: once in a day of the game a hundred orcs attack one of the towns near the hero (game/invasions.h).
+        int invasions = -1;
+        // [Render] Arena: a master stands by the arena of Bellevue, and who pays him fights in its pit (game/arena.h).
+        int arena = -1;
+        // [Render] Doors: the caves that led nowhere lead to the rooms nobody could enter (game/doors.h).
         int doors = -1;
-        // [Render] Treasures: now and then a drawing of a place where something lies buried (game/treasures.h). 0 no, 1 yes, -1 in Sacra Ancaria only.
+        // [Render] Treasures: now and then a drawing of a place where something lies buried (game/treasures.h).
         int treasures = -1;
+        // [Render] Fishing: merchants have a fishing rod, and with it there is something to catch wherever there is water (game/fishing.h).
+        int fishing = -1;
+        // [Render] Steeds: what the hero rides is his for good, with a name, a level that grows with the way ridden, saddlebags and stables (game/steeds.h). As `fishing`.
+        int steeds = -1;
+        // [Render] Songs: the jesters of the towns sing aloud of the hero who stops beside them (ui/voices.h).
+        int songs = -1;
         // [Render] Aura, with the light: who wears enough against blows, fire, magic or poison shines along the outline, in the element's
         // color (aura in ff.hlsl); false: the game's own shimmer, a texture that runs over the whole body once for each of them.
         bool aura = true;
@@ -125,6 +138,8 @@ namespace Config
         // [Render] SmoothPictures, with the light: what the game shows as one picture after the other, waterfalls, banners, flames, water, is
         // drawn between two of them, as far as the time has gone (ddrawrhi/moves.h).
         bool smoothPictures = true;
+        // [Render] TreesOnSlopes: a tree stands on its foot also where the ground rises or falls (render/slopes.h).
+        bool treesOnSlopes = true;
         // [Render] SmoothFlights: what a ball of fire, an arrow or a comet leaves behind goes along with it until the next puff is there, instead of
         // standing still while its head goes on in jumps (render/flights.h).
         bool smoothFlights = true;

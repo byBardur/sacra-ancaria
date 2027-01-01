@@ -1,4 +1,5 @@
 #pragma once
+#include "ui/letters.h"
 #include "ui/ui_canvas.h"
 
 #include <cstdint>
@@ -22,6 +23,10 @@ namespace Sheets
     };
     // Empty: the file isn't there.
     const std::vector<Place>& places();
+
+    // Ink and cross of one of them without its paper, `side` pixels large: straight alpha, a transparent margin of none. -1: all of them, `across` in a row.
+    // Any thread.
+    Letters::Picture ink(int number, int side, int across);
 
     // The game's thread: which of them the hero has, a bit for each ...
     void hold(uint32_t those);

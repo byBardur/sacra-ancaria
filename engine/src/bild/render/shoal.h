@@ -13,6 +13,8 @@ namespace Shoal
     void cell(int column, int row, uint32_t depth);
     // Someone is there: the world's pixels.
     void walker(double x, double y);
+    // A ring goes out from there on the water: something fell in, or moves in it. `strong`: 0..1, as large as a fish's own.
+    void ring(double x, double y, float strong);
     // The light's share of it: `view` with its hour, weather, corner and art known.
     void gather(DDrawRhi::Luce::View& view, float width, float height, double now);
 }

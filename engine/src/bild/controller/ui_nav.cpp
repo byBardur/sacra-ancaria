@@ -1,4 +1,6 @@
 #include "ui_nav.h"
+#include "display/resolution.h"
+#include "log.h"
 #include "ui/ui_anchor.h"
 #include "gear_nav.h"
 #include "ui/ui_canvas.h"
@@ -216,12 +218,12 @@ namespace
 
     float physicalX(float x, const UiCanvas::Frame& frame)
     {
-        return static_cast<float>(UiCanvas::toPhysicalX(static_cast<int>(std::lround(x + frame.x))));
+        return static_cast<float>(UiCanvas::toPhysicalX(static_cast<int>(std::lround(x * frame.scale + frame.x))));
     }
 
     float physicalY(float y, const UiCanvas::Frame& frame)
     {
-        return static_cast<float>(UiCanvas::toPhysicalY(static_cast<int>(std::lround(y + frame.y))));
+        return static_cast<float>(UiCanvas::toPhysicalY(static_cast<int>(std::lround(y * frame.scale + frame.y))));
     }
 
     // A point of the 1024x768 layout of a window shifted by `frame`, in screen pixels.
@@ -722,6 +724,20 @@ namespace
         return UiState::messageBox();
     }
 
+    // The stable's window (constructor ENG 006BD2E0): its buttons are three texts that are members of it, the last of them, at the right, leaves it.
+    void addStableButtons(cUI_Window2* window, const UiCanvas::Frame& frame, std::vector<Point>& out)
+    {
+        constexpr uint32_t kFirst = 0x170, kSize = 0x9C;
+        for (uint32_t i = 0; i < 3; ++i)
+        {
+            auto* const text = reinterpret_cast<cUI_Control2*>(reinterpret_cast<uint8_t*>(window) + kFirst + i * kSize);
+            if (UiNav::className(text) == "cUI_StaticText64" && usable(text))
+            {
+                addControl(text, true, frame, out);
+            }
+        }
+    }
+
     void collectWindow(cUI_Window2* window, std::vector<Point>& out)
     {
         const UiCanvas::Frame frame = frameOf(window);
@@ -729,6 +745,10 @@ namespace
         if (window == messageBox())
         {
             addPortals(static_cast<cUI_BusyDlg*>(window), frame, out);   // its buttons are members (kOwners)
+        }
+        else if (UiState::shown(cUI_Manager::Window::horse) && window == UiState::window(cUI_Manager::Window::horse))
+        {
+            addStableButtons(window, frame, out);
         }
     }
 
@@ -920,6 +940,10 @@ bool UiNav::defaultButton(cUI_Window2* window, float& outX, float& outY)
 bool UiNav::cancelButton(float& outX, float& outY)
 {
     cUI_Window2* box = messageBox();
+    if (!box && !UiState::escapeMenu() && UiState::shown(cUI_Manager::Window::horse))
+    {
+        box = UiState::window(cUI_Manager::Window::horse);      // the stable's window: Esc opens the game menu over it
+    }
     if (!box)
     {
         return false;
@@ -1099,6 +1123,20 @@ namespace
 bool UiNav::npcDialogOpen()
 {
     return npcDialog() != nullptr;
+}
+
+void UiNav::dropOldDialog()
+{
+    static uint32_t s_loads = 0;
+    static const cUI_Popup* s_shown = nullptr;
+    cUI_Popup* shown = npcDialog();
+    if (const uint32_t loads = Resolution::loads(); std::exchange(s_loads, loads) != loads && shown && shown == s_shown)
+    {
+        LOG("A dialog was open when the savegame was loaded: it is closed");
+        shown->clearFlags(cUI_Control2::visibleFlag);
+        shown = nullptr;
+    }
+    s_shown = shown;
 }
 
 bool UiNav::npcAnswer(int index, float& outX, float& outY)

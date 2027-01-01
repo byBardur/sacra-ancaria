@@ -19,6 +19,9 @@ namespace UiAnchor
     // The canvas has another size: where the frames lie now.
     void resize();
 
+    // The player has moved something (ui/panels/arrange.h): what one window has of another's goes along.
+    void rearranged();
+
     // The frame an anchored window (one of the UI manager's windows, or a popup) runs in; false for any other window.
     bool frame(Sacred::cUI_Window2* window, UiCanvas::Frame& out);
 }

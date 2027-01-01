@@ -88,6 +88,7 @@ public:
     STDMETHOD(SetMaterial)(LPD3DMATERIAL7 mat) override;
     STDMETHOD(GetMaterial)(LPD3DMATERIAL7 mat) override;
     STDMETHOD(SetLight)(DWORD index, LPD3DLIGHT7 light) override;
+    static inline bool s_daylight = false;      // the lights the game sets now shine like the day, not in the blue and the red of its old menu pages
     STDMETHOD(GetLight)(DWORD index, LPD3DLIGHT7 light) override;
     STDMETHOD(SetRenderState)(D3DRENDERSTATETYPE state, DWORD value) override;
     STDMETHOD(GetRenderState)(D3DRENDERSTATETYPE state, LPDWORD value) override;

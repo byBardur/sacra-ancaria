@@ -30,6 +30,8 @@ namespace UiWindows
 // Two threads come by here: the one that draws (begin to end, and what is said to be its) and the window's, which has the mouse and the keys.
 namespace Panels
 {
+    struct Thing;
+
     // Call inside a Patch transaction after UiCanvas::install and UiAnchor::install.
     void install();
 
@@ -73,8 +75,13 @@ namespace Panels
 
     // A place on the screen, in its pixels, that belongs to one of ours: the world below isn't pointed at.
     bool covers(int x, int y);
+    // ... to one of the windows, and not to what is there all the time (the quests, the discs, the small map).
+    bool windowAt(int x, int y);
     // A click on its way to the world that is none of its business.
     bool blocks(const Sacred::cEventMouse* mouse, bool down, int x, int y);
+    // The figure of a thing there, in the screen's pixels, over what was drawn before. For who has drawn a window of its own (steed.h).
+    void figureAt(const Thing& thing, float x, float y, float w, float h);
+
     // The search has the keys.
     bool message(UINT message, WPARAM wParam, LPARAM lParam);
     bool typing(int key = 0);       // the search has the keys; `key`: or this one went down for it and is still held

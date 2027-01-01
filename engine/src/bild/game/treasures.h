@@ -18,6 +18,10 @@ namespace Treasures
     void install();     // in no Patch transaction: nothing is changed
     void frame();       // once a frame of the world, as soon as the game has drawn it, on its thread
 
+    // Of the drawings, a bit for each (Sheets::places): those he was ever given, and those he has dug up the chest of.
+    uint32_t given();
+    uint32_t dug();
+
     // One of the game's chests on that tile. What falls out is told by a function of the game's own scripts (`falls`; null: one for the hero's level).
     // `name`: of its lid, another for each. False: the game wouldn't.
     bool chest(const char* name, int column, int row, const Sacred::cCreature* hero, const char* falls = nullptr);

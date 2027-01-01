@@ -60,6 +60,29 @@ namespace Panels::Draw
             quad(g_to->quads, x0, y0, x1, y1, u0, v0, u1, v1, cardColor(color));
         }
 
+        // Any four corners, in the screen's pixels.
+        void put(nvrhi::ITexture* texture, const std::array<Vertex, 4>& corners)
+        {
+            const RECT& clip = clipNow();
+            std::vector<Run>& runs = g_to->runs;
+            if (runs.empty() || runs.back().texture != texture || std::memcmp(&runs.back().left, &clip, sizeof(clip)) != 0 || runs.back().count >= 16000)
+            {
+                runs.push_back({texture, -1, static_cast<uint32_t>(g_to->quads.size() / 4), 0, clip.left, clip.top, clip.right, clip.bottom});
+            }
+            ++runs.back().count;
+            g_to->quads.insert(g_to->quads.end(), corners.begin(), corners.end());
+        }
+
+        // The recording keeps a picture of somebody else's.
+        void hold(nvrhi::ITexture* texture)
+        {
+            if (texture && std::none_of(g_to->held.begin(), g_to->held.end(), [&](const auto& held) { return held.get() == texture; }))
+            {
+                texture->AddRef();
+                g_to->held.emplace_back(texture, [](void* t) { static_cast<nvrhi::ITexture*>(t)->Release(); });
+            }
+        }
+
         // The letters gathered go over the pictures: first the dark behind all of them, then themselves.
         void settle()
         {
@@ -287,6 +310,12 @@ namespace Panels::Draw
         g_scale = scale;
     }
 
+    void move(float across, float down)
+    {
+        g_left += across;
+        g_top += down;
+    }
+
     float scale()
     {
         return g_scale;
@@ -311,6 +340,103 @@ namespace Panels::Draw
     void fill(float x, float y, float w, float h, Color color)
     {
         add(DDrawRhi::Context::whiteTexture(), snapX(x), snapY(y), snapX(x + w), snapY(y + h), 0.0f, 0.0f, 1.0f, 1.0f, color);
+    }
+
+    void shade(float x, float y, float w, float h, Color topLeft, Color topRight, Color bottomRight, Color bottomLeft)
+    {
+        const size_t before = g_to->quads.size();
+        add(DDrawRhi::Context::whiteTexture(), snapX(x), snapY(y), snapX(x + w), snapY(y + h), 0.0f, 0.0f, 1.0f, 1.0f, Ink::None);
+        if (g_to->quads.size() == before + 4)
+        {
+            const Color corners[] = {topLeft, topRight, bottomRight, bottomLeft};
+            for (size_t i = 0; i < 4; ++i)
+            {
+                g_to->quads[before + i].color = cardColor(corners[i]);
+            }
+        }
+    }
+
+    void shape(const std::vector<Point>& corners, Color color)
+    {
+        // How much of each pixel lies within it, from a few lines across; neighbours with as much of it are one quad.
+        constexpr int kLines = 5, kSteps = 16;
+        if (corners.size() < 3)
+        {
+            return;
+        }
+        std::vector<Point> at;
+        float left = 1.0e9f, top = 1.0e9f, right = -1.0e9f, bottom = -1.0e9f;
+        for (const Point& p : corners)
+        {
+            at.push_back({px(p.x), py(p.y)});
+            left = std::min(left, at.back().x);
+            right = std::max(right, at.back().x);
+            top = std::min(top, at.back().y);
+            bottom = std::max(bottom, at.back().y);
+        }
+        const int x0 = static_cast<int>(std::floor(left)), x1 = static_cast<int>(std::ceil(right)), y0 = static_cast<int>(std::floor(top)), y1 = static_cast<int>(std::ceil(bottom));
+        if (x1 - x0 > 512 || y1 - y0 > 512)
+        {
+            return;
+        }
+        std::vector<float> row(static_cast<size_t>(x1 - x0) + 1), cross;
+        for (int y = y0; y < y1; ++y)
+        {
+            std::fill(row.begin(), row.end(), 0.0f);
+            for (int l = 0; l < kLines; ++l)
+            {
+                const float line = static_cast<float>(y) + (static_cast<float>(l) + 0.5f) / kLines;
+                cross.clear();
+                for (size_t i = 0; i < at.size(); ++i)
+                {
+                    const Point& a = at[i];
+                    const Point& b = at[(i + 1) % at.size()];
+                    if ((a.y <= line) != (b.y <= line))
+                    {
+                        cross.push_back(a.x + (line - a.y) * (b.x - a.x) / (b.y - a.y));
+                    }
+                }
+                std::sort(cross.begin(), cross.end());
+                for (size_t i = 0; i + 1 < cross.size(); i += 2)
+                {
+                    for (int x = static_cast<int>(std::floor(cross[i])); static_cast<float>(x) < cross[i + 1]; ++x)
+                    {
+                        const float in = std::min(cross[i + 1], static_cast<float>(x + 1)) - std::max(cross[i], static_cast<float>(x));
+                        row[static_cast<size_t>(std::clamp(x - x0, 0, x1 - x0))] += std::max(in, 0.0f) / kLines;
+                    }
+                }
+            }
+            const auto step = [&](int x) { return static_cast<int>(std::lround(std::min(row[static_cast<size_t>(x - x0)], 1.0f) * kSteps)); };
+            for (int x = x0; x < x1;)
+            {
+                int to = x + 1;
+                while (to < x1 && step(to) == step(x))
+                {
+                    ++to;
+                }
+                const uint32_t alpha = (color >> 24) * static_cast<uint32_t>(step(x)) / kSteps;
+                add(DDrawRhi::Context::whiteTexture(), static_cast<float>(x), static_cast<float>(y), static_cast<float>(to), static_cast<float>(y + 1), 0.0f, 0.0f, 1.0f, 1.0f,
+                    (color & 0x00FFFFFFu) | alpha << 24);
+                x = to;
+            }
+        }
+    }
+
+    void shape(std::initializer_list<Point> corners, Color color)
+    {
+        shape(std::vector<Point>(corners), color);
+    }
+
+    void disc(float x, float y, float radius, Color color)
+    {
+        constexpr int kCorners = 48;
+        std::vector<Point> round;
+        for (int i = 0; i < kCorners; ++i)
+        {
+            const float turn = 6.2831853f * static_cast<float>(i) / kCorners;
+            round.push_back({x + radius * std::cos(turn), y + radius * std::sin(turn)});
+        }
+        shape(round, color);
     }
 
     void rule(float x, float y, float w, Color color, float thick)
@@ -382,12 +508,74 @@ namespace Panels::Draw
 
     void picture(nvrhi::ITexture* texture, float x, float y, float w, float h, float u0, float v0, float u1, float v1, Color tint)
     {
-        if (texture && std::none_of(g_to->held.begin(), g_to->held.end(), [&](const auto& held) { return held.get() == texture; }))
-        {
-            texture->AddRef();
-            g_to->held.emplace_back(texture, [](void* t) { static_cast<nvrhi::ITexture*>(t)->Release(); });
-        }
+        hold(texture);
         add(texture, snapX(x), snapY(y), snapX(x + w), snapY(y + h), u0, v0, u1, v1, tint);
+    }
+
+    void inDisc(nvrhi::ITexture* texture, float x, float y, float w, float h, float u0, float v0, float u1, float v1, float cx, float cy, float radius, Color tint)
+    {
+        // The disc's corners, cut by the four edges of the picture; what is left is convex, so quads around its first corner fill it.
+        constexpr int kCorners = 72;
+        std::vector<Point> cut, next;
+        cut.reserve(kCorners + 8);
+        for (int i = 0; i < kCorners; ++i)
+        {
+            const float turn = 6.2831853f * static_cast<float>(i) / kCorners;
+            cut.push_back({cx + radius * std::cos(turn), cy + radius * std::sin(turn)});
+        }
+        const auto edge = [&](auto&& in, auto&& cross) {
+            next.clear();
+            for (size_t i = 0; i < cut.size(); ++i)
+            {
+                const Point &a = cut[i], &b = cut[(i + 1) % cut.size()];
+                const bool ia = in(a), ib = in(b);
+                if (ia)
+                {
+                    next.push_back(a);
+                }
+                if (ia != ib)
+                {
+                    next.push_back(cross(a, b));
+                }
+            }
+            cut.swap(next);
+        };
+        const auto upright = [](float at) { return [at](const Point& a, const Point& b) { return Point{at, a.y + (b.y - a.y) * (at - a.x) / (b.x - a.x)}; }; };
+        const auto level = [](float at) { return [at](const Point& a, const Point& b) { return Point{a.x + (b.x - a.x) * (at - a.y) / (b.y - a.y), at}; }; };
+        edge([&](const Point& p) { return p.x >= x; }, upright(x));
+        edge([&](const Point& p) { return p.x <= x + w; }, upright(x + w));
+        edge([&](const Point& p) { return p.y >= y; }, level(y));
+        edge([&](const Point& p) { return p.y <= y + h; }, level(y + h));
+        if (cut.size() < 3 || w <= 0.0f || h <= 0.0f || !(tint >> 24))
+        {
+            return;
+        }
+        if (texture)
+        {
+            hold(texture);
+        }
+        else
+        {
+            texture = DDrawRhi::Context::whiteTexture();
+        }
+        const uint32_t color = cardColor(tint);
+        const auto at = [&](const Point& p) { return Vertex{px(p.x), py(p.y), u0 + (u1 - u0) * (p.x - x) / w, v0 + (v1 - v0) * (p.y - y) / h, color}; };
+        for (size_t i = 1; i + 1 < cut.size(); i += 2)
+        {
+            put(texture, {at(cut[0]), at(cut[i]), at(cut[i + 1]), at(cut[std::min(i + 2, cut.size() - 1)])});
+        }
+    }
+
+    void turned(nvrhi::ITexture* texture, float x, float y, float half, float toX, float toY, float u0, float v0, float u1, float v1, Color tint)
+    {
+        if (!texture || !(tint >> 24))
+        {
+            return;
+        }
+        hold(texture);
+        const uint32_t color = cardColor(tint);
+        const auto at = [&](float ax, float ay, float u, float v) { return Vertex{px(x + half * (ax * toX - ay * toY)), py(y + half * (ax * toY + ay * toX)), u, v, color}; };
+        put(texture, {at(-1.0f, -1.0f, u0, v0), at(1.0f, -1.0f, u1, v0), at(1.0f, 1.0f, u1, v1), at(-1.0f, 1.0f, u0, v1)});
     }
 
     void tab(float x, float y, float w, bool laced)

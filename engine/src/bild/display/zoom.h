@@ -13,4 +13,7 @@ namespace Zoom
     // A mouse wheel event (WM_MOUSEWHEEL delta, positive = up) from the window's thread; true if it zoomed and the
     // game should not see it.
     bool wheel(int delta);
+
+    // For a film (render/tour_guide.cpp): to that zoom within so many seconds, softly at both ends.
+    void glide(float to, float seconds);
 }

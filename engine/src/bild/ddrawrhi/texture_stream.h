@@ -112,6 +112,8 @@ namespace DDrawRhi::TextureStream
     void leapt();
     // Something is drawn whose picture has not come yet.
     void absent();
+    // How often that was in this frame so far.
+    uint32_t missing();
     // Asked once for every frame, before it is shown: not this one.
     bool holds();
 

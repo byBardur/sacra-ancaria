@@ -1,6 +1,9 @@
 #include "radial.h"
 #include "gamepad.h"
 #include "prompts.h"
+#include "../game/bestiary.h"
+#include "../game/steeds.h"
+#include "../ui/panels/arrange.h"
 
 #include <windows.h>
 #include <cmath>
@@ -27,7 +30,8 @@ namespace
         {Action::Art4, "Art 4"}, {Action::Art5, "Art 5"}};
     constexpr Slot kMenus[] = {{Action::ModMenu, "Mods"}, {Action::WorldMap, "World map"}, {Action::Options, "Options"},
         {Action::Minimap, "Overview"}, {Action::Cursor, "Cursor"}, {Action::PickUpAll, "Collect"},
-        {Action::Inventory, "Inventory"}, {Action::LogBook, "Log book"}, {Action::ControlLayout, "Controls"}};
+        {Action::Inventory, "Inventory"}, {Action::LogBook, "Log book"}, {Action::Bestiary, "Beasts"}, {Action::Steed, "Mount"},
+        {Action::Arrange, "Arrange"}, {Action::ControlLayout, "Controls"}};
 
     struct Page
     {
@@ -35,11 +39,26 @@ namespace
         const Slot* slots;
         int count;
     };
-    constexpr Page kPages[] = {{"Potions", kPotions, static_cast<int>(std::size(kPotions))},
+    // Of the menus only those that this game has: Ancaria's own pages are not there in every one of its ways to play. Read as the wheel opens.
+    Slot g_menus[std::size(kMenus)];
+    Page g_pages[] = {{"Potions", kPotions, static_cast<int>(std::size(kPotions))},
         {"Weapons", kWeapons, static_cast<int>(std::size(kWeapons))},
         {"Combat arts", kArts, static_cast<int>(std::size(kArts))},
-        {"Menus", kMenus, static_cast<int>(std::size(kMenus))}};
-    constexpr int kPageCount = static_cast<int>(std::size(kPages));
+        {"Menus", g_menus, 0}};
+    constexpr int kPageCount = static_cast<int>(std::size(g_pages));
+
+    void readMenus()
+    {
+        int& count = g_pages[kPageCount - 1].count = 0;
+        for (const Slot& slot : kMenus)
+        {
+            if (slot.action == Action::Bestiary ? Bestiary::wanted() : slot.action == Action::Steed ? Steeds::wanted() :
+                slot.action == Action::Arrange ? Panels::Arrange::wanted() : true)
+            {
+                g_menus[count++] = slot;
+            }
+        }
+    }
 
     int g_page = 0;             // remembered
     int g_slice = -1;
@@ -57,7 +76,7 @@ Radial::Result Radial::update(uint32_t buttons, uint32_t pressed, bool chorded, 
         if (g_open && g_slice >= 0)
         {
             result.chosen = true;
-            result.action = kPages[g_page].slots[g_slice].action;
+            result.action = g_pages[g_page].slots[g_slice].action;
         }
         g_open = g_spent = g_down = false;
         return result;
@@ -82,6 +101,7 @@ Radial::Result Radial::update(uint32_t buttons, uint32_t pressed, bool chorded, 
         {
             return result;
         }
+        readMenus();
         g_open = true;
         g_slice = -1;
         result.opened = true;
@@ -106,7 +126,7 @@ Radial::Result Radial::update(uint32_t buttons, uint32_t pressed, bool chorded, 
     }
     if (x * x + y * y >= kPick * kPick)
     {
-        const int count = kPages[g_page].count;
+        const int count = g_pages[g_page].count;
         const float turn = std::atan2(x, y) / kTau;     // y up: clockwise from the top
         g_slice = static_cast<int>(std::lround((turn < 0.0f ? turn + 1.0f : turn) * count)) % count;
     }
@@ -127,8 +147,8 @@ void Radial::draw(float cx, float cy, float scale)
     {
         return;
     }
-    const Page& page = kPages[g_page];
-    const float inner = 62.0f * scale, outer = 170.0f * scale;
+    const Page& page = g_pages[g_page];
+    const float inner = 62.0f * scale, outer = (page.count > 9 ? 212.0f : 170.0f) * scale;      // more of them: room for what is written on each
     const float width = kTau / page.count;
     constexpr int kSteps = 12;
     for (int i = 0; i < page.count; ++i)

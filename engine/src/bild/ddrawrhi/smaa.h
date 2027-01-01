@@ -10,8 +10,9 @@ struct IDirect3DDevice7;
 // textures, and the neighborhood blend writes the result back into the render target.
 namespace DDrawRhi::Smaa
 {
-    // `preset` 0 low, 1 medium, 2 high. False if nothing was done (not this backend's device, a resource failed).
-    bool apply(IDirect3DDevice7* device, int preset);
+    // `preset` 0 low, 1 medium, 2 high. False if nothing was done (not this backend's device, a resource failed). In the world only what the
+    // light or the characters' depth points at; `everywhere` for a picture of the menus, where neither is of now.
+    bool apply(IDirect3DDevice7* device, int preset, bool everywhere = false);
     // Its pipelines for a render target of that format, to be made ahead (pipelines.h).
     void expect(nvrhi::Format target);
 }

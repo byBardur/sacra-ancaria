@@ -38,6 +38,7 @@ float Resolution::nearest() { return kCamera - (kCamera + 600.0f) * static_cast<
 float Resolution::farthest() { return kCamera + (2500.0f - kCamera) * static_cast<float>(Gioco::settings.height) / 768.0f; }
 bool Resolution::active() { return true; }
 void Resolution::refresh() {}
+uint32_t Resolution::loads() { return 0; }
 void Resolution::beforeFlip(Sacred::dxDriver7*) {}
 int Resolution::centerX() { return (Gioco::settings.width - 1024) / 2; }
 int Resolution::centerY() { return (Gioco::settings.height - 768) / 2; }

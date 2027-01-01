@@ -29,6 +29,7 @@
 #include "game/language.h"
 #include "overlay/overlay.h"
 #include "ui/note.h"
+#include "ui/heroes_page.h"
 #include "ui/options_page.h"
 #include "render/crowd.h"
 #include "render/device_proxy.h"
@@ -217,6 +218,7 @@ namespace
 
     // A part of the picture, as it is, after what the file holds already.
     bool g_grey = false;        // --grigio: of every pixel only how bright it is, a byte
+    float g_gate[4] = {};       // --portale
 
     bool appendRaw(FILE* out, const RECT& part)
     {
@@ -739,6 +741,7 @@ struct Pagina
     bool entries = false;               // bars where the game writes its entries
     bool options = false;               // --nostre[=IT]: Ancaria's options page (ui/options_page.h) over it, in that language
     std::string language;
+    int hero = 0;
     int clicks = 0, wheel = 0;          // --clic=N, --rotella=N: with the mouse where it is, one every quarter of a second
     std::string then;                   // --poi=X,Y[;X,Y...]: one more click there each, after those
     double toX = 0, toY = 0;            // --trascina=X,Y: pressed where it is, let go there
@@ -760,6 +763,31 @@ DDrawRhi::Titolo::View pageView(int w, int h, double x, double y, bool other)
 
 // The options page as a new player has it, without the game's window behind it.
 HWND g_pageWindow = nullptr;
+// The choice of the hero, likewise (--pagina=eroi --nostre=IT); --quale=100 and on: that place of the heroes saved, of which these here are made up.
+int g_savedOne = -1;
+bool ownHeroes()
+{
+    if (g_savedOne >= 0)
+    {
+        HeroesPage::SavedOnes ones;
+        ones[0] = {1, 47, true, L"Bardur"};
+        ones[1] = {0, 12, true, L"Althea"};
+        ones[2] = {5, 131, true, L"\u00DDrsa Stra\u00DFenfee von und zu Drachenbruch"};
+        ones[4] = {2, 25, true, L"\u041C\u0438\u0440\u043E\u0441\u043B\u0430\u0432"};
+        ones[5] = {6, 9, false, L"Grom"};
+        ones[7] = {7, 80, true, L""};
+        HeroesPage::saved(ones, g_savedOne, g_savedOne == 0 ? 5 : g_savedOne == 1 ? 1 : g_savedOne == 2 ? 2 : 4);
+    }
+    const HeroesPage::Answer answer = HeroesPage::draw();
+    if (answer.what != HeroesPage::Answer::None)
+    {
+        std::printf("eroi: %s, %d, difficolta' %d, nome %ls\n", answer.what == HeroesPage::Answer::Start ? "comincia" : answer.what == HeroesPage::Answer::Import ? "importa" : answer.what == HeroesPage::Answer::Pick ? "sceglie" :
+            answer.what == HeroesPage::Answer::Erase ? "elimina" : "indietro",
+            answer.hero, answer.difficulty, answer.name.c_str());
+    }
+    return true;
+}
+
 bool ownOptions()
 {
     static OptionsPage::Game game = {{17, 20}, {14, 20}, {14, 20}, {9, 20}, 2, 2, 1, false, true, true, true, true, true, false, false, true, {true, true, false}};
@@ -782,7 +810,22 @@ bool ownOptions()
 void titlePage(HWND window, int w, int h, const Pagina& page, const std::string& photo)
 {
     g_pageWindow = window;
-    if (page.options)
+    if (page.options && page.other == 0)
+    {
+        Config::ui.heroesPage = 1;      // no launcher here that would say which way the game is played
+        if (!HeroesPage::available())
+        {
+            fail("la pagina degli eroi non c'e' (ANCARIA_EROI?)");
+        }
+        HeroesPage::Given given;
+        given.language = page.language;
+        given.hero = page.hero >= 100 ? 0 : page.hero;
+        given.import = true;
+        g_savedOne = page.hero - 100;
+        HeroesPage::open(given);
+        Overlay::open(&ownHeroes, false);
+    }
+    else if (page.options)
     {
         if (!OptionsPage::available())
         {
@@ -1714,6 +1757,16 @@ int main(int argc, char** argv)
             WorldLight::readWalls();
             continue;
         }
+        if (value("--portale="))
+        {
+            sscanf_s(v, "%f,%f,%f,%f", &g_gate[0], &g_gate[1], &g_gate[2], &g_gate[3]);
+            continue;
+        }
+        if (value("--quale="))              // with --pagina=eroi --nostre: who is chosen
+        {
+            page.hero = std::atoi(v);
+            continue;
+        }
         if (value("--gioco=")) game.assign(v, v + std::strlen(v));
         else if (value("--a=")) known = sscanf_s(v, "%lf,%lf", &gx, &gy) == 2;
         else if (value("--zoom=")) s.zoom = std::clamp(float(std::atof(v)), 0.25f, 4.0f);
@@ -1879,10 +1932,12 @@ int main(int argc, char** argv)
         else if (a == "--senza-accumulo") DDrawRhi::Luce::steady(false);    // every frame by itself
         else if (value("--nitidezza=")) Config::render.sharpness = std::clamp(std::atoi(v), 0, 100);
         else if (value("--nitida-terra=")) Config::render.groundSharpness = std::clamp(std::atoi(v), 0, 100);
-        else if (value("--fluidi=")) Config::render.smoothPictures = std::atoi(v) != 0;
+        else if (bool* const flag = value("--fluidi=") ? &Config::render.smoothPictures : value("--pendii=") ? &Config::render.treesOnSlopes
+            : value("--passaggi=") ? &Config::render.groundHeights : value("--lustri=") ? &Config::render.groundGloss : nullptr)     // (one branch: the compiler has a limit)
+        {
+            *flag = std::atoi(v) != 0;
+        }
         else if (value("--figure=")) Config::render.figures = std::clamp(std::atoi(v), 0, 200);
-        else if (value("--passaggi=")) Config::render.groundHeights = std::atoi(v) != 0;
-        else if (value("--lustri=")) Config::render.groundGloss = std::atoi(v) != 0;
         else if (value("--colori=")) Config::render.dayColours = std::clamp(std::atoi(v), 0, 100);
         else if (value("--notte=")) Config::render.night = std::clamp(std::atoi(v), 0, 100);
         else if (value("--rimbalzo=")) Config::render.bounce = std::clamp(std::atoi(v), 0, 1000);
@@ -2369,6 +2424,14 @@ int main(int argc, char** argv)
             const double side = step % 2 ? 4.0 : -4.0;
             Smoke::kicks({s.x - dx * left * gallops - dy * side, s.y + (-dy * left * gallops + dx * side) / 2.2, dx, dy, 8.3f,
                 float(std::clamp((gallops - 110.0) / 190.0, 0.0, 1.0)), white ? Smoke::Kick::Of::Snow : rains ? Smoke::Kick::Of::Water : Smoke::Kick::Of::Dust});
+        }
+        // --portale=RIGHT,DOWN,OPEN,FLASH: one of the orcs' portals, so many of the world's pixels from the middle of the picture.
+        if (g_gate[2] > 0.0f)
+        {
+            Smoke::gate({s.x + g_gate[0], s.y + g_gate[1], g_gate[2], g_gate[3], 0.37f});
+            const float red[3] = {1.0f * (0.9f + 1.6f * g_gate[3]), 0.36f * (0.9f + 1.6f * g_gate[3]), 0.10f * (0.9f + 1.6f * g_gate[3])};
+            WorldLight::lantern(0x504F5254u, static_cast<float>(s.width * 0.5 + g_gate[0] / s.zoom), static_cast<float>(s.height * 0.5 + g_gate[1] / s.zoom),
+                90.0f / s.zoom, 390.0f, red);
         }
         // The engine starts them anew every second.
         if (turn > 11)

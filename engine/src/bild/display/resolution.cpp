@@ -31,6 +31,7 @@
 #include <fstream>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -991,6 +992,7 @@ namespace
     }
 
     float g_loadingProgress = 0.0f;     // percent
+    uint32_t g_loads = 0;
 
     // Between the opening films and Ancaria's start page (TitlePage::opening): instead of the loading picture the dark that page lights up
     // from. Where it takes longer than a moment, a thread of golden light says how far the game is.
@@ -1022,6 +1024,13 @@ namespace
     decltype(Addr::dxDriver7_setLoadingPicture)::Ptr g_origLoadingPicture = nullptr;
     bool __fastcall hookLoadingPicture(dxDriver7* self, void* edx, const char* path)
     {
+        // The same screen shows that it saves, with a picture of its own.
+        constexpr std::string_view kSaves = "savegame.bmp";
+        const std::string_view name = path ? path : "";
+        if (name.size() < kSaves.size() || _stricmp(name.data() + name.size() - kSaves.size(), kSaves.data()) != 0)
+        {
+            ++g_loads;
+        }
         MenuPages::loadingPicture(path);
         return g_origLoadingPicture(self, edx, path);
     }
@@ -1190,6 +1199,11 @@ namespace
         g_depthScaleF = static_cast<float>(1.0 / (g_far - g_near));
         g_depthBiasF = static_cast<float>(0.002 / scale);
     }
+}
+
+uint32_t Resolution::loads()
+{
+    return g_loads;
 }
 
 int Resolution::width() { return g_width; }

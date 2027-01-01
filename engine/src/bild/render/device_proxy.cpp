@@ -1125,6 +1125,21 @@ HRESULT DeviceProxy::GetMaterial(LPD3DMATERIAL7 mat) { return m_real->GetMateria
 HRESULT DeviceProxy::SetLight(DWORD index, LPD3DLIGHT7 light)
 {
     CallLock lock(*this, _ReturnAddress());
+    D3DLIGHT7 day;
+    if (s_daylight && light)
+    {
+        day = *light;
+        const auto plain = [](D3DCOLORVALUE& c) {
+            const float most = std::max({c.r, c.g, c.b}), grey = 0.5f * most + 0.5f * (0.30f * c.r + 0.59f * c.g + 0.11f * c.b);
+            c.r += (grey * 1.03f - c.r) * 0.8f;
+            c.g += (grey * 0.98f - c.g) * 0.8f;
+            c.b += (grey * 0.92f - c.b) * 0.8f;
+        };
+        plain(day.dcvDiffuse);
+        plain(day.dcvAmbient);
+        plain(day.dcvSpecular);
+        light = &day;
+    }
     if (batching() && light)
     {
         return m_batcher->setLight(index, *light);

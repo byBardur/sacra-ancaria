@@ -10,6 +10,7 @@
 #include <cmath>
 #include <iterator>
 #include <random>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -120,6 +121,7 @@ namespace
         std::unordered_map<uint32_t, Breath> breaths;
         std::vector<Puff> puffs;
         std::vector<Tree> trees;
+        std::vector<Smoke::Gate> gates;
         std::vector<Leaf> leaves;
         std::minstd_rand dice{2412u};
     } g;
@@ -177,6 +179,14 @@ void Smoke::begin()
     ++g.frame;
     g.sources.clear();
     g.trees.clear();
+}
+
+void Smoke::gate(const Gate& gate)
+{
+    if (g.gates.size() < 8)
+    {
+        g.gates.push_back(gate);
+    }
 }
 
 bool Smoke::burns(uint32_t number)
@@ -259,9 +269,20 @@ void Smoke::gather(DDrawRhi::Luce::View& v, float width, float height, double no
     std::erase_if(g.clouds, [&](const Cloud& c) { return !(now >= c.born) || now - c.born > 2.0; });
     std::erase_if(g.leaves, [&](const Leaf& l) { return !(now >= l.born - 5.0) || now - l.born > (l.row - l.y) / l.falls + kLies; });
     Sunbeams::gather(v, width, height, now, g.puffs);
+    for (const Gate& gate : v.placed ? std::span<const Gate>(g.gates) : std::span<const Gate>())
+    {
+        const float x = static_cast<float>((gate.x - v.cornerX) * v.art), row = static_cast<float>((gate.row - v.cornerY) * v.art), half = gate.half * v.art;
+        if (gate.open > 0.005f && x > -2.1f * half && x < width + 2.1f * half && row > -1.05f * half && row < height + 5.2f * half)
+        {
+            g.puffs.push_back({x, row, row, half, std::min(gate.open, 1.0f), gate.flash, gate.seed, 10.0f});
+        }
+    }
+    g.gates.clear();
     if (v.dungeon || !v.placed)
     {
         g.leaves.clear();
+        v.puff = g.puffs.data();
+        v.puffs = static_cast<uint32_t>(g.puffs.size());
         return;
     }
     const double art = v.art;

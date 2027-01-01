@@ -1,4 +1,5 @@
 #include "click_walk.h"
+#include "game/fishing.h"
 #include "settings/config/debug.h"
 #include "log.h"
 #include "patch.h"
@@ -22,6 +23,20 @@ namespace
     void __fastcall hookSendOrder(cEngine* engine, void* edx, cCreature* creature, cOrder* order)
     {
         cObjectManager* objects = cObjectManager::instance();
+        if (order && creature && objects && objects->hero() == creature)
+        {
+            // Before many a click the game tells him to stand still, which he who fishes does already. Taken for something else to do, it ended the fishing, and
+            // the click on a bite cast the line anew instead of pulling the fish out (31/12/2026).
+            const bool stands = order->type == cOrder::move && order->mode == 0;
+            if (order->type != cOrder::move || (order->mode != cOrder::walk && !stands) || order->follow)
+            {
+                Fishing::ordered();
+            }
+            else if (!stands && Fishing::clicked(engine, creature, order->x, order->y))
+            {
+                return;
+            }
+        }
         if (order && creature && order->type == cOrder::move && order->mode == cOrder::walk && !order->follow &&
             objects && objects->hero() == creature)
         {

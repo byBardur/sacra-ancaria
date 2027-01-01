@@ -32,6 +32,7 @@ namespace Panels
         Combo,                                      // one of the four symbols, 0 to 3
         Horse,                                      // a word to click on in the stable's window: 0 heal it, 1 buy or sell it, 2 leave
         Pick,                                       // a skill in the game's own list of those to pick from
+        Gold,                                       // the row of it in the hero's sheet: a click drops all he has
         count
     };
 
@@ -59,6 +60,7 @@ namespace Panels
         // The corners of the four drawings on the screen, in pixels, and its pixels for a line: the backpack, what stands over it, the sheet, the book.
         float leftX = 0.0f, leftY = 0.0f, aboveX = 0.0f, aboveY = 0.0f, rightX = 0.0f, rightY = 0.0f, bookX = 0.0f, bookY = 0.0f, scale = 1.0f;
         float screenHigh = 1440.0f;         // of the screen, in pixels
+        float screenWide = 0.0f;            // the same, if the player has moved the windows (arrange.h); 0: they stand where they belong, and so do their cards
         // The game's bar at the bottom has up to five places for weapons and five for arts, as many as the hero's level gives him.
         float shelfRoom = 794.0f;           // from the backpack's left edge to the first of them, in lines
         bool tight = false;                 // those for arts reach under the hero's sheet: it ends over them
@@ -73,6 +75,7 @@ namespace Panels
         int overId = 0;
         Sort filter = Sort::All;
         std::wstring search;
+        bool plain = false;                 // things have the game's own card
         bool typing = false;                // the search has the keys
         bool caret = false;                 // ... and its line shows, now and then
         int bookSkill = 0, bookArt = 0;     // the page
@@ -97,6 +100,10 @@ namespace Panels
         };
         std::vector<Cell> cells;
         const Cell* cell(int id) const;
+        // The window of the chest shows a mount's saddlebags too (game/saddlebags.h): their grade, the line over them, their rows, the last of them where the chest's is.
+        int bags = -1, chestRows = 10;
+        std::wstring bagsOf;
+        float chestTop() const;             // where its cells begin
 
         // The places of the smith's and of the master's window, where the game has them.
         struct Bay
@@ -124,9 +131,13 @@ namespace Panels
             bool his = false;
             int price = -1, healing = -1;   // as the game has just written them; -1: not at all
             std::wstring riding;            // "0/0"
+            std::wstring called, besideCalled;      // the names he gave them; empty: none
+            bool gear = false, bags = false;        // what the first of them has on it
+            std::wstring told;              // of no horse: what whoever keeps the stable says instead
             // The words to click on (Spot::Horse): from where to where the game has written each, in its units. {0, 0}: it isn't there now.
             std::array<std::pair<int, int>, 3> words = {};
             float x = 0.0f, y = 0.0f, k = 1.0f;     // the corner of the game's layout on the screen, in pixels, and its pixels for a line
+            bool there() const { return horse || !told.empty(); }
             bool operator==(const Stable&) const = default;
         };
         Stable stable;
@@ -184,7 +195,8 @@ namespace Panels
     void drawChosen(float x, float y, float w, float h, bool onPaper = false);
 
     // Where the game's own cells begin, in lines: in the backpack, at the merchant's (97.5 there) and in the chest. The clicks are for those.
-    constexpr float kPackCells = 735.0f, kStallCells = 97.0f, kChestCells = 37.0f;
+    constexpr float kPackCells = 735.0f, kStallCells = 97.0f, kChestCells = 37.0f, kBagsHead = 76.0f;
+    inline float Scene::chestTop() const { return kChestCells + static_cast<float>(10 - chestRows) * 60.0f; }
 
     // The windows, each in its file.
     void drawBackpack(Source& source, const Scene& scene);          // pack.cpp
@@ -194,6 +206,7 @@ namespace Panels
     void drawMerchant(Source& source, const Scene& scene);
     void drawChest(Source& source, const Scene& scene);
     void drawPage(bool shut);                                       // what the arts and the combos lie on; shut: kShut
+    void drawPageLeather();                                         // over the game's picture of either, which is dark: it still shows a little
     void drawPageFrame(Source& source, const Scene& scene, int open);
     void drawTabs(Source& source, const Scene& scene, int open);
     void drawUpperTabs(const Scene& scene, std::initializer_list<const std::wstring*> words, float y);     // of a window over the backpack

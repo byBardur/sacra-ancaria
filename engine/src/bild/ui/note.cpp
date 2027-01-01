@@ -4,6 +4,7 @@
 #include "ddrawrhi/context.h"
 #include "log.h"
 #include "ui/letters.h"
+#include "ui/panels/arrange.h"
 #include "ui/ui_state.h"
 
 #include <algorithm>
@@ -18,7 +19,6 @@
 namespace
 {
     constexpr double kComes = 0.18, kGoes = 0.55;                   // seconds
-    constexpr float kHigh = 0.125f;             // where its first line begins, of the picture's height: below what the game writes at the top
     constexpr float kLetters = 0.0215f;         // how large they are, of the same; those of the aside
     constexpr float kAside = 0.76f;
     constexpr double kWaits = 3.0;              // one that stays longer than this is worth waiting for (hidden)
@@ -27,11 +27,13 @@ namespace
     std::wstring g_text, g_aside;
     uint32_t g_serial = 0;                      // one more with every new one
     double g_came = -100.0, g_held = -1.0, g_stays = 2.1, g_looked = 0.0;
+    float g_high = Note::kTop;
     bool g_onPage = false;                      // it came while a page of the game was open, and is about that
 
     // The presenting thread's.
     nvrhi::TextureHandle g_texture;
     uint32_t g_drawn = 0, g_drawnFor = 0;       // which of them it shows, for a picture how high
+    float g_drawnBy = 1.0f;                     // ... and how much larger than it comes (ui/panels/arrange.h)
 
     std::atomic<float> g_veil{0.0f};
     nvrhi::TextureHandle g_black;               // a single pixel; the presenting thread's
@@ -89,13 +91,14 @@ namespace
     }
 }
 
-void Note::show(const char* text, const char* aside, float stays)
+void Note::show(const char* text, const char* aside, float stays, float high)
 {
     std::scoped_lock lock(g_lock);
     g_text = Letters::wide(text);
     g_aside = Letters::wide(aside);
     g_came = g_looked = seconds();
     g_stays = stays;
+    g_high = high;
     g_onPage = UiState::exclusiveWindow() != nullptr;
     ++g_serial;
 }
@@ -125,24 +128,28 @@ void Note::drawRhi(nvrhi::ITexture* target)
 {
     std::wstring text, aside;
     uint32_t serial = 0;
-    float alpha = 0.0f;
+    float alpha = 0.0f, high = kTop;
     {
         std::scoped_lock lock(g_lock);
         alpha = hidden() ? 0.0f : shown();
         text = g_text;
         aside = g_aside;
         serial = g_serial;
+        high = g_high;
     }
     drawVeil(target);
     const nvrhi::TextureDesc& frame = target->getDesc();
-    if (alpha <= 0.0f || !frame.height)
+    // The player may have given it a place of his own; one that is about a page of the game stays there.
+    const Panels::Arrange::Place place = UiState::mode() == UiState::Mode::Game && high == kTop ? Panels::Arrange::of(Panels::Arrange::Piece::Notes) : Panels::Arrange::Place{};
+    if (alpha <= 0.0f || !frame.height || !place.shown)
     {
         return;
     }
-    if (g_drawn != serial || g_drawnFor != frame.height)
+    if (g_drawn != serial || g_drawnFor != frame.height || g_drawnBy != place.by)
     {
         g_drawn = serial;
         g_drawnFor = frame.height;
+        g_drawnBy = place.by;
         if (g_texture)
         {
             DDrawRhi::Context::forget(g_texture);
@@ -153,7 +160,7 @@ void Note::drawRhi(nvrhi::ITexture* target)
         {
             lines.push_back({aside, kAside, 0.86f});
         }
-        g_texture = Letters::texture(Letters::picture(lines, kLetters * static_cast<float>(frame.height)), "note");
+        g_texture = Letters::texture(Letters::picture(lines, kLetters * place.by * static_cast<float>(frame.height)), "note");
         if (!g_texture)
         {
             LOG("Note: could not be drawn");
@@ -166,6 +173,7 @@ void Note::drawRhi(nvrhi::ITexture* target)
     const nvrhi::TextureDesc& own = g_texture->getDesc();
     // Whole pixels, its letters are made for them; Direct3D 9's have their middle at whole numbers.
     const float width = static_cast<float>(own.width), height = static_cast<float>(own.height);
-    const float left = std::floor((static_cast<float>(frame.width) - width) * 0.5f) - 0.5f, top = std::floor(kHigh * static_cast<float>(frame.height)) - 0.5f;
+    const float middle = place.own ? place.x + (place.left + place.side * place.wide) * place.by : 0.5f * static_cast<float>(frame.width);
+    const float left = std::floor(middle - (place.own ? place.side : 0.5f) * width) - 0.5f, top = std::floor(place.y + high * static_cast<float>(frame.height) * place.by) - 0.5f;
     Letters::quad(target, g_texture, left, top, width, height, alpha);
 }

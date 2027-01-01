@@ -10,11 +10,13 @@ namespace AimAssist
 {
     // Hooks the world pick; call inside a Patch transaction.
     void install();
+    bool ready();       // hooked
 
     struct Target
     {
         uint32_t id = 0;
         float x = 0.0f, y = 0.0f;   // center of its rect, physical pixels
+        float width = 0.0f, height = 0.0f;
     };
 
     enum class Kind
@@ -51,6 +53,9 @@ namespace AimAssist
     };
     Selected selected();
     void select(Selected s);
+
+    // What the game itself finds there (the screen's pixels), whatever is chosen below; 0: nothing. On the window's thread.
+    uint32_t at(int x, int y);
 
     // What the world pick returns: the game's own choice, nothing (clicks walk), or `id` while it is on the screen.
     void pickGame();

@@ -1,5 +1,7 @@
 #include "build.h"
 #include "controller/click_walk.h"
+#include "controller/key_play.h"
+#include "controller/ready.h"
 #include "display/zoom.h"
 #include "controller/controller.h"
 #include "diag/d3d_stats.h"
@@ -15,11 +17,13 @@
 #include "diag/file_io_stats.h"
 #include "diag/silence.h"
 #include "sacred_addr.h"
+#include "thread_flags.h"
 #include "display/focus.h"
 #include "display/window_fit.h"
 #include "render/frame_hooks.h"
 #include "game/movie.h"
 #include "controller/options_screen.h"
+#include "controller/heroes_screen.h"
 #include "controller/saves_screen.h"
 #include "render/gpu_skin.h"
 #include "render/hidden_star.h"
@@ -33,14 +37,28 @@
 #include "render/ground_quads.h"
 #include "game/beasts.h"
 #include "game/caravan.h"
+#include "game/carryover.h"
+#include "game/arena.h"
+#include "game/arts.h"
+#include "game/garrison.h"
+#include "game/invasions.h"
+#include "game/returns.h"
+#include "game/saddlebags.h"
+#include "game/stables.h"
+#include "game/steeds.h"
 #include "game/doors.h"
 #include "game/saving.h"
+#include "game/fishing.h"
 #include "game/treasures.h"
+#include "game/bestiary.h"
 #include "game/lost_quest.h"
+#include "game/quest_log.h"
 #include "game/script.h"
 #include "game/language.h"
+#include "game/lasting_arts.h"
 #include "diag/layout_check.h"
 #include "perf/map_cache.h"
+#include "perf/sector_list.h"
 #include "display/resolution.h"
 #include "game/screenshot.h"
 #include "diag/skin_check.h"
@@ -162,6 +180,7 @@ bool Sacred::resolveAddresses()
 void Sacred::installHooks()
 {
     D3DStats::setTiming(Config::debug.d3dStats);
+    ThreadFlags::install();     // before anything is hooked: the bytes are still the game's
     FileCache::install();
     GrannyLock::install();
     GrannyAsync::install();
@@ -180,17 +199,21 @@ void Sacred::installHooks()
     Overlay::install();
     Controller::install();
     ClickWalk::install();
+    KeyPlay::install();
+    Ready::install();
     Zoom::install();
     WorldLabels::install();
     OptionsScreen::install();
     SavesScreen::install();
     Saving::install();
+    HeroesScreen::install();
     Movie::install();
     FastInflate::install();
     TextureLoader::install();
     FontShadow::install();
     Screenshot::install();
     MapCache::install();
+    SectorList::install();
     StaticPlaceholders::install();   // after MapCache: hooks recordCache itself only without it
     SoundLock::install();
     Space::install();
@@ -206,6 +229,11 @@ void Sacred::installHooks()
     Language::install();
     Beasts::install();
     Caravan::install();
+    Returns::install();
+    Invasions::install();
+    Garrison::install();
+    Arena::install();
+    Arts::install();
     Mounts::install();
     Flights::install();
     Endings::install();
@@ -213,7 +241,7 @@ void Sacred::installHooks()
     {
         LOG("Game hooks installed");
     }
-    Caravan::installName();     // after Beasts, which has the same function
+    LastingArts::install();
     AreaSectors::install();
     ViewEdge::install();
     HiddenStar::install();
@@ -222,7 +250,14 @@ void Sacred::installHooks()
     GameScript::install();
     Doors::install();
     Treasures::install();
+    Fishing::install();
+    Steeds::install();
+    Stables::install();
+    Carryover::install();
+    Saddlebags::install();
+    Bestiary::install();
     LostQuest::install();
+    QuestLog::install();
     TitlePage::install();
     MenuPages::install();
     WorldMap::install();

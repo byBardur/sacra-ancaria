@@ -3,15 +3,19 @@
 #include "ui/voices.h"
 #include "ddrawrhi/anc.h"
 #include "ddrawrhi/context.h"
+#include "display/resolution.h"
 #include "game/files.h"
+#include "game/invasions.h"
 #include "game/language.h"
 #include "log.h"
 #include "sacred/object.h"
 #include "sacred/text.h"
 #include "settings/config/debug.h"
+#include "settings/config/render.h"
 #include "settings/config/ui.h"
 #include "sound/harp.h"
 #include "ui/letters.h"
+#include "ui/panels/panels.h"
 #include "ui/ui_state.h"
 
 #include <algorithm>
@@ -61,6 +65,10 @@ namespace
         uint16_t nth = 0;                           // of those with the same `who` and `when`
         std::vector<Line> lines;
         double said = -1e9;
+        // One that is sung aloud: its file in ancaria\canti, when the voice begins and ends each of the lines, and how long it is with the harp's own bars.
+        std::wstring file;
+        std::vector<std::pair<double, double>> times;
+        double whole = 0.0;
     };
     std::vector<Talk> g_talks;
     int g_language = 0;                             // as the words are ordered
@@ -81,7 +89,7 @@ namespace
         double fast = 0.0;                          // when he was last seen running
         std::vector<std::wstring> song;             // what is sung, with his name and his deeds in it; empty: nobody sings
         float singerX = 0.0f, singerY = 0.0f;
-        double heard = -1e9;                        // when the last song began: its harp is heard a little longer than its words
+        double began = -1e9, heard = -1e9;          // when the last song began, and until when it is heard: its harp a little longer than its words
         uint32_t told = 0;                          // told once: how many
     } g;
 
@@ -94,13 +102,16 @@ namespace
         bool sung = false;
     };
     std::mutex g_lock;
-    Shown g_shown;
+    Shown g_shown, g_called;                        // what the people say; what somebody else calls out
+    uint32_t g_serial = 0;                          // of both
+    bool fresh(const Shown& s, double now) { return s.alpha > 0.0f && now - s.at < 0.3; }
 
     // The presenting thread's.
     nvrhi::TextureHandle g_texture;
     uint32_t g_drawn = 0, g_drawnFor = 0;
     int g_room = 0;
     float g_offX = 0.0f, g_offY = 0.0f, g_wasX = 0.0f, g_wasY = 0.0f;       // towards whole pixels, while nothing moves
+    float g_free = 1.0f;                                // 0: something lies over it
     double g_frame = 0.0;
 
     double seconds()
@@ -153,6 +164,7 @@ namespace
         const cCreature* of = nullptr;
         double still = 0.0;                         // seconds he hasn't moved
         bool runs = false;
+        bool saved = false;                         // ... this town, not long ago
     };
 
     Hero heroNow(double now, double passed)
@@ -181,6 +193,7 @@ namespace
         }
         h.still = now - g.moved;
         h.runs = now - g.fast < 0.5;
+        h.saved = Invasions::saved(static_cast<int>(c->x / 53.66563f), static_cast<int>(c->y / 53.66563f));
         return h;
     }
 
@@ -225,6 +238,7 @@ namespace
         case Hurt: return close && hero.health < 0.35f ? 4.0f : 0.0f;
         case Stands: return close && hero.still > 60.0 ? 3.0f : 0.0f;
         case HighLevel: return close && hero.level >= 50 ? 1.2f : 0.0f;
+        case AfterADeed: return hero.saved ? 8.0f : 0.0f;
         case Feast:
         {
             SYSTEMTIME d;
@@ -232,7 +246,7 @@ namespace
             const bool yule = d.wMonth == 12 && d.wDay >= 22, year = d.wMonth == 1 && d.wDay <= 6, pumpkins = (d.wMonth == 10 && d.wDay >= 28) || (d.wMonth == 11 && d.wDay <= 2);
             return (t.nth <= 1 && yule) || (t.nth == 2 && pumpkins) || (t.nth == 3 && year) ? 1.5f : 0.0f;
         }
-        default: return 0.0f;                       // what nobody can tell from here: whether he searches, on what he sits, what he has done
+        default: return 0.0f;                       // what nobody can tell from here: whether he searches, on what he sits
         }
     }
 
@@ -332,6 +346,63 @@ namespace
     }
 
     // --- The jester's songs --------------------------------------------------------------------------------------------------------------------------
+
+    std::string whole(const std::wstring& path)
+    {
+        const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        std::string all;
+        if (file != INVALID_HANDLE_VALUE)
+        {
+            const DWORD size = GetFileSize(file, nullptr);
+            DWORD got = 0;
+            all.resize(size < 4u << 20 ? size : 0);
+            all.resize(!all.empty() && ReadFile(file, all.data(), size, &got, nullptr) ? got : 0);
+            CloseHandle(file);
+        }
+        return all;
+    }
+
+    // The songs that are sung aloud, in this language: a line each, "it|21|it_21_1.mp3|its seconds|from|to|the words|from|to|the words".
+    void songs(const std::string& list, int language, std::vector<Talk>& talks)
+    {
+        constexpr std::string_view kCodes[kLanguages] = {"en", "it", "de", "fr", "es", "pl", "hu", "ru", "cs", "pt", "ja"};
+        const auto number = [](std::string_view s, auto& out) { return std::from_chars(s.data(), s.data() + s.size(), out).ec == std::errc(); };
+        for (std::string_view rest = list; !rest.empty();)
+        {
+            const size_t end = rest.find('\n');
+            std::string_view l = rest.substr(0, end);
+            rest = end == std::string_view::npos ? std::string_view() : rest.substr(end + 1);
+            l = l.substr(0, l.find('\r'));
+            std::vector<std::string_view> f;
+            for (size_t bar = 0; bar != std::string_view::npos; l.remove_prefix(bar == std::string_view::npos ? l.size() : bar + 1))
+            {
+                bar = l.find('|');
+                f.push_back(l.substr(0, bar));
+            }
+            int when = -1;
+            Talk t;
+            t.who = Bard;
+            if (f.size() < 7 || (f.size() - 4) % 3 != 0 || f[0] != kCodes[language] || !number(f[1], when) || when < 0 || when >= Whens || !number(f[3], t.whole))
+            {
+                continue;
+            }
+            t.when = static_cast<uint8_t>(when);
+            t.nth = static_cast<uint16_t>(std::count_if(talks.begin(), talks.end(), [&t](const Talk& o) { return o.who == t.who && o.when == t.when; }));
+            t.file = Letters::wide(std::string(f[2]).c_str());
+            bool good = !t.file.empty() && t.file.find_first_of(L"\\/:") == std::wstring::npos;
+            for (size_t i = 4; i < f.size() && good; i += 3)
+            {
+                double from = 0.0, to = 0.0;
+                good = number(f[i], from) && number(f[i + 1], to) && from >= 0.0 && to > from + 0.5 && !f[i + 2].empty();
+                t.times.emplace_back(from, to);
+                t.lines.push_back({Letters::wide(std::string(f[i + 2]).c_str())});
+            }
+            if (good)
+            {
+                talks.push_back(std::move(t));
+            }
+        }
+    }
 
     // Which of the songs' families a creature is of (its type, as the game numbers them); Whens: of none.
     When family(uint32_t t)
@@ -458,9 +529,12 @@ namespace
         std::vector<std::pair<Talk*, float>> choices;
         Talk* oldest = nullptr;
         float all = 0.0f;
+        // Aloud there are only those about what he is: nobody could sing every name.
+        const auto his = [&hero](const Talk& t) { return t.who == Bard && !t.file.empty() && t.when == classOf(hero.type); };
+        const bool aloud = Voices::sings() && std::any_of(g_talks.begin(), g_talks.end(), his);
         for (Talk& t : g_talks)
         {
-            if (t.who != Bard)
+            if (t.who != Bard || (aloud ? !his(t) : !t.file.empty()))
             {
                 continue;
             }
@@ -525,7 +599,10 @@ namespace
         double asked = -1e9, sang = -1e9;
     };
 
-    double lastsNow() { return g.song.empty() ? lasting(g.talk->lines[g.line].text) : g.line ? kSecond : kFirst; }
+    double lastsNow()
+    {
+        return g.song.empty() ? lasting(g.talk->lines[g.line].text) : !g.talk->times.empty() ? g.talk->times[g.line].second - g.talk->times[g.line].first : g.line ? kSecond : kFirst;
+    }
 
     // A jester with nobody else speaking: he asks whom he sees coming to stop, and sings of who does.
     void jester(const std::vector<Voices::Somebody>& there, const Hero& hero, double now)
@@ -565,7 +642,7 @@ namespace
             Talk* const t = song(hero, d, now, count);
             const std::wstring name = nameOf(hero.of);
             it->sang = now;
-            if (!t || name.empty())
+            if (!t || (name.empty() && t->file.empty()))
             {
                 return;
             }
@@ -580,10 +657,19 @@ namespace
             g.talk = t;
             g.line = 0;
             g.one = g.other = beside->who;
-            g.since = now + kOpens;
-            g.lasts = kFirst;
-            g.heard = now;
-            Harp::play(tuneOf(t->when));
+            const bool aloud = !t->file.empty();
+            g.began = now;
+            g.since = now + (aloud ? t->times[0].first : kOpens);
+            g.lasts = lastsNow();
+            g.heard = now + (aloud ? t->whole + 1.0 : 20.0);
+            if (aloud)
+            {
+                Harp::sing(t->file.c_str(), t->whole);
+            }
+            else
+            {
+                Harp::play(tuneOf(t->when));
+            }
             return;
         }
         if (!g.talk && hero.still < 0.3 && closest < 0.9f * kPasses && now - it->asked > kAsks && now - it->sang > kAsks)
@@ -602,7 +688,11 @@ namespace
     }
 }
 
-bool Voices::on() { return Config::ui.voices && g_read.load(std::memory_order_acquire) && !g_talks.empty(); }
+bool Voices::wanted() { return Config::ui.voices || !GameFiles::chooses(); }
+
+bool Voices::on() { return wanted() && g_read.load(std::memory_order_acquire) && !g_talks.empty(); }
+
+bool Voices::sings() { return GameFiles::adds(Config::render.songs); }
 
 void Voices::read()
 {
@@ -611,17 +701,7 @@ void Voices::read()
     {
         return;
     }
-    const std::wstring path = DDrawRhi::Anc::path(L"frasi.txt", L"ANCARIA_FRASI");
-    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-    std::string all;
-    if (file != INVALID_HANDLE_VALUE)
-    {
-        const DWORD size = GetFileSize(file, nullptr);
-        DWORD got = 0;
-        all.resize(size < 4u << 20 ? size : 0);
-        all.resize(!all.empty() && ReadFile(file, all.data(), size, &got, nullptr) ? got : 0);
-        CloseHandle(file);
-    }
+    const std::string all = whole(DDrawRhi::Anc::path(L"frasi.txt", L"ANCARIA_FRASI"));
     const int language = std::clamp(Config::debug.voicesIn >= 0 ? Config::debug.voicesIn : Language::ofOurs(Language::code()), 0, kLanguages - 1);
     std::vector<Talk> talks;
     std::string_view rest = all, last;
@@ -664,7 +744,12 @@ void Voices::read()
         talks.back().lines.push_back({std::move(text), static_cast<uint8_t>(turn == 2 ? 2 : 1)});
     }
     std::erase_if(talks, [](const Talk& t) { return std::any_of(t.lines.begin(), t.lines.end(), [](const Line& l) { return l.text.empty(); }); });
-    LOG("Voices: {} things to say, language {}", talks.size(), language);
+    const size_t said = talks.size();
+    if (!talks.empty())
+    {
+        songs(whole(DDrawRhi::Anc::path(L"canti\\canti.txt", L"ANCARIA_CANTI")), language, talks);
+    }
+    LOG("Voices: {} things to say, {} songs, language {}", said, talks.size() - said, language);
     g_talks = std::move(talks);
     g_language = language;
     g_read.store(true, std::memory_order_release);
@@ -692,7 +777,7 @@ void Voices::frame(const std::vector<Somebody>& there, const Sky& sky)
     {
         jester(there, hero, now);
     }
-    if (now - g.heard < 20.0)
+    if (now < g.heard)
     {
         // As far as he stands: whole beside him, gone where nobody would hear a harp in a town.
         const Somebody* const singer = g.song.empty() ? nullptr : find(there, g.one);
@@ -726,10 +811,10 @@ void Voices::frame(const std::vector<Somebody>& there, const Sky& sky)
             const bool over = g.cut || g.line + 1 >= g.talk->lines.size();
             if (over || age > g.lasts + 0.25)
             {
-                g.since = now;
                 g.next = now + (Config::debug.voices > 0.0f ? Config::debug.voices : 9.0 + 13.0 * chance());
                 g.line = over ? 0 : g.line + 1;
                 g.talk = over ? nullptr : g.talk;
+                g.since = g.talk && !g.song.empty() && !g.talk->times.empty() ? g.began + g.talk->times[g.line].first : now;        // with his voice
                 g.lasts = g.talk ? lastsNow() : 0.0;
                 if (over && !g.song.empty())
                 {
@@ -751,7 +836,7 @@ void Voices::frame(const std::vector<Somebody>& there, const Sky& sky)
             {
                 g_shown.text = text;
                 g_shown.sung = !g.song.empty();
-                ++g_shown.serial;
+                g_shown.serial = ++g_serial;
             }
             g_shown.x = s ? s->x : g_shown.x;
             g_shown.y = s ? s->y : g_shown.y;
@@ -771,7 +856,22 @@ void Voices::frame(const std::vector<Somebody>& there, const Sky& sky)
 bool Voices::pending()
 {
     std::scoped_lock lock(g_lock);
-    return g_shown.alpha > 0.0f && seconds() - g_shown.at < 0.3;
+    const double now = seconds();
+    return fresh(g_shown, now) || fresh(g_called, now);
+}
+
+void Voices::call(const std::wstring& text, float x, float y, float alpha)
+{
+    std::scoped_lock lock(g_lock);
+    if (g_called.text != text)
+    {
+        g_called.text = text;
+        g_called.serial = ++g_serial;
+    }
+    g_called.x = x;
+    g_called.y = y;
+    g_called.alpha = 0.94f * alpha;
+    g_called.at = seconds();
 }
 
 void Voices::drawRhi(nvrhi::ITexture* target)
@@ -779,7 +879,7 @@ void Voices::drawRhi(nvrhi::ITexture* target)
     Shown s;
     {
         std::scoped_lock lock(g_lock);
-        s = g_shown;
+        s = fresh(g_called, seconds()) ? g_called : g_shown;
     }
     const nvrhi::TextureDesc& frame = target->getDesc();
     const double now = seconds();
@@ -820,6 +920,21 @@ void Voices::drawRhi(nvrhi::ITexture* target)
     g_wasX = left;
     g_wasY = top;
     g_frame = now;
+    // It is said in the world: a page, the small map or the quests lie over it, not it over them.
+    const float across = static_cast<float>(Resolution::width()) / static_cast<float>(frame.width), down = static_cast<float>(Resolution::height()) / static_cast<float>(frame.height);
+    bool covered = false;
+    for (const float u : {0.1f, 0.5f, 0.9f})
+    {
+        for (const float v : {0.25f, 0.75f})
+        {
+            covered = covered || Panels::covers(static_cast<int>((left + u * width) * across), static_cast<int>((top + v * height) * down));
+        }
+    }
+    g_free = anew ? covered ? 0.0f : 1.0f : std::clamp(g_free + (covered ? -7.0f : 7.0f) * passed, 0.0f, 1.0f);
+    if (g_free <= 0.0f)
+    {
+        return;
+    }
     // Direct3D 9's pixels have their middle at whole numbers.
-    Letters::quad(target, g_texture, left + g_offX - 0.5f, top + g_offY - 0.5f, width, height, s.alpha);
+    Letters::quad(target, g_texture, left + g_offX - 0.5f, top + g_offY - 0.5f, width, height, s.alpha * g_free);
 }

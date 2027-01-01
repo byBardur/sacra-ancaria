@@ -5,6 +5,7 @@
 #include "ui_canvas.h"
 #include "ui_state.h"
 #include "ui_windows.h"
+#include "ui/panels/arrange.h"
 #include "ui/panels/panels.h"
 #include "settings/config/debug.h"
 #include "settings/config/ui.h"
@@ -20,6 +21,7 @@
 #include <cstring>
 #include <iterator>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 namespace
@@ -159,12 +161,35 @@ namespace
                                 reBornAnchor(window->y, window->height, Resolution::height() - 768));
     }
 
+    // What the player has moved (ui/panels/arrange.h) goes on from there.
+    Frame arranged(W window, const Frame& frame)
+    {
+        using Panels::Arrange::Piece;
+        switch (window)
+        {
+        case W::taskbar: return Panels::Arrange::of(Piece::Bar, frame);
+        case W::minimap: return Panels::Arrange::of(Piece::Portraits, frame);
+        case W::inventory: return Panels::Arrange::of(Piece::Pack, frame);
+        case W::stats:
+        case W::equipment: return Panels::Arrange::of(Piece::Sheet, frame);
+        case W::blacksmith:
+        case W::merchant:
+        case W::master:
+        case W::chest:
+        case W::cube:
+        case W::trade: return Panels::Arrange::of(Piece::Stall, frame);
+        case W::questbook:
+        case W::horse: return Panels::Arrange::of(Piece::Middle, frame);
+        default: return frame;
+        }
+    }
+
     // Under Ancaria's shortened sheet of the hero what he wears stands higher (ui/panels).
     void lift(const UiWindows::Owner& owner, Frame& out)
     {
         if (owner.is(W::equipment))
         {
-            out.y -= Panels::lifted();
+            out.y -= Panels::lifted() * out.scale;
         }
     }
 
@@ -191,8 +216,17 @@ namespace
                 if (owner.is(kAnchors[i].window))
                 {
                     out = Sacred::reBorn() && cUI_Manager::instance() && cUI_Manager::instance()->window(kAnchors[i].window) ? reBornFrame(cUI_Manager::instance()->window(kAnchors[i].window)) : g_frames[i];
+                    out = arranged(kAnchors[i].window, out);
                     lift(owner, out);
                     return true;
+                }
+            }
+            for (const W middle : {W::questbook, W::horse})
+            {
+                if (owner.is(middle))
+                {
+                    out = arranged(middle, {});
+                    return out != Frame{};
                 }
             }
             return false;
@@ -234,8 +268,8 @@ namespace
     }
 
     // Coordinates of the calling thread's frame, seen from `to`.
-    int shiftX(int x, const Frame& to) { return static_cast<int>(std::lround(x + UiCanvas::frame().x - to.x)); }
-    int shiftY(int y, const Frame& to) { return static_cast<int>(std::lround(y + UiCanvas::frame().y - to.y)); }
+    int shiftX(int x, const Frame& to) { return static_cast<int>(std::lround((x * UiCanvas::frame().scale + UiCanvas::frame().x - to.x) / to.scale)); }
+    int shiftY(int y, const Frame& to) { return static_cast<int>(std::lround((y * UiCanvas::frame().scale + UiCanvas::frame().y - to.y) / to.scale)); }
 
     // An event for an object whose frame isn't the calling thread's.
     uint32_t onEvent(const UiWindows::Owner& owner, const Frame& frame, cEvent* event,
@@ -311,16 +345,18 @@ namespace
         return orig(owner.object, nullptr, fx, fy);
     }
 
-    const Frame* anchorFrame(W window)
+    // False: it isn't one of the anchored.
+    bool anchorFrame(W window, Frame& to)
     {
         for (size_t i = 0; i < std::size(kAnchors); ++i)
         {
             if (kAnchors[i].window == window)
             {
-                return &g_frames[i];
+                to = arranged(window, g_frames[i]);
+                return true;
             }
         }
-        return nullptr;
+        return false;
     }
 
     // The taskbar's level-up button lies on the stats window's close button (both absolute 898, 10) and is meant to
@@ -332,11 +368,19 @@ namespace
     void moveLevelUpButton(cUI_Manager* manager)
     {
         cUI_Taskbar2* taskbar = manager->taskbar();
-        const Frame* from = anchorFrame(W::taskbar);
-        const Frame* to = anchorFrame(W::stats);
-        if (!taskbar || !from || !to)
+        Frame from, to;
+        if (!taskbar || !anchorFrame(W::taskbar, from) || !anchorFrame(W::stats, to))
         {
             return;
+        }
+        // It stands beside the hero's portrait: with that it goes, and not with the sheet.
+        for (size_t i = 0; i < std::size(kAnchors); ++i)
+        {
+            to = kAnchors[i].window == W::stats ? g_frames[i] : to;
+        }
+        if (const Panels::Arrange::Place portraits = Panels::Arrange::of(Panels::Arrange::Piece::Portraits); portraits.own && portraits.shown)
+        {
+            anchorFrame(W::minimap, to);
         }
         cUI_Button2& button = taskbar->levelUpButton;
         const int x = button.x - cUI_Taskbar2::levelUpX, y = button.y - cUI_Taskbar2::levelUpY;
@@ -344,11 +388,14 @@ namespace
         {
             return;
         }
-        g_levelUpBy[0] = static_cast<int>(std::lround(to->x - from->x));
-        g_levelUpBy[1] = static_cast<int>(std::lround(to->y - from->y));
+        g_levelUpBy[0] = static_cast<int>(std::lround((to.x + cUI_Taskbar2::levelUpX * to.scale - from.x) / from.scale)) - cUI_Taskbar2::levelUpX;
+        g_levelUpBy[1] = static_cast<int>(std::lround((to.y + cUI_Taskbar2::levelUpY * to.scale - from.y) / from.scale)) - cUI_Taskbar2::levelUpY;
         button.x += g_levelUpBy[0] - x;
         button.y += g_levelUpBy[1] - y;
-        LOG("UI anchor: taskbar level-up button moved to {},{} in the taskbar's frame", button.x, button.y);
+        if (static bool s_told = false; !std::exchange(s_told, true))
+        {
+            LOG("UI anchor: taskbar level-up button moved to {},{} in the taskbar's frame", button.x, button.y);
+        }
     }
 
     void onWindowsCreated(cUI_Manager* manager)
@@ -359,7 +406,7 @@ namespace
     // Popups may reach past their window's 1024x768 rect: the frame is kept unconfined.
     void setPopupFrame(const cUI_Popup* popup, const Frame& frame)
     {
-        const bool canvas = frame.x == 0.0f && frame.y == 0.0f;
+        const bool canvas = frame.x == 0.0f && frame.y == 0.0f && frame.scale == 1.0f;
         AcquireSRWLockExclusive(&g_popupLock);
         size_t i = 0;
         while (i < g_popupCount && g_popups[i].popup != popup)
@@ -375,7 +422,7 @@ namespace
         }
         else if (i < std::size(g_popups))
         {
-            g_popups[i] = {popup, {frame.x, frame.y, false}};
+            g_popups[i] = {popup, {frame.x, frame.y, false, frame.scale}};
             g_popupCount = std::max(g_popupCount, i + 1);
         }
         ReleaseSRWLockExclusive(&g_popupLock);
@@ -407,11 +454,11 @@ namespace
         {
             const HelpPlace place = kHelpWindows[index][i];
             const uint16_t slot = manager->helpPopups[i];
-            const Frame* frame = place.value == kScreenCorner.value ? &g_cornerFrame
-                : place.value >= 2 ? anchorFrame(static_cast<W>(place.value - 2)) : nullptr;
-            if (frame && slot < popups.size() && popups[slot])
+            Frame frame = g_cornerFrame;
+            const bool moves = place.value == kScreenCorner.value || (place.value >= 2 && anchorFrame(static_cast<W>(place.value - 2), frame));
+            if (moves && slot < popups.size() && popups[slot])
             {
-                setPopupFrame(popups[slot], *frame);
+                setPopupFrame(popups[slot], frame);
             }
         }
     }
@@ -426,6 +473,25 @@ namespace
     {
         notePopup(self, nullptr);
         return g_origSetTextId(self, edx, a, b, c);
+    }
+
+    // What explains something on the bar (popups in the bar's frame). The large ones the game pushes against the bottom of its screen, over the bar: they stand above
+    // it. And where the player has moved the bar (ui/panels/arrange.h) so far up that there is no room, below.
+    int besideTheBar(int x, int y, int width, int height, int top)
+    {
+        constexpr int kTop = 646, kBottom = 768, kNear = 200, kGap = 6;      // with the half round of the potions
+        const int half = static_cast<int>(Panels::Arrange::barHalf()), left = 512 - half, right = 512 + half;
+        const bool large = y + height + 16 > kBottom;
+        const bool ours = large ? Panels::Arrange::wanted() : Panels::Arrange::of(Panels::Arrange::Piece::Bar).own;
+        if (Frame bar; !ours || y + height < kTop - kNear || x > right || x + width < left || !anchorFrame(W::taskbar, bar) || UiCanvas::frame() != Frame{bar.x, bar.y, false, bar.scale})
+        {
+            return y;
+        }
+        if (const int above = kTop - kGap - height; large && above >= top + 16)
+        {
+            return above;
+        }
+        return large || y < top + 16 ? kBottom + kGap : y;
     }
 
     // The game keeps popups inside the 1024x768 screen (or centers them on it); keep them inside the whole screen.
@@ -458,7 +524,8 @@ namespace
             // placed at 16,16 to sit in the top-left corner), it goes against that edge of the real screen.
             if (x < 16) x = left + 16;
             else if (x + w + 16 > gameW) x = right - 32 - w;
-            if (y < 16) y = top + 16;
+            if (const int beside = besideTheBar(x, y, w, h, top); beside != y) y = beside;
+            else if (y < 16) y = top + 16;
             else if (y + h + 16 > gameH) y = bottom - 32 - h;
             x = std::max(std::min(x, right - 32 - w), left + 16);
             y = std::max(std::min(y, bottom - 32 - h), top + 16);
@@ -501,6 +568,14 @@ void UiAnchor::resize()
     {
         LOG("UI anchor: frames reach {:.1f},{:.1f} .. {:.1f},{:.1f} beyond the canvas", left.x, left.y, right.x, right.y);
     }
+    if (cUI_Manager* manager = g_handlersSet ? cUI_Manager::instance() : nullptr)
+    {
+        moveLevelUpButton(manager);
+    }
+}
+
+void UiAnchor::rearranged()
+{
     if (cUI_Manager* manager = g_handlersSet ? cUI_Manager::instance() : nullptr)
     {
         moveLevelUpButton(manager);

@@ -12,6 +12,8 @@
 //   an object of the world (cObject3D): +0x14 bit 0x20000000 under the cursor, +0xF0 the ground's height under it, +0x7C and +0x80 its
 //   place in the models' space, by whole units of the world along the way it walks.
 #include "world_light.h"
+#include "angler.h"
+#include "steed_figure.h"
 #include "footprints.h"
 #include "roofs.h"
 #include "device_proxy.h"
@@ -33,6 +35,7 @@
 #include "game/caravan.h"
 #include "game/language.h"
 #include "render/crowd.h"
+#include "render/film_clock.h"
 #include "render/mounts.h"
 #include "render/panes.h"
 #include "render/idlers.h"
@@ -248,7 +251,7 @@ namespace
         }();
         LARGE_INTEGER t;
         QueryPerformanceCounter(&t);
-        return static_cast<double>(t.QuadPart - start) / static_cast<double>(frequency);
+        return static_cast<double>(FilmClock::counter(t.QuadPart) - start) / static_cast<double>(frequency);
     }
 
     // The seconds the water, the mist and the flames move by. The card counts them in floats, so they can't go on for ever, and where they begin anew everything leaps:
@@ -317,14 +320,15 @@ namespace
     }
 
     // [Debug] Hour, and as far as HourRuns has brought it since: by whole seconds, as the game's clock.
+    double g_hourBegan = -1.0;
     float hourAsked()
     {
         if (Config::debug.hourRuns <= 0.0f)
         {
             return Config::debug.hour;
         }
-        static const double s_began = secondsNow();
-        return static_cast<float>(std::fmod(Config::debug.hour + std::floor((secondsNow() - s_began) * Config::debug.hourRuns * 24.0) / 3600.0, 24.0));
+        g_hourBegan = g_hourBegan < 0.0 ? secondsNow() : g_hourBegan;
+        return static_cast<float>(std::fmod(Config::debug.hour + std::floor((secondsNow() - g_hourBegan) * Config::debug.hourRuns * 24.0) / 3600.0, 24.0));
     }
 
     // The hour the frame is lit for: the clock's, unless a script set the night's level to something else.
@@ -405,6 +409,30 @@ namespace
         double rests = 1.0;                     // and for how many seconds it has been that
         WorldLight::Stroll stroll;
     } g_walks;
+
+    struct Pan
+    {
+        double from[2] = {}, to[2] = {}, at[2] = {};    // the world's pixels
+        double time = 0.0, seconds = 0.0;
+        bool on = false;
+
+        void go(double passed)
+        {
+            time += passed;
+            const double t = seconds > 0.0 ? std::clamp(time / seconds, 0.0, 1.0) : 1.0;
+            // As fast all the way but for its ends, a fifth of it each.
+            constexpr double kEnds = 0.2;
+            const auto ramp = [](double u) { return u * u * u * (1.0 - 0.5 * u); };     // the way of a speed that grows as 3u^2 - 2u^3
+            const double whole = 1.0 - kEnds, way = (t < kEnds ? kEnds * ramp(t / kEnds) : t > 1.0 - kEnds ? whole - kEnds * ramp((1.0 - t) / kEnds) : t - 0.5 * kEnds) / whole;
+            for (int k = 0; k < 2; ++k)
+            {
+                at[k] = from[k] + (to[k] - from[k]) * way;
+            }
+            on = t < 1.0 || to[0] != 0.0 || to[1] != 0.0;
+        }
+    } g_pan;
+
+    bool g_alone = false;       // WorldLight::alone
 
     // The models' space in pixels of the game's art: across, down the screen on the ground; a unit of the world in them.
     constexpr double kAcross = 1024.0 / 534.0, kDown = 1.92 * 0.4472135955, kRises = 1.92 * 0.894427191, kUnitX = 1.2649110641, kUnitY = 0.6324555320;
@@ -489,6 +517,22 @@ namespace
         return object;
     }
 
+    // The hero, what the hero rides, or something one of the two bears.
+    bool leftOut(const cObject* object)
+    {
+        cObjectManager* objects = g_alone && Addr::g_pObjectManager.address ? cObjectManager::instance() : nullptr;
+        const cObject* hero = objects ? objects->hero() : nullptr;
+        if (!hero)
+        {
+            return false;
+        }
+        const auto* o = reinterpret_cast<const uint8_t*>(object);
+        const uint32_t by = *reinterpret_cast<const uint32_t*>(o + 0x14) & 0x400 ? *reinterpret_cast<const uint32_t*>(o + 0x2C) : 0;       // ENG 00449920
+        const cEngine* engine = FrameHooks::engine();
+        const uint32_t rides = engine ? engine->controlled : 0;
+        return object->id == hero->id || object->id == rides || (by && (by == hero->id || by == rides || by == reinterpret_cast<uintptr_t>(hero)));
+    }
+
     struct Aside
     {
         float x = 0.0f, y = 0.0f;
@@ -502,6 +546,23 @@ namespace
         const bool walks = moves > 0.02f;
         const float much = moves * (1.0f - g_walks.glides) + (walks ? g_walks.glides : 0.0f);
         return {g_walks.restX * much, g_walks.restY * much, walks};
+    }
+
+    // The guide's pan, by the game's own scroll. At rest on whom it follows the game's camera takes none (ENG 00624FC0 goes home when nothing would
+    // change, and the scroll is added after that): so it is put where the scroll will hold it. The view goes to its target when that is new (bit 0x800
+    // of what is at 0x10 is clear).
+    void pans(const cWorldView* view, double gone, double heroX, double heroY)
+    {
+        g_pan.go(std::clamp(gone, 0.0, 0.1));
+        auto* const moved = const_cast<cWorldView*>(view);
+        moved->scrollX = static_cast<int32_t>(std::lround(g_pan.at[0] / (2.0 * view->zoom)));
+        moved->scrollY = static_cast<int32_t>(std::lround(g_pan.at[1] / (2.0 * view->zoom)));
+        moved->targetX = static_cast<int32_t>(std::lround(heroX + g_pan.at[0]));
+        moved->targetY = static_cast<int32_t>(std::lround(heroY + g_pan.at[1]));
+        if (moved->targetX != moved->cameraX || moved->targetY != moved->cameraY)
+        {
+            *reinterpret_cast<uint32_t*>(reinterpret_cast<uint8_t*>(moved) + 0x10) &= ~0x800u;
+        }
     }
 
     // Before anything of the world is drawn: how far beside the game's camera this frame looks. `corner`: the place in the world of the
@@ -550,7 +611,12 @@ namespace
                 // was a moment ago. Without the height the light let go of the hero on every hill and caught it again behind: the world shook (27/12/2026).
                 const Glide::Point at = k->walker.place(w.late);
                 const double near_ = 8.0 + 2.5 * k->walker.speed() * kUnitX * w.mean;
-                const double goalX = at.x * kUnitX + 2.0 * view->scrollX * g.zoom, goalY = at.y * kUnitY - k->ground * kRises + 2.0 * view->scrollY * g.zoom;
+                double aside[2] = {2.0 * view->scrollX * g.zoom, 2.0 * view->scrollY * g.zoom};
+                if (g_pan.on)
+                {
+                    std::copy_n(g_pan.at, 2, aside);
+                }
+                const double goalX = at.x * kUnitX + aside[0], goalY = at.y * kUnitY - k->ground * kRises + aside[1];
                 x += w.lookX.step(view->cameraX, goalX, near_, std::abs(view->cameraX - w.aimX) > 1, gone) - view->cameraX;
                 y += w.lookY.step(view->cameraY, goalY, near_, std::abs(view->cameraY - w.aimY) > 1, gone) - view->cameraY;
                 const Glide::Point beside = k->walker.beside(w.late);
@@ -900,7 +966,9 @@ namespace
             Footprints::begin(g.haveOrigin ? object->id : 0, type);
             Saddle::drawn(object);
             Idlers::drawn(object);
-            DeviceProxy* const hides = Crowd::instead(object->id) ? DeviceProxy::instance() : nullptr;
+            Angler::drawn(object, standsX, standsY, ground);
+            SteedFigure::drawn(object, standsX, standsY, ground);
+            DeviceProxy* const hides = Crowd::instead(object->id) || leftOut(object) ? DeviceProxy::instance() : nullptr;
             if (hides)
             {
                 hides->unseen(true);
@@ -911,6 +979,8 @@ namespace
                 hides->unseen(false);
             }
             Idlers::drawn(nullptr);
+            Angler::drawn(nullptr, 0.0f, 0.0f, 0.0f);
+            SteedFigure::drawn(nullptr, 0.0f, 0.0f, 0.0f);
             g.underIce = false;
             if (fish)
             {
@@ -954,7 +1024,10 @@ namespace
             }
             Saddle::drawn(object);
             Idlers::drawn(object);
-            DeviceProxy* const hides = Crowd::instead(object->id) ? DeviceProxy::instance() : nullptr;
+            const auto* const o = static_cast<const uint8_t*>(self);
+            Angler::drawn(object, *reinterpret_cast<const float*>(o + 0x7C), *reinterpret_cast<const float*>(o + 0x80), *reinterpret_cast<const float*>(o + 0xF0));
+            SteedFigure::drawn(object, *reinterpret_cast<const float*>(o + 0x7C), *reinterpret_cast<const float*>(o + 0x80), *reinterpret_cast<const float*>(o + 0xF0));
+            DeviceProxy* const hides = Crowd::instead(object->id) || leftOut(object) ? DeviceProxy::instance() : nullptr;
             if (hides)
             {
                 hides->unseen(true);
@@ -965,6 +1038,8 @@ namespace
                 hides->unseen(false);
             }
             Idlers::drawn(nullptr);
+            Angler::drawn(nullptr, 0.0f, 0.0f, 0.0f);
+            SteedFigure::drawn(nullptr, 0.0f, 0.0f, 0.0f);
             return result;
         }
         return g_origDrawModel(self, edx, device, modelOf, instance, flagsLow, flagsHigh);
@@ -1365,7 +1440,7 @@ namespace
                 }
                 if (i == hero || follows)
                 {
-                    if (!Config::render.heroLight)
+                    if (!Config::render.heroLight || (g_alone && i == hero))
                     {
                         continue;
                     }
@@ -1882,6 +1957,26 @@ void WorldLight::readWalls()
     g_readWalls = true;
 }
 
+void WorldLight::pan(double x, double y, double seconds)
+{
+    std::copy_n(g_pan.at, 2, g_pan.from);
+    g_pan.to[0] = x;
+    g_pan.to[1] = y;
+    g_pan.time = 0.0;
+    g_pan.seconds = seconds;
+    g_pan.on = true;
+}
+
+void WorldLight::alone(bool on) { g_alone = on; }
+bool WorldLight::isAlone() { return g_alone; }
+
+void WorldLight::hour(double hour, double runs)
+{
+    Config::debug.hour = static_cast<float>(hour);
+    Config::debug.hourRuns = static_cast<float>(runs);
+    g_hourBegan = -1.0;
+}
+
 void WorldLight::holdCamera(double x, double y)
 {
     g_walks.heldX = x;
@@ -1917,6 +2012,17 @@ float WorldLight::beginFrame(cWorldView* view, IDirect3DDevice7* device, float w
     WorldLabels::beside(0.0f, 0.0f);
     DeviceProxy* proxy = DeviceProxy::instance();
     const bool off = offByKey(), known = g.hooked && view && proxy && device == proxy && GroundMesh::enabled() && view->zoom > 0.05f && lightObject();
+    if (g_pan.on && view)       // before the game chooses what it draws, with the light and without it ([Debug] Original)
+    {
+        static double s_then = 0.0;
+        const double now = secondsNow(), gone = now - std::exchange(s_then, now);
+        uint32_t rider = 0;
+        Stands s;
+        if (const void* object = followed(rider); object && stands(object, s))
+        {
+            pans(view, gone, s.at.x * kUnitX, s.at.y * kUnitY - s.ground * kRises);
+        }
+    }
     if (!known || !g.on || off || !Config::render.luce || (g_again > 0.0 && secondsNow() < g_again))
     {
         g_unlit = true;
@@ -2307,8 +2413,9 @@ uint32_t WorldLight::mark(Kind kind, float row, float lowest, float lower, uint3
     if (lowest < 1e8f)
     {
         const int32_t zero = kind > Kind::Inside && kind != Kind::Cliff ? 2048 : 0;     // ff.hlsl's INDOORS_ZERO
+        const bool house = kind == Kind::House;
         return (static_cast<uint32_t>(kind) | 0x40u) << 24 | (volume & 0x3FF) << 14 | (volume >> 10 & 3) << 28 | (volume >> 12 & 1) << 31 | (volume & kRocks) |
-            static_cast<uint32_t>(std::clamp(nearest(std::max(row - lowest, 0.0f) + lower) + zero, 0, 0x1FFF));
+            static_cast<uint32_t>(std::clamp(nearest(std::max(row - lowest, 0.0f) + lower) + zero, 0, house ? 0xFFF : 0x1FFF)) | (house && volume & kFoot ? 0x1000u : 0u);
     }
     return static_cast<uint32_t>(kind) << 24 | static_cast<uint32_t>(std::clamp(nearest(row * 2.0f) + 0x4000, 0, 0xFFFF));
 }
@@ -2345,6 +2452,9 @@ uint32_t WorldLight::volume(uint32_t number, const Drawing& what)
     static constexpr uint16_t kSteps[] = {
 #include "render/steps.inc"
     };
+    static constexpr uint16_t kFeet[] = {
+#include "render/feet.inc"
+    };
     if (!(what.what & Drawing::Building) && std::binary_search(std::begin(kSteps), std::end(kSteps), number))
     {
         return kStep;
@@ -2352,7 +2462,12 @@ uint32_t WorldLight::volume(uint32_t number, const Drawing& what)
     // The big fir is cut straight like the others, 244 of the game's pixels wide, but a stub of its trunk shows under the cut and the pack
     // doesn't know it for one (motore/luce/rilievi.py, taglio_radici).
     const uint32_t code = number == 461 ? 244 : what.volume();
-    return (what.what & Drawing::Building) != 0 && std::binary_search(std::begin(kBastions), std::end(kBastions), number) ? code | kRocks : code;
+    if (!(what.what & Drawing::Building))
+    {
+        return code;
+    }
+    return code | (std::binary_search(std::begin(kBastions), std::end(kBastions), number) ? kRocks : 0) |
+        (std::binary_search(std::begin(kFeet), std::end(kFeet), number) ? kFoot : 0);
 }
 
 bool WorldLight::underIce()

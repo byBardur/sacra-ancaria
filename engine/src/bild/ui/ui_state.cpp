@@ -1,4 +1,6 @@
 #include "ui_state.h"
+#include "ui/panels/arrange.h"
+#include "ui/panels/steed.h"
 
 #include <iterator>
 
@@ -73,7 +75,7 @@ namespace
 
 cUI_Manager* UiState::manager()
 {
-    return cUI_Manager::instance();
+    return Addr::g_pUiManager.address ? cUI_Manager::instance() : nullptr;     // the explorer (tools/esplora) has no game
 }
 
 UiState::Mode UiState::mode()
@@ -203,7 +205,7 @@ cUI_Control2* UiState::focus()
 
 bool UiState::typing()
 {
-    return focus() != nullptr || shown(Window::console);
+    return focus() != nullptr || shown(Window::console) || Panels::Steed::typing() || Panels::Arrange::open();
 }
 
 bool UiState::helpScreen()

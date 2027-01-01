@@ -41,7 +41,7 @@ namespace SacraAncaria
             Action<string> log = t => { try { File.AppendAllText(logFile, DateTime.Now.ToString("s") + "  " + t + "\r\n", Encoding.UTF8); } catch (Exception) { } };
             Home.Log = log; AppDomain.CurrentDomain.UnhandledException += (o, e) => log(e.ExceptionObject.ToString());
 #if TEST
-            if (a.TryGetValue("fail-after", out x)) Engine.FailAfter = long.Parse(x); if (a.TryGetValue("fail-code", out x)) Engine.FailCode = Convert.ToInt32(x, 16);
+            if (a.TryGetValue("culture", out x)) System.Globalization.CultureInfo.DefaultThreadCurrentCulture = Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo(x); if (a.TryGetValue("fail-after", out x)) Engine.FailAfter = long.Parse(x); if (a.TryGetValue("fail-code", out x)) Engine.FailCode = Convert.ToInt32(x, 16);
             a.TryGetValue("die-at", out Engine.DieAt); if (a.TryGetValue("free", out x)) Engine.FreeSpace = long.Parse(x); if (a.TryGetValue("choices", out x)) Engine.ChoicesDir = x; a.TryGetValue("disk", out Engine.Disk);
             if (a.TryGetValue("desktop", out x)) Home.Desktop = x; if (a.TryGetValue("entry", out x)) Home.Entry = x; if (a.TryGetValue("latest", out x)) m.latest = x; if (a.TryGetValue("news", out x)) m.news = x; if (a.TryGetValue("tips", out x)) m.tips = x; if (a.TryGetValue("key", out x)) m.key = File.ReadAllText(x);
             Play.Page = u => log("would open " + u); if (a.TryGetValue("page", out x)) m.page = x;                // a trial never opens the browser

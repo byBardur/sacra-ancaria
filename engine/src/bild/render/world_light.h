@@ -47,6 +47,13 @@ namespace WorldLight
 
     // ... and it is drawn that far (the world's pixels) from where the game's camera is.
     void holdCamera(double x, double y);
+    // For a film (render/tour_guide.cpp): the view goes that far (the world's pixels) from whom it follows, within so many seconds, softly at both ends.
+    void pan(double x, double y, double seconds);
+    // ... the hero, what the hero rides and wears, and the hero's light are left out of the picture, or no more.
+    void alone(bool on);
+    bool isAlone();
+    // ... and [Debug] Hour and HourRuns are these from now on.
+    void hour(double hour, double runs);
     // For tools/esplora: how far lamps stand from their walls is read from the picture, whatever render/lamp_walls.inc says.
     void readWalls();
 
@@ -150,9 +157,11 @@ namespace WorldLight
     // What the light must know of a drawing (an entry of mixed.pak), or null; and one of those as it is drawn, its box in
     // the frame's pixels.
     const DDrawRhi::AncariaPack::Drawing* drawing(uint32_t number);
-    // Its volume for `mark`: Drawing::volume, kRocks for a wall that stands on rocks (bastions.inc), or kStep (steps.inc).
+    // Its volume for `mark`: Drawing::volume, kRocks for a wall that stands on rocks (bastions.inc), kFoot for what has earth of the ground's drawn
+    // around its foot (feet.inc), or kStep (steps.inc).
     uint32_t volume(uint32_t number, const DDrawRhi::AncariaPack::Drawing& what);
     constexpr uint32_t kRocks = 1u << 13;
+    constexpr uint32_t kFoot = 1u << 14;
     // The mark of one corner of a piece of a room's wall. shaped: its line of the ground is `lower` under what its relief says, as in `mark`; else it is
     // that far under this very corner, and the light goes straight from corner to corner.
     uint32_t lean(uint32_t mark, float lower, bool shaped);

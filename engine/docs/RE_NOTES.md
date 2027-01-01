@@ -132,6 +132,9 @@ procedure with `0x811A20` through the delay-loaded `SetWindowLongA` (`[0xA23FB4]
   strip of 4 with FVF `0x1C4`, color `0xCF303030`), then letter by letter (strips of 4 with FVF `0x244`, `SetTexture`
   where the font page changes) in the object's own color, `0xFFFFFF80` under the mouse. Without ALT it does the same
   for the heroes' names in a network game (ids up to 0x10).
+- `cEngine_updateWorldCursor` (`0x611E70`, thiscall: `IDirect3DDevice7*`, a byte `writes`): what the pointer is over in the world. Called twice a frame; with `writes` it puts the name beside
+  the pointer (font 1, at the mouse's place + 24, + 16 pixels of the screen, whatever its size) or the text of a signpost in a frame (font 3, `0x646580`), and then draws the pointer itself
+  (`cMouse_render`), all in the same call. `hookPointed` in `render/world_labels.cpp`.
 - `renderSavePortrait` (`0x4B1450`, thiscall on `0xAACF80`, args path/304/360/0.6f; called from a UI
   window via `0x550550`): clears the back buffer, renders the hero with the same projection constants
   into its center, reads back 304x360 and writes the savegame JPEG (ijl). Not visible on screen.
@@ -872,6 +875,54 @@ second; SacredBild makes that `[Net] JoinTimeout`, 30 s by default); loading may
 - The cursor (`cMouse_renderCursor` `0x655450`, image `0x6548A0`): while it carries an item (cursor image flag 2)
   it draws the item's model in 3D at the cursor, projected into the UI's 1024x768 viewport.
 
+### Orders of the mouse
+
+- World mouse handler `0x6172C0` (thiscall on cEngine, event, 0): the event's virtual `+4` gives 2 for a button down and
+  3 for one up; `+4` the button (0 left, 2 right), `+8` / `+0xC` the place. It picks what is under the pointer and sends
+  the controlled creature an order, `cEngine::sendOrder` `0x617030` -> the creature's virtual `+0x18`. Orders by type
+  (`+4`): 4 walk (`+0x14` 2: walk, 0: stand still; `+0x18` / `+0x1C` the place; `+0x20` 1: after the pointer, for as long
+  as the button is down), 7 use or attack (`+0x18` the id, `+0x1C` / `+0x20` the place), 0x105 the active combat art.
+- A creature: `+0xFC` what it is about (0 nothing, 1 going there or an art, 2 walking, 4 a blow, 8 a shot, 9 dead),
+  `+0xFE` how far it is with it, `+0x100..` its data: for a blow `+0x104` the id, `+0x108` / `+0x10C` the place; **for a
+  shot at a place x and y stand one field earlier, at `+0x104` / `+0x108`** (`0x52EF07` writes them, `0x4DD064` reads
+  them). `+0x150` what it does (0 stands, 1 walks, 3 strikes, 5 shoots, 7 uses, 8-15 arts, 6 dead), `+0x152` its phase,
+  `+0x154..` the copy of the data the act began with (`0x4DC9A3`). `+0x1F8`: 1 at a walk, 2 at a run.
+- Ctrl down while a walk is ordered makes it a blow where the creature stands (`0x52EE90`); a blow keeps the `+0x104` of
+  the one before, and at somebody dead it doesn't begin. At the end of a blow (`0x4E6786`) the game goes on by itself with
+  whom the pointer is over (cMouse `+0x6C`) while the left button is down.
+- A walk after the pointer (phase 1 of act 1, `0x4F681A`) asks cMouse whether the button is still down and takes the
+  pointer's place again and again; it ends where the hero can't go on, and has to be ordered anew.
+- `0x549000` may be attacked, `0x5370B0` distance of two objects, `0x4DBC60` how near two creatures stand for a blow,
+  `0x54A2A0` whether the weapon in hand shoots, `0x4FCC80` whether the way between two places is clear (both by value,
+  16 bytes each from object `+0x18`; the id that doesn't count; 1 for a shot, which passes over what is low): it walks
+  the tiles between and puts back what it changes.
+- The pointer's picture is chosen in `0x611EA0`..`0x612CD1`; over doors, stairs and ways out it is `mouse_action.tga`,
+  though the world pick finds nothing there.
+- The keys to walk with and the held button (`[Input] Walk`, `src/bild/controller/key_play.cpp`) are made of these orders.
+
+### The creatures' clock
+
+- cEngine's frame `0x60F130` hands out the waiting events (`0x809170`, those whose time has come) and then runs the timed tasks: the
+  list from `0x640A60`, `0x640B10` (thiscall, bool: 1 the ones of every frame at `+0x34`, 0 the timed ones at `+0x40`; 0x20 bytes each: task,
+  flags with 1 = drop it, double last, double next, count). A task's virtual `+4` gets the seconds since its last turn as a float.
+- A creature's step is its virtual `+4`, `0x5375C0` (float seconds, never more than 0.3), once in about 106 ms. It lets go by what goes by
+  the time, then asks what the creature is about (`+0xFC`, a switch of 15 at `0x539833`: 0 `0x542B20`, 1 `0x53A170`, 2 `0x4EE030`, 4 `0x4E0300`,
+  6 `0x51CFD0`, 8 `0x4DBFC0`, 9 `0x53E7C0`, 10 `0x529C60`, 11 `0x4FD0F0`, 12 `0x4EC560`, 13 `0x4EA890`, 14 `0x4EAC80`), which decides what it does next,
+  and then goes on with what it does (`+0x150`, a switch of 17 at `0x539928`: 0 `0x544890`, 1 `0x4F4770`, 2 `0x546690`, 3 `0x4E4CF0`, 4 `0x51D150`,
+  5 `0x4DCB80`, 6 `0x53ECA0`, 7 `0x52AB70`, 8 `0x4FF0B0`, 9 `0x5038F0`, 10 `0x506770`, 11 `0x50AC00`, 12 `0x50CD10`, 13 `0x50E6C0`, 14 `0x514790`,
+  15 `0x5192E0`, 16 `0x4EADE0`). All of them are thiscall without arguments, all cases `mov ecx, ebp; call`.
+- One thing leads to one other in a step. A click on an enemy sets `+0xFC` at his next step, the swing begins one or two later; a walk that has come to its end
+  goes 1.2, 2 (halt), 0.1 (stands), and only then to the blow: three steps of standing about. `[Input] Ready` (`src/bild/controller/ready.cpp`) takes those
+  parts for the hero one after the other.
+
+### Granny takes one thread
+
+granny.dll counts who is inside with `lock inc [0x1006CB38]` and then waits until the count is 1: of two threads that
+come in together neither ever sees it, and both wait for ever, at full load. The game has its events in the world on
+the thread that draws, so a click or a key given to it from the window's thread now and then stops the game for good: an
+order can turn, dress or animate a creature. `Inject::call` therefore only queues, and `Inject::onFrame` runs what is
+queued on the presenting thread, before the game's own frame.
+
 ## Objects, items, saving and the UI pass (Sacred Gear)
 
 What Sacred Gear's Lua API stands on. The code is in `gear/` (`src/gear/engine/gear_addr.h` lists the addresses).
@@ -882,6 +933,26 @@ What Sacred Gear's Lua API stands on. The code is in `gear/` (`src/gear/engine/g
 - `cObjectManager::create` (`0x005FBA40`): thiscall (type, position*, 0, broadcast, x) -> id; the hero is created with (type, pos, 0, 1, 0), the script command CreateNPC with (type, pos, 0, 0, x).
 - `cObjectManager::pop` (`0x005FCCB0`): thiscall (id, position*): places an object (teleport); ParkCreature (0x006073D0) moves one far away with it.
 - Object types: `*0x00AAB5E4` + id * 0x80 (0 < id < 0x7E60): +0x2E kind, +0x37 name.
+- More of a creature (`src/bild/game/creatures.h`): +0x30 the next object on its tile, +0x39 the hero it belongs to, +0x3C the number of its name's text (0: its type's),
+  +0x14 also 2 off the map, 0x80000 the sign over its head shows, 0x4000000 in a part of the world that lives; +0xFC what it is doing (4 a blow, 8 a shot, 9 dead) with
+  +0xFE its step and +0x104 whom it is done to; +0x150 its state (6 dead); +0x1A4 what it wears, one object for each place (12 the right hand, 13 the left); +0x1EC its mount;
+  +0x1F0 its side; +0x1F4 its behavior (1 attacks, 8 farmer, 0x400 townsman, 0x4000 guard); +0x1F8 its pace; +0x200 its trade (0x1000 smith, 0x2000 merchant, 0x4000
+  teacher, 0x4000000 groom); +0x245 its talk; +0x249 its group; +0x251 its master; +0x2B7 bit 8 nothing hurts it; +0x2B9 its home. Children are types 229..231 and 702..705.
+- **Sides**: who goes for whom is a table of sixteen by sixteen (`0x00890A30`, copied to `0x008EB548`): 8 orcs, 3 people, 4 nobody's foe and nobody's friend.
+  `0x0052E420` thiscall (creature; 0, side) changes it, `0x00548F60` asks it of two creatures.
+- **Sending one at another**: order 7 of the creature's event (virtual +0x18) makes whoever is peaceful TALK. What the game's own monsters do (`0x00544120`) is +0xFC = 4, or 8 if
+  `0x0054A2A0` says that it shoots, +0xFE = 0 and +0x104 = the other one's number. The search for a way reaches some thirty tiles.
+- **Level**: `0x00564D60` thiscall (stats; level, exactly, beyond the land's) up to 250. Experience: `0x0057F8D0` thiscall (stats; experience) is the level of that much,
+  `0x0057E160` thiscall (stats; amount) adds some, with all that belongs to a new level.
+- **Sides, more**: 1 the heroes, 6 beasts, 7 the soldiers of the towns, who are foes of 2, 5, 8 and 9 to 15 as the people are.
+- **Walking**: +0x150 = 1 "go there", +0x152 = 0, +0x158 / +0x15C where to (units of the world), +0x160 which floor, +0x164 = 0, +0x1F8 the pace (1 walks, 2 runs). Whoever clears +0xFC
+  afterwards takes that back. +0xFC / +0xFE are what its own life has it do (6 nothing, 7 to a door, 2 in, 5 inside, 3 out again). Without 0x4000000 of its flags, far from the hero,
+  nobody moves at all. +0x64 is what is shown: 0 / 1 standing, 14 walking, 40 running.
+- **A blow**: `0x0056B130` does it, with ebx who strikes and esi who is struck. How well he strikes (`[esp+0x124]`) and how well the other one parries (`[esp+0x198]`) go to `0x0043EEE0`
+  (types; strikes, parries, 1.0, 0.5, out) at `0x0056C103`, and what comes out is held against a die of 1001; at `0x0056DAAB` the damage, all taken off, is cut to a whole number.
+- **Taking one away**: `0x005FC8B0` thiscall (objects; id), then `0x005FBDB0` (id, 1, 0, 0). `src/bild/game/left_out.h` does it, and keeps what is ours out of a savegame.
+- **The name of a type** is the text whose key is the type's number in letters ("301"): 32 bits of the hash of it, not the number. The entry at +0x20 of the type is
+  another one, and 0 for most.
 - Network game: the byte at `0x0182EBEC` is the engine's network flag (its object and inventory code test it); in a
   network game (also a host nobody has joined yet) the engine tells the peers about every object it creates or
   destroys. `gear.world.can_change()` reads it, not the number of heroes.
@@ -909,7 +980,7 @@ What Sacred Gear's Lua API stands on. The code is in `gear/` (`src/gear/engine/g
 
 ### Items, inventories and pickup
 
-- Items: An item is a `cItemBase` (RTTI type descriptor 0x0094EBC0). Its +0x118 holds a copy of its item record's data; the dword +0x11C: class mask (bits 0-5 Seraphim, Gladiator, Battle Mage, Dark Elf, Wood Elf, Vampiress; 0x400000 Dwarf; 0x800000 Daemon; 0 or 0xC0003F every class) and rarity (bits 16-19). Item records: `*(typeManager + 0x563004) + index * 0x102` (index: the type record's +0x18; count at +0x563000), +0x23 nonzero: set item. Object flags +0x14: 0x02 not in the world (inventory, being picked up), 0x10 freed. Type record +0x00 bit 24: quest item. Gold: types 0x140C-0x140F. Potions: 0x13C0-0x13C8 health / mana / stamina bottles (three sizes each); 0x1411, 0x1416, 0x1430: large, medium, small coloured potions (black, blue, green, red, yellow); which colour does what is not checked. The hero's class is its type (1..9; 7 is a Vampiress in her vampire form, Vampirform 1022, until she changes back: Gear reports her as a Vampiress).
+- Items: An item is a `cItemBase` (RTTI type descriptor 0x0094EBC0). Its +0x118 holds a copy of its item record's data; the dword +0x11C: class mask (bits 0-5 Seraphim, Gladiator, Battle Mage, Dark Elf, Wood Elf, Vampiress; 0x400000 Dwarf; 0x800000 Daemon; 0 or 0xC0003F every class) and rarity (bits 16-19). Item records: `*(typeManager + 0x563004) + index * 0x102` (index: the type record's +0x18; count at +0x563000), +0x23 nonzero: set item. Object flags +0x14: 0x02 not in the world (inventory, being picked up), 0x10 freed. +0x14 bit 11 (0x800): the scripts' QuestItem or MainQuestItem, what the card's "UI_TT_QUESTITEM" line asks (ENG 005C5612). Type record +0x00 bit 24: one of 58 types of kind 0x0F, which the object manager keeps in a list of their own (they are not the quests' things). Gold: types 0x140C-0x140F. Potions: 0x13C0-0x13C8 health / mana / stamina bottles (three sizes each); 0x1411, 0x1416, 0x1430: large, medium, small coloured potions (black, blue, green, red, yellow); which colour does what is not checked. The hero's class is its type (1..9; 7 is a Vampiress in her vampire form, Vampirform 1022, until she changes back: Gear reports her as a Vampiress).
 - Inventories: `*0x00AD4448`: the inventory manager (made by 0x005DEBC0), 32 containers of 0x1180 bytes (0x005DEC90 (index) returns one). Container: +0x18 + cell * 12 the cells, +0x115C columns, +0x115E rows, +0x1160 its number; cell = row * columns + column: dword item id on an item's top-left cell (0 on its other cells), byte +4 flags (bit 0 taken), +5 / +6 the item's width / height there, on its other cells the column / row of its top-left cell. Container n (1..16) is the backpack of the hero with object id n; 17 the chest (`UI_WND_CHEST`, 20 x 10, made by 0x006ACB40); 18, 25..27 are small grids (3 x 5, 3 x 5, 7 x 5, 7 x 5) whose use is not examined; 20..22 hold the shops' stock in the test savegame. `0x005DABA0` (thiscall (w, h, slot*, byRow) -> bool) finds room, `0x005D9F00` (slot, id, w, h, notify) puts an item in (takes it out of the world: flag 2 at +0x14; tells the item its owner), `0x005DA630` (id, notify) takes it out of the container (the object stays), `0x00428D60` (stdcall (type, w*, h*)) is a type's size in cells, `0x005FBDB0` (id, 1, 0, 0) destroys an object (the engine does this after taking an item out, e.g. on using a potion, 0x005BFF60). An item (cItemBase) keeps its own state in a vector of 0x82-byte entries (+0x100 begin, +0x104 end, +0x108 capacity), 0x82 bytes at +0x118 (the record copy: class mask and rarity at +0x11C) and a number made from them at +0x120 (0x0042BF20 (record) -> hash, set after reading an item, 0x005C7690); the network read of an item (vtable slot 8, 0x005C7A50) restores exactly the entries and the record. Gear copies those to bytes (type, count, entries, record) and rebuilds an item by creating one of the type (0x005FBA40) and overwriting them (growing the vector with 0x005C9230).
 - Inventory changes in a network game take the engine's announcing variants, the sequence its own loot generation
   and inventory use: an item made is announced as created (message 0x16F, `create` with broadcast) and then updated
@@ -1021,6 +1092,32 @@ looks for its gameserver's window class (`SACREDGAMESERVERCLASS`, LAN games).
   `0x0046DB20` (index, object, flag), which does nothing if bit 0 of the state is set, else sets it and runs the functions at +0x114 and +0x10C. A number that is
   not there is taken for index 0, so look first.
 
+- **The functions**: a vector at `0x00AAB708` (its end at `0x00AAB70C`) of 0x54-byte records {char name[64]; i32 from; i32 length; i32 quest at +0x48; i32 zone at +0x4C; u8 done at +0x50}, those of
+  `Vectoren.bin`. `0x00460590` cdecl (name) goes through them one by one and returns the index or -1. `0x0046BA90` runs one (index; ...): not if it is done, nor if it belongs to a quest (number not below 0)
+  whose state has bit 0 clear; it reads the lines from the open file `*(FILE**)0x00AACF84` (fseek `0x008498CD` at `0x0046BCE1`, fread `0x00849986` at `0x0046BD01`, 0x4000 bytes at the most, on the stack) and hands them
+  to the interpreter one at a time. When a line returns 2 the function is done for good, 3 starts it over.
+- **The talks**: a vector at +0x755C of the scripts (its end at +0x7560) of 0x50-byte records, the name at +4, the index of its function at +0x44. The function is called `Dialog:` and the name, and the index is
+  looked up again by that name whenever it does not fit.
+
+- **The heroes to choose from** (`cUI_Character`): going to mode 0 only marks +0x3C4; the eight classes are put on the slots by `0x0070C710` thiscall (), which the window's render calls (`0x0070F7CE`) when it finds the mark. The list of difficulties (+0x300) keeps the chosen one at +0x84; `next` copies it to `0x0182EE44` (`0x0070DA96`): 0 bronze, 1 silver, up to 4 niobium.
+- **Who lives where**: `bin\TYPE_NPC_SERAPHIM\FunkCode.bin` (the same people for every hero) holds the functions one behind the other, `Vectoren.bin` says which is where: a count, then
+  84 bytes each {name[64], from, length, quest, zone, done}. `Sector%d%3.3dInit` and `...Enter` (column / 64, row / 64) have the 1622 people whom an editor put into the towns, each with
+  SetWPos (label 32, three i32): 200 soldiers and more, farmers, townspeople, merchants, smiths, masters. Seven guards at the gate of Bellevue stand in `StartCode.bin` instead (Group=1).
+  Lengths behind a label: 1 a text, 2 i32, 3 u16, 4 three i32 (or 0xFFFFFFFE and the name of a place), 11 / 17 / 31 i32, 32 three i32, and none behind 14, 35, 36, 37, 43, 66, 70.
+- **Which parts of the world have their people**: a part is 64 x 64 tiles, and the map (`*(objects + 0)`) has its number at +0x284 + 2 * (row * 128 + column) and the record at `[+0x240][number]`:
+  +0x30 has 0x400 once `Init` was done (`0x00626130`), 0x800 once `Enter` was (`0x006261A0`), 0x10000 while it is loaded; the nine around the hero are. `src/bild/game/garrison.h` tells
+  by it who is missing.
+- **The log book's quests**: a vector at `0x00AAD3A4` (`cScripts` `0x00AACF80` + 0x424) of 0x174-byte records {i32 kind; i32 state; i32 number; u32 flags (bit 0: `0x006B0ADE`
+  marks the entry); i32 goal[2] at +0x10; i32 place[2] at +0x18; i32 radius at +0x20; u32 title at +0x24; u32 texts[10] at +0x28; u16 chapter at +0x16C}. Kind 3 is the story's, 4 a
+  side quest. State 1 and 2 are open, 100 is solved, 101 failed (seen in the game: 2 became 100 as "Quest completed." was written). The book leaves out a quest without a title.
+  `0x004972E0` (index, 0) is the colour of its arrow: open light yellow `FFFF80` for the story's and blue `006CFF` for the others, solved green, failed red. `goal[0]` -1: `goal[1]` is an object, and `place`
+  is where it stands now; `0x004A6450` thiscall (scripts; index) brings `place` up to date. The first of the texts is the goal in a few words, those after it are the story as it goes on.
+  Texts are ids for `textResources_get` (`0x00672C90`); bit 31 set: the rest is the id itself, else it is the number of a text. Written by the lines of the quests:
+  `0x00496080` (title when the line's number is a multiple of 10, else the next free text), `0x0049A4B0` and `0x0049AC80` (goal and radius).
+- **The quests that are followed**: two indices into that vector for each player, at +0x39C (the story's) and +0x3A0 (the other) + 8 * (1..16) of the scripts. `0x0049DA80` thiscall () reads the
+  first of this PC's, `0x0049DA50` the second, `0x0049DAB0` thiscall (index) sets the second: that is all a click on an entry of the book does (`0x006B3CA8`), for an open one that isn't the story's,
+  before the book lays out its pages again (`0x006B1990`). A new one is followed at once; when it is over the index is the number of entries there are (`0x00806E4A`), which is none.
+
 ## Floors of a house
 
 The tiles of the map under a house are its walls all over (nature 0x?1): what can be walked on inside is in tables of its own, one for each floor.
@@ -1035,6 +1132,15 @@ The tiles of the map under a house are its walls all over (nature 0x?1): what ca
 - The low half of such a tile's nature: 0 one can walk there, 1 a wall, 2 furniture, 9 the doorway, 10 the doorstep outside; a byte of 0: not of the house.
 - In `World\sectors.wldx` block 12 of a sector is that table (its size is the count) and the uint32 at +0x10 of an entry is where in the sector's data its tiles are.
 
+## Doors of the houses
+
+- Doors are objects of their own: types 5651 to 5674 (houses, villas, 5673 an inn, 5674 a smithy), 5681 to 5700, 5711 to 5720, 5731 to 5740; `0x00428130` (types; type) says whether one is
+  (byte +0x2E of the type = 10). Each has a record of 16 bytes in a vector of the map's (map = `*(objects + 0)`, +0x268), its index at +0x34 of the object: the u16 at +0xA has 1 while it stands
+  open and 0x8000 while it is locked.
+- Opening one: an event of 0x48 bytes (table `0x008908AC`, +4 = 1 open, 2 shut, 0x21 the other way, +8 who does it, +0xC the door) to the door's virtual +0x18.
+- `0x004EE300` (a place of 16 bytes by value, a door to leave out) is the nearest one that is not locked. `0x0043B290` (type, &dx, &dy, which) is the place before it (1) or behind it (0).
+- `src/bild/game/houses.h` does all of it, `refuge.h` sends people home with it.
+
 ## Rooms without a door
 
 Found by `motore\\porte\\piante.py` and `stanze.py` (outside of this repository): rooms of the world's map no stairs table and no script leads to, and mouths of caves with
@@ -1042,6 +1148,51 @@ nothing behind them. The pairs, the tiles that let through and where one comes o
 the sectors of the mine, the armoury, the hall and the shrine arm type 355 (`dwarf_skeleton.grn`): that is who was to live there. The falls have the queen of the crabs
 (type 348 at 5789, 6235), the grotto of lights two gargoyles, three robbers and a mage. Who comes riding goes in on foot; his mount waits a few steps aside, for on
 the steps he couldn't reach it without going in again. From outside only who halts on the steps goes in: past the mine and the shrine leads a way.
+
+## Rising lines, names on the ground, dropped gold
+
+- Rising line: a kernel message (class ENG 0x890B38) of code 6: +8 colour, +0xC / +0x10 world x and y, +0x14 the text (a type's number, or a text's hash with bit 31 set),
+  +0x18 a number written before it (0: none), +0x1C the floor. `cEngine` keeps 32 of them (+0xBC, pointers to 0x30 bytes: text, number, +8 bit 0 in use, +0xC / +0x10 its
+  place on the plane of the map, +0x24 how much of the alpha goes in a second (60), +0x28 colour, +0x2C its age in seconds) and draws them itself after the world view and before the interface
+  (ENG 0041E590). Yellow `FFFFFF80`: gold; pink `FFFF80FF`: the thing a quest wants, where its owner fell (ENG 005591E0); orange `FFFF804C`; red `FFFF203C`.
+- How long one is seen: ENG 0041E520 takes `seconds * 60` off the colour's alpha at every frame and keeps the whole number that is left, so a frame costs at least
+  one of the 255: 4.2 s at 60 frames a second as long as none is late (2.1 s if each is a little), 1.5 s at 165, 0.7 s at 360. `render/world_labels.cpp` counts by the age.
+- Where one goes: ENG 006620F0 (this: the frame's list, 0x1C bytes for each line that has its place, +0x10 and +0x14; arguments: the wanted cell, x, y, width and height as
+  words, two numbers, the cell found) tries 128 places round the wanted one, in turn 4 pixels to the left, to the right, 2 up, 2 down, then twice as far. The cell is the
+  text's on 1024x768: `hookRoom` in `render/world_labels.cpp` gives it the size the line is drawn at. +0x20 of a line is how fast it goes up (-25 pixels a second).
+- The colour of a thing's name (ENG 005C13C0, also what virtual +0x24 answers to (2, 0), which the names on the ground ask): `FF15FF25` of a set, else the class's
+  (ENG 0043C250), else by rarity (+0x11C & 0xF0000): up to 4 `FFEFEFEF`, to 0xB `FFA0A0FF`, to 0xE `FFF0E040`, 0xF `FFC19A33`. A quest's thing has none of its own there.
+  Under the mouse `FFFFFF80`; the box behind all of them `CF303030`.
+- Gold: hero +0x3EE. A click on its row in the window of his numbers drops a tenth of it, below 1000 all of it. Who dies loses a twentieth, a tenth, a seventh, a fifth
+  or a half, by the difficulty (ENG 0053E4A8).
+
+## Talks
+
+- **Which one**: +0x245 of the creature (`0x00549920` reads it). At most 0 or above 200000: it has none, and its trade is looked at instead (`0x0052AE92`). `0x0046B480` thiscall on
+  the scripts (talk) gives the number of the function that it begins with, from the talks' records (scripts +0x755C, 0x50 bytes each); from 100000 on it returns what it was given, and
+  such a function is the offer for a horse (`0x0052BA16`; 160000 and 170000 are set at `0x005383F1`). So a talk of ours has a number from 160010 on, and its function one from 90000 on: no
+  script has so many (`0x00AAB708`, records of 0x54 bytes).
+- **Running it**: `0x0046BA90` cdecl (function, creature, 0) clears the buffer of the text (`0x00AB4974`, 0x2000 bytes), the sound (`0x00AB7398`, 0x40 bytes) and the list of the numbers
+  (`0x00AB6974`: first, last, end), then does the function's lines. The command Text with label 0x16 adds 0x12341234 (the text that stands in the buffer) to the list and sets 0x400 of the
+  creature's +0x200, which says that there is something to be shown.
+- **The buttons**: SetButton (60) with "res:N" and the name of a function; `btn_ok` is in every script and does nothing. Up to four: 0x200 bytes apart from `0x00AB6994` on, the numbers of
+  their texts at `0x00AB6980`. In the window from +0x2180 on, 0x14 bytes each, the function first; whom one talks to at +0x21CC.
+- **The page**: `0x006E70D0`, with buttons `0x006E7260`, ask `textResources_get` (`0x00672C90`) for every number of the list.
+- **The answer**: `0x00499DA0` thiscall on the scripts (whom, function), `ret 8`, the number of the button at `0x00AB7394`. By key: `0x006E7460` the first button, and `0x006E74A0` (Escape) the
+  first one as well, whatever it says.
+- **The sign over the head**: `0x00499E90` thiscall on the scripts (talk, creature), `ret 8`; from 160000 on always 4. Drawn by `0x004090D0`: 1 "!", 4 a yellow scroll, 5 a yellow arrow, 14 and
+  15 the same in grey, 32 smith, 33 merchant, 34 teacher, 35 groom. Only with 0x80000 of the creature's flags, or while Alt is held.
+- **Numbers of texts that are free**: 9570 to 9599 and 9614 to 9619 (`src/bild/game/texts.h`). Two detours of one function in one Patch transaction: only the first is ever
+  reached, as each has the original bytes in its trampoline and the first is written last.
+- **Music**: PlayMusic (127) with a name of the game's table without its `SOUND_FX_`, and 1: `MUSIC_ARENA01`, `JINGLE_FANFARE01` to `03`, `JINGLE_FIGHT_...`.
+
+## Merchants
+
+- Whoever has 0x2000 in +0x200 trades. His window (`cUI_Merchandise`, one object a page) has him at +0x3E8 and its sixteen categories from +0x3F0 on. `0x006D9B90` thiscall (page; all) empties a page,
+  `0x006DA320` (page; count) stocks it, `0x006D9DE0` (page; type, quality, 0) puts one thing on it, and `0x006DAD90` is its receiveEvent.
+- `0x005C7FA0` thiscall on the types (`*0x00AAB5E4`) picks a thing of a category for a level, at most of a rarity; `0x0043C350` is what something costs, bought or sold. Both draw their
+  numbers from `rand`, so that `srand` (`0x00849B33`) before them has the same stock again.
+- The game doesn't save while a smith's, a merchant's, a teacher's, a chest's or a trade's window is open, nor with a message on the screen (`0x0075ADB0`).
 
 ## Runes at the combat master
 
@@ -1105,7 +1256,7 @@ Five of the Dark Elf's arts have the record of a spell: 1044 of 47, 1050 of 6, 1
 
 The particle systems: `*(*0x017EEBCC + 0x18)`, a vector of pointers by number (`0x7CC0D0` gives whoever keeps them), each of a class `cParticleSystem_...`; +0x84, +0x88 and +0x80
 what it asks of its object, which is at +0xAC by number. A system counts for itself: when it starts it takes `0x4D26B0(record, 0, level)` times the factor, seconds, and goes
-when its age is past that. Age and end, by class (`kClocks` in `ui/panels/facts_game.cpp`):
+when its age is past that. Age and end, by class (`kClocks` in `game/lasting_arts.cpp`):
 
 - 0x20A0 and 0x20A4: battlefog, bubbletrap, confusion, dayofthetentacle, fireCircle, fireskin, groundPoison, hellFire, hellscream, songsfromhell, terrorsprinter
 - 0x20A0 and 0x20A8: dwarf_gier, dwarf_shield, forceofhell, helldisk, hpregen, lostsouls, maglite, manaregen, panzer, stahl, stoned
@@ -1120,6 +1271,29 @@ is drawn, `cObject3D` +0x60 = 1 for +0x68 seconds. 7 is to hold a foe: turned to
 
 Mind Control (1024, and 1025 in the form of the night) makes an object without a record, type 857 (`0x5124CF`), of the class beherrschung: 0x20A0 and 0x2540, which it has from
 the event that starts it (+0x38, milliseconds). It is the only one that lasts and has none.
+
+How it is lit: the object is made (`0x5FBA40`, constructor `0x5A0A10`, which gives it a particle system by its type, `0x5A0C50`: the number to +0x6E, bit 0 of +0x48) and then told
+(slot 6, `0x5A3840`) with a `cEventFX` of 0x7C bytes (vtable `0x8909B4`, constructor `0x41E1D0`): +4 a code of its own for each art (48 for the flames about the hero, 22 for the ring of
+fire; to +0x44 of the object), +8 whoever casts it, +0xC whoever it is on, +0x20 and +0x2C a place and a way for the particles (x and y of the world turned: (x - y) * 0.894, (x + y) *
+0.447, height), +0x38 and +0x3C two small numbers (the how manieth of several rings; 1 for the second kind of speed; a whirlwind has its colour there), +0x40 the fourteen words of the art
+that go to +0xE4, +0x78 bits for +0x48. That starts the system (its slot 4 by `0x7CC040`), and some classes put the art into the list of whoever it is on there and then (`0x582D50`),
+others ask for it with the 6 above, at once or as soon as they have grown.
+
+In a savegame (slot 7, `0x5B6A50`: (stream, writes, version), the size comes back): 55 bytes of any object, then 0xBAADC1FE, +0x44, +0x48, +0x50, +0x54, +0x60, +0x68, +0x6E, +0x70, +0x72,
++0x78, +0x84, +0x88 (the clock of its last step, written over with the clock as soon as it is read), +0x90, +0xA8 and on, the fourteen words, +0x11C and a list. The particle systems are
+a part of their own (0xA2): who keeps them (`0x7CC3B0`) makes them again, one class after the other by `0x7C7CB0`, with the numbers they had; only anducar_demon he does not know. So
+after loading (`0x602D10`) the object is there, with its flags, on the list of who has a step (`0x640E84`, the scheduler `*0xCD7A44`: +0x40, entries of 0x20 bytes), and its system too.
+And yet it is gone with the first picture: slot 5 (`0x5A9C50`) asks whether the system goes (`0x7CB9C0`), is told no, takes the system away and has the object thrown away (`0x5FBDB0`, from
+then on +0x14 has 0x12). Its first step (slot 1, `0x5A6210`) would do the same, but it never comes to that. So the art goes on in the hero's list, in the way he is drawn, and is not there
+to be seen: a mistake of 2004. `game/lasting_arts.cpp` lights the object again before its first picture or step and sets its clock to what was left, which it has put into the twelve
+bytes from +0x90 on: always three zeros, the object's place beside whoever it follows, and as whole numbers below 2^23 they are next to nothing for whoever reads them as floats.
+
+Where the game makes but ten pictures a second a system falls behind the hero's list: seen once, right after loading, by eleven seconds in half a minute.
+
+Where a system is (+0x08, three floats) comes in two measures. Those that stand about somebody and are particles alone are reckoned in the world's pixels, x and y as at +0x20 of
+the event. Those with a Granny model that stand on the ground (circleofice, fireCircle, hellFire and others) are in the units of the camera the game has for its models: 534 / 1024
+of a pixel across, 1 / (1.92 * 0.447) of one down. Whoever lights them hands over the place in the one or the other, and nothing in the object says which it was: it shows in
+the system's own y, which is near the object's in one of the two only. Put back in the wrong measure a ring of ice stands far off the screen, with every model and texture in order.
 
 ### What an art leaves on a foe
 
@@ -1158,3 +1332,35 @@ on a screen higher than 768 lines the range has to grow with height / 768 around
 `0x4EC330` reads PICKUPAUTO (`0x81A4E0`): 0 everything, 1 gold and unique things, 2 gold alone. A barding is of kind 29 (`0x426740`) and lies in the horse's place 0
 (horse + 0x1A4), not in place 1 as `0x54ACC0` says; the mount is the hero's place 18.
 Saved heroes are SAVE\HERO00..07.PAX (header 0x228: +4 class, +8 name; read by `0x61D0F0`, put on their stands by `0x70C4A0(1)`).
+
+## Thread flags
+
+- The menus' thread (`cUI_Manager` +0x28) and the world's (`cEngine` +0x4A; the thread beside it +0x4B) share a byte with whoever starts and stops them: bit 0 "run", bit 1
+  "I am over", +0x28 bit 2 "wait". Who stops one (ENG 00757020, 0060D59A, three handlers of `cUI_Manager_receiveEvent`, the destructor) clears bit 0 and then sleeps 10 ms at a
+  time until bit 1 is there, and clears bit 0 again before every sleep: `mov cl, [esi+28h]; and cl, 0FEh; mov [esi+28h], cl`. The thread writes its bit 1 the same way, once,
+  at its end (ENG 00757296). Between the read and the write of the one there is room for the write of the other: "I am over" is lost and the wait never ends. Seen on
+  31 December 2026: the loading screen at 100%, the menus' thread gone, +0x28 = 0, the main thread in the `Sleep` of ENG 00757042. Two threads made to meet there lose 12 in
+  5000 of them; with `lock and` / `lock or` none in five million. The world's thread is waited for at most 2000 sleeps of 1 ms.
+- `engine/thread_flags.cpp` writes all 30 of those (20 of +0x28, 10 of +0x4A and +0x4B) as one locked instruction, in every mode.
+
+## Mounts, and the containers of things
+
+- A hero's mount: hero +0x570 is its number, mount +0x570 its rider's; +0x1EC while he sits on it. 0055C640 (thiscall who; number, tells) gives him one: from the one before it takes the owner, marks it with +0x14 |= 0x10000000 (it vanishes
+  as soon as its sector is emptied, 004954C0) and has it drop its barding (004E9900, which refuses when bit 8 of +0x2B7 is set).
+- 004954C0 keeps a creature that has neither 0x10000000 nor 0x80000000 at +0x14 nor bit 0x8000 at +0x2B7: a mount without an owner and without these stays in the world, and in the savegame.
+- Damage and healing go through 005494A0 (creature; by, 2) and 00549480 (creature; to, 2). Its pace is the value +0x40 of the block at +0x3A8, 100 for a man on foot; 005796A0 works it out anew from the class of the mount (+0x400).
+- Gold only through 0057FD80 (thiscall values; how much): the game keeps a second, hidden count, and puts the purse to 1 when the two differ (0057E160).
+- 32 containers of 0x1180 bytes at *00AD4448: cells from +0x18, 12 bytes each (the thing's number, its flags at +4, its height at +6); +0x115C columns, +0x115E rows, +0x1164 and +0x1166 where its cells begin in the window. 1 is the hero's
+  backpack, 2 to 16 those of the other players of a network game, 17 the chest, 18 the smith, 19 to 23 the merchants, 24 to 27 a trade, 31 what is worn; nobody names 28 to 30. 005DEFA0 saves and reads all of them, 005DEC60 empties them for a new game.
+- The chest's window has a pointer to its container at +0x158 and the number of the chest that stands open at +0x154. It opens with the message {code 0x23, what 1, id, "UI_WND_CHEST"} (005C9A07) and closes with what 2; "UI_WND_INVENTORY" with
+  code 0x11, what 5 has the backpack beside it. Shift and a click move a thing with 005DECC0 (from, to, thing, who), which is told the number 17.
+- An exported hero (saveHero 00604690, loadHero 006058A0; Save\HeroNN.pax) takes the containers 1 and 17 along, and his mount with its barding. The file is a header of 0x100 ("AMH", 0x1B), a table of 16 entries of 12 bytes and the
+  pieces the table names; whoever loads it follows the table only, so what stands behind the last piece is nobody's business. loadHero is called from 0060B9C0 and 0061D1CD, and without a player from 006F4FAC and 007F09B9, and gives the
+  hero's name a new number (0044A1B0).
+- The groom's window: a click on him ends in 00529930 (his talk is one from 100000 on), which sends "UI_WND_HORSE" with two numbers, the horse that was clicked and the groom; 006BE6E0 (window; horse, groom) fills it: +0x154 the horse, +0x158 the
+  groom, +0x15C the price, +0x16C what healing costs, +0x3C0 what it shows (1 sell or heal, 2 buy, 3 there is no mount, 4 it is too far away, 5 the skill is too low, 6 and 7 a horse that is somebody else's, 0x10 a dwarf). Its buttons: 006BE400 (0 heal, 1 buy or sell, 2 leave).
+  They are three texts (`cUI_StaticText64`) that are members of the window, at +0x170, 0x9C apart, the last at the right leaves it.
+  Nobody who sits on a mount gets that far: 00529CD3 drops the order of a rider whose target is a horse or a groom.
+- 004EBC40 (creature; place, 1) is 1 when the tile is free; 0054D9D0 (creature; column, row, level, 1) puts it there. +0x70 and +0x74 of a creature: the cosine and sine of where it looks, along the axes of the world.
+- Weapon.pak: entries of 258 bytes after the first 256; the type at +0x80, its width and height in cells at +0x1C and +0x1D.
+

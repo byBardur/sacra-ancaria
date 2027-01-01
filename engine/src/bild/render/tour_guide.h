@@ -22,13 +22,23 @@
 //   lose              the graphics card gives the device up, as [Debug] Lose does in the tour without a guide
 //   ends 0|1 SEC      [Render] AnimationEnds is that from here on
 //   idlers 0|1 SEC    [Render] Idlers is that from here on
+//   hero 0|1 SEC      the hero, with mount and light, is left out of the picture from here on, or no more
 //   script HEX...     a line of the game's scripts, byte by byte, given to its interpreter (game/script.h)
 //   fallen SEC        until the hero has no health left, or the seconds are over
+//   glide X Y SEC     the pointer goes there as a hand takes it; grab, drop: the button goes down, or up, where it is
+//   record SEC [all|world|words [RATE]]   a film of so many seconds, whole frames through a pipe (ddrawrhi/recorder.h), while the next lines go on
+//   pan X Y SEC       the view goes that far from the hero, in the world's pixels, softly; pan 0 0 SEC: back
+//   zoom Z SEC        the zoom goes there within that time, softly (0.5 the closest)
+//   drift X Y SEC, near Z SEC   as pan and zoom, while the next lines go on
+//   hour H SEC        [Debug] Hour is that from here on; hour H RUNS SEC: and HourRuns
+//   day A B SEC       the hour of the light goes from A to B (above 24: past midnight) within that time, softly
+//   weather N SEC     the weather is that from here on (render/weather.h: 0 the game's, 1 snow, 2 rain, 3 thunder, 4 blizzard, 5 fog, 6 clear)
 //   wait SEC          nothing
 //   quit              the tour is over
 namespace TourGuide
 {
     bool on();
+    bool pointer(long& x, long& y);     // where it last sent the pointer, in the picture; false: nowhere yet
     // Each frame of the menus (`world` false) and of the world. False: it is over.
     bool onFrame(bool world, double seconds);
 }

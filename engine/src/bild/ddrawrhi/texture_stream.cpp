@@ -225,6 +225,11 @@ namespace DDrawRhi::TextureStream
         g_absent.fetch_add(1, std::memory_order_relaxed);
     }
 
+    uint32_t missing()
+    {
+        return g_absent.load(std::memory_order_relaxed);
+    }
+
     bool holds()
     {
         const uint32_t missing = g_absent.exchange(0, std::memory_order_relaxed);

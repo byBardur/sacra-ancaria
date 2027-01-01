@@ -209,6 +209,11 @@ namespace Panels
                 line.value = text.substr(at);
                 close(line.label);
                 trim(line.value);
+                // "- 8.16%": a number with its sign, as all the others.
+                if (const size_t digit = line.value.find_first_not_of(L' ', 1); line.value.size() > 2 && line.value[0] == L'-' && digit > 1 && digit < line.value.size() && line.value[digit] >= L'0' && line.value[digit] <= L'9')
+                {
+                    line.value.replace(0, digit, 1, L'\u2212');
+                }
             }
             else
             {
@@ -249,8 +254,20 @@ namespace Panels
             return end + 1 - at;
         }
 
-        std::vector<Line> read(std::wstring_view s, bool split)
+        // `runs`: letter by letter as well.
+        std::vector<Line> read(std::wstring_view s, bool split, std::vector<std::vector<Run>>* runs = nullptr)
         {
+            const auto keep = [&](wchar_t c, Color color) {
+                if (runs)
+                {
+                    std::vector<Run>& line = runs->empty() ? runs->emplace_back() : runs->back();
+                    if (line.empty() || line.back().color != color || isImage(c) != isImage(line.back().text.back()))
+                    {
+                        line.push_back({{}, color});
+                    }
+                    line.back().text += c;
+                }
+            };
             std::vector<Line> out;
             std::wstring text;
             Color base = Ink::White, now = base, of = 0;        // of the line: its last letters'
@@ -262,6 +279,10 @@ namespace Panels
             };
             const auto next = [&] {
                 finish(out, text, of ? of : now, split);
+                if (runs)
+                {
+                    runs->emplace_back();
+                }
                 of = 0;
                 now = base;
                 word = false;
@@ -293,6 +314,7 @@ namespace Panels
                             if (image > 0 && image < static_cast<uint32_t>(kImages))
                             {
                                 text += static_cast<wchar_t>(kImage + image);
+                                keep(static_cast<wchar_t>(kImage + image), 0xFF000000u | value);
                             }
                             i += 17;
                             continue;
@@ -331,6 +353,7 @@ namespace Panels
                     continue;
                 }
                 text += c;
+                keep(c, now);
                 if (c != L' ')
                 {
                     of = now;
@@ -374,6 +397,17 @@ namespace Panels
     }
 
     std::vector<Line> lines(std::wstring_view label) { return read(label, true); }
+
+    std::vector<std::vector<Run>> runs(std::wstring_view label)
+    {
+        std::vector<std::vector<Run>> out;
+        read(label, true, &out);
+        while (!out.empty() && out.back().empty())
+        {
+            out.pop_back();
+        }
+        return out;
+    }
 
     std::string readable(std::wstring_view label, size_t most)
     {
@@ -487,6 +521,7 @@ namespace Panels
         {
             return;
         }
+        thing.label = label.substr(0, label.find(L'\0'));
         // "Elmo del dolore (0/3)", with the mark of a thing that has bonuses in front.
         thing.name = title(label);
         thing.color = all[0].color;
@@ -710,9 +745,9 @@ namespace Panels
         }
     }
 
-    const std::wstring* Thing::value(std::wstring_view label) const
+    const std::wstring* Thing::value(std::wstring_view of) const
     {
-        const auto found = std::find_if(lines.begin(), lines.end(), [&](const Line& l) { return l.label == label && !l.value.empty(); });
+        const auto found = std::find_if(lines.begin(), lines.end(), [&](const Line& l) { return l.label == of && !l.value.empty(); });
         return found == lines.end() ? nullptr : &found->value;
     }
 

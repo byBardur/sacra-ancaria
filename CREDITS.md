@@ -48,12 +48,14 @@ The full texts of the licenses are in [THIRD-PARTY.txt](THIRD-PARTY.txt).
 None of these is inside the mod: they were used to make it.
 
 - [FLUX.2](https://github.com/black-forest-labs/flux2) by Black Forest Labs: the textures and the menus
+- [FLUX 3 Klein](https://huggingface.co/black-forest-labs/flux-3-image-klein) by Black Forest Labs: the room behind the eight heroes and the pages of the Book of Beasts
 - [Marigold](https://github.com/prs-eth/Marigold) by Bingxin Ke and team, ETH Zurich: the relief that the light falls on
 - [UltraSharpV2](https://huggingface.co/Kim2091/UltraSharpV2) by Kim2091: upscaling
 - [SeedVR2](https://github.com/ByteDance-Seed/SeedVR) by Jianyi Wang and team, ByteDance Seed: the films
 - [Practical-RIFE](https://github.com/hzwer/Practical-RIFE) by hzwer: the films at 60 frames per second
 - [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) by Xintao Wang and team: the films in 4K
 - [RealVisXL](https://huggingface.co/SG161222) by SG161222 and [ControlNet Tile](https://huggingface.co/xinsir) by xinsir: the art of the interface
+- [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) by ACE Studio and StepFun: the jester's songs
 - [spandrel](https://github.com/chaiNNer-org/spandrel) by the chaiNNer team, [Diffusers](https://github.com/huggingface/diffusers) by Hugging Face, [CLIP](https://github.com/openai/CLIP) by OpenAI
 - [Claude](https://claude.com) by Anthropic: the code, written under Bardur's direction
 

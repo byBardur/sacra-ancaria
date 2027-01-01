@@ -5,6 +5,312 @@ In it one thing after the other, each said once in every language: `language: ti
 with all the versions the rest too. After `### Nuova Ancaria` come those that are only there.
 The whole list, in English: [CHANGELOG.md](CHANGELOG.md).
 
+## 0.9.8 | 2027-01-01
+
+0.9.8.5
+
+it: Muoviti coi tasti | Nelle Opzioni scegli come muovere il tuo eroe: col mouse, con W A S D o con le frecce. Tieni premuto il clic e continua a colpire verso il puntatore finché non lasci. | All'inizio resta tutto com'era: decidi tu.
+en: Move with the keys | In the Options you choose how your hero moves: with the mouse, with W A S D or with the arrows. Hold the button down and your hero keeps striking towards the pointer until you let go. | To begin with, everything is as it was: you decide.
+de: Laufen mit den Tasten | In den Optionen wählen Sie, wie Ihr Held läuft: mit der Maus, mit W A S D oder mit den Pfeiltasten. Halten Sie die Maustaste gedrückt, und er schlägt in Richtung des Zeigers weiter, bis Sie loslassen. | Am Anfang ist alles wie gewohnt: Sie entscheiden.
+fr: Se déplacer au clavier | Dans les Options, vous choisissez comment votre héros se déplace : à la souris, avec W A S D ou avec les flèches. Gardez le bouton enfoncé et il continue de frapper vers le pointeur jusqu'à ce que vous relâchiez. | Au départ, rien ne change : c'est vous qui décidez.
+es: Muévete con las teclas | En las Opciones eliges cómo se mueve tu héroe: con el ratón, con W A S D o con las flechas. Mantén pulsado el botón y seguirá golpeando hacia el puntero hasta que lo sueltes. | Al principio todo sigue igual: tú decides.
+pl: Chodzenie klawiszami | W Opcjach wybierasz, jak porusza się twój bohater: myszą, klawiszami W A S D albo strzałkami. Przytrzymaj przycisk, a będzie bił w stronę wskaźnika, dopóki nie puścisz. | Na początku wszystko jest jak dawniej: ty decydujesz.
+cs: Pohyb klávesami | V nastavení si vybereš, jak se tvůj hrdina pohybuje: myší, klávesami W A S D, nebo šipkami. Drž tlačítko a bude bít směrem k ukazateli, dokud ho nepustíš. | Na začátku je všechno jako dřív: rozhoduješ ty.
+ja: キーで歩けるように | オプションで、英雄の動かし方をマウス、W A S D、矢印キーから選べます。ボタンを押し続けると、放すまでポインターの方へ攻撃を続けます。 | 最初は今までどおりです。使うかどうかはあなた次第です。
+pt: Ande com as teclas | Nas Opções você escolhe como o seu herói se move: com o mouse, com W A S D ou com as setas. Segure o botão e ele continua golpeando na direção do ponteiro até você soltar. | No começo tudo fica como era: você decide.
+
+it: Le schede di sempre, se le preferisci | Le finestre nuove possono mostrare gli oggetti con la scheda del gioco del 2004: si sceglie nelle Opzioni, o si tiene premuto Maiusc per darle un'occhiata.
+en: The cards of old, if you like them better | The new windows can show items with the card of the game of 2004: choose it in the Options, or hold Shift for a quick look.
+de: Die alten Karten, wenn Sie sie lieber mögen | Die neuen Fenster können Gegenstände mit der Karte des Spiels von 2004 zeigen: in den Optionen wählen oder für einen kurzen Blick die Umschalttaste gedrückt halten.
+fr: Les fiches d'autrefois, si vous les préférez | Les nouvelles fenêtres peuvent montrer les objets avec la fiche du jeu de 2004 : choisissez-la dans les Options, ou gardez Maj enfoncée pour y jeter un œil.
+es: Las fichas de siempre, si las prefieres | Las ventanas nuevas pueden mostrar los objetos con la ficha del juego de 2004: elígelo en las Opciones, o mantén pulsada Mayús para echarle un vistazo.
+pl: Dawne karty, jeśli je wolisz | Nowe okna mogą pokazywać przedmioty na karcie z gry z 2004 roku: wybierz to w Opcjach albo przytrzymaj Shift, żeby na nią zerknąć.
+cs: Staré karty, pokud je máš raději | Nová okna umějí ukázat věci na kartě ze hry z roku 2004: zvol to v nastavení, nebo na chvíli podrž Shift.
+ja: 昔ながらのカードも選べます | 新しいウィンドウで、品物を2004年のゲームのカードで表示できます。オプションで選ぶか、Shiftを押している間だけ見られます。
+pt: As fichas de sempre, se você preferir | As janelas novas podem mostrar os itens com a ficha do jogo de 2004: escolha nas Opções, ou segure Shift para dar uma olhada.
+
+it: Alberi coi piedi per terra | Sui pendii 1.278 abeti e rocce stavano staccati dalla loro base, con una striscia di terra in mezzo: era così dal 2004. Adesso poggiano dove devono. E le ombre attorno alle rocce non si spezzano più ai loro piedi.
+en: Trees that stand on their feet | On slopes 1,278 firs and rocks stood apart from their own foot, with a strip of ground in between: it had been so since 2004. Now they stand where they should. And the shadows around rocks no longer break at their feet.
+de: Bäume mit festem Stand | An Hängen standen 1.278 Tannen und Felsen getrennt von ihrem eigenen Fuß, mit einem Streifen Boden dazwischen: Das war seit 2004 so. Jetzt stehen sie, wo sie hingehören. Und die Schatten um die Felsen reißen an ihrem Fuß nicht mehr ab.
+fr: Des arbres bien plantés | Sur les pentes, 1 278 sapins et rochers étaient séparés de leur pied par une bande de terre : c'était ainsi depuis 2004. Ils reposent maintenant où il faut. Et les ombres autour des rochers ne se coupent plus à leur pied.
+es: Árboles con los pies en el suelo | En las pendientes, 1.278 abetos y rocas estaban separados de su base, con una franja de tierra en medio: era así desde 2004. Ahora se apoyan donde deben. Y las sombras alrededor de las rocas ya no se cortan a sus pies.
+pl: Drzewa mocno stoją na ziemi | Na zboczach 1278 jodeł i skał było oderwanych od własnej podstawy, z pasem ziemi pośrodku: tak było od 2004 roku. Teraz stoją tam, gdzie powinny. A cienie wokół skał nie urywają się już u ich stóp.
+cs: Stromy stojí pevně na zemi | Na svazích bylo 1 278 jedlí a skal oddělených od vlastní paty pruhem země: tak to bylo od roku 2004. Teď stojí, kde mají. A stíny kolem skal se už u jejich paty netrhají.
+ja: 木が地面にしっかり立つように | 斜面では、1,278本のモミの木と岩が根元から離れ、間に地面が帯のように見えていました。2004年からずっとそうでした。今はあるべき場所に立っています。岩のまわりの影も、足元で途切れなくなりました。
+pt: Árvores com os pés no chão | Nas encostas, 1.278 pinheiros e rochas estavam separados da própria base, com uma faixa de terra no meio: era assim desde 2004. Agora se apoiam onde devem. E as sombras ao redor das rochas não se quebram mais aos pés delas.
+
+it: Mappe più leggibili | Nei boschi la mappa sopra il mondo (Tab) non si copre più di segni neri. E su quella grande, quando guardi da vicinissimo, i segni dell'arena e del mercante svaniscono e si vede il disegno.
+en: Maps that are easier to read | In the woods the map over the world (Tab) is no longer covered with black marks. And on the large one the signs of the arena and of the merchant fade when you look from very close, so that you see the drawing.
+de: Besser lesbare Karten | Im Wald ist die Karte über der Welt (Tab) nicht mehr voller schwarzer Zeichen. Und auf der großen verblassen die Zeichen der Arena und des Händlers, wenn Sie ganz nah herangehen: Dann sieht man die Zeichnung.
+fr: Des cartes plus lisibles | Dans les bois, la carte par-dessus le monde (Tab) ne se couvre plus de signes noirs. Et sur la grande, les signes de l'arène et du marchand s'effacent quand vous regardez de tout près, pour laisser voir le dessin.
+es: Mapas más fáciles de leer | En los bosques, el mapa sobre el mundo (Tab) ya no se llena de signos negros. Y en el grande, al mirar desde muy cerca, los signos de la arena y del mercader se desvanecen y se ve el dibujo.
+pl: Czytelniejsze mapy | W lasach mapa nad światem (Tab) nie pokrywa się już czarnymi znakami. A na dużej, gdy patrzysz z bardzo bliska, znaki areny i kupca znikają i widać rysunek.
+cs: Čitelnější mapy | V lesích se mapa přes svět (Tab) už nepokrývá černými značkami. A na té velké se znaky arény a kupce při pohledu úplně zblízka ztratí, aby byla vidět kresba.
+ja: 地図が見やすくなりました | 森の中で、世界に重ねる地図（Tab）が黒いしるしで埋まらなくなりました。大きな地図では、ぐっと近づくと闘技場と商人のしるしが薄れて、絵が見えます。
+pt: Mapas mais fáceis de ler | Nos bosques, o mapa sobre o mundo (Tab) não se enche mais de sinais pretos. E no grande, quando você olha bem de perto, os sinais da arena e do mercador somem e dá para ver o desenho.
+
+it: Il fuoco sembra fuoco | Il soffio dei draghi e le grandi magie di fuoco erano una macchia bianca che copriva tutto, già nel 2004. Adesso le fiamme hanno l'orlo arancio e il cuore d'oro, vedi chi c'è in mezzo, e l'erba intorno prende il loro colore.
+en: Fire looks like fire | The breath of dragons and the great spells of fire were a white blot that covered everything, as far back as 2004. Now the flames have an orange edge and a golden heart, you see who stands in them, and the grass around takes their colour.
+de: Feuer sieht aus wie Feuer | Der Atem der Drachen und die großen Feuerzauber waren schon 2004 ein weißer Fleck, der alles verdeckte. Jetzt haben die Flammen einen orangen Rand und ein goldenes Herz, Sie sehen, wer darin steht, und das Gras ringsum nimmt ihre Farbe an.
+fr: Le feu ressemble à du feu | Le souffle des dragons et les grands sorts de feu étaient, déjà en 2004, une tache blanche qui cachait tout. Les flammes ont maintenant un bord orange et un cœur d'or, vous voyez qui s'y trouve, et l'herbe autour prend leur couleur.
+es: El fuego parece fuego | El aliento de los dragones y los grandes hechizos de fuego eran, ya en 2004, una mancha blanca que lo tapaba todo. Ahora las llamas tienen el borde naranja y el corazón dorado, ves quién está dentro, y la hierba de alrededor toma su color.
+pl: Ogień wygląda jak ogień | Oddech smoków i wielkie czary ognia już w 2004 roku były białą plamą, która zasłaniała wszystko. Teraz płomienie mają pomarańczowy brzeg i złote serce, widzisz, kto w nich stoi, a trawa wokół nabiera ich barwy.
+cs: Oheň vypadá jako oheň | Dech draků a velká ohnivá kouzla byly už v roce 2004 bílou skvrnou, která všechno zakryla. Teď mají plameny oranžový okraj a zlaté srdce, vidíš, kdo v nich stojí, a tráva kolem dostává jejich barvu.
+ja: 炎が炎らしく | 竜の息や大きな炎の呪文は、2004年のころから、すべてを覆う白いかたまりでした。今は炎の縁がオレンジに、中心が金色になり、中に誰がいるのかが見え、まわりの草も炎の色に染まります。
+pt: O fogo parece fogo | O sopro dos dragões e os grandes feitiços de fogo já eram, em 2004, uma mancha branca que cobria tudo. Agora as chamas têm a borda laranja e o coração dourado, você vê quem está no meio delas, e a grama em volta ganha a cor do fogo.
+
+it: La gente ferma ha gesti naturali | Dalla 0.9.8 le mani di chi sta fermo finivano dietro la schiena e le teste si giravano dalla parte sbagliata. Ora si muovono come si deve.
+en: People who stand still move naturally | Since 0.9.8 the hands of people standing still went behind their backs, and their heads turned the wrong way. Now they move as they should.
+de: Wer stillsteht, bewegt sich natürlich | Seit 0.9.8 gerieten die Hände hinter den Rücken, und die Köpfe drehten sich in die falsche Richtung. Jetzt stimmt beides.
+fr: Des gestes naturels pour ceux qui ne bougent pas | Depuis la 0.9.8, leurs mains passaient derrière le dos et leur tête tournait du mauvais côté. Leurs gestes sont maintenant justes.
+es: La gente quieta se mueve con naturalidad | Desde la 0.9.8 las manos se les iban a la espalda y la cabeza giraba hacia el lado equivocado. Ahora se mueven como deben.
+pl: Stojący ludzie poruszają się naturalnie | Od wersji 0.9.8 ręce szły im za plecy, a głowy obracały się w złą stronę. Teraz wszystko jest jak trzeba.
+cs: Stojící lidé se hýbou přirozeně | Od verze 0.9.8 jim ruce mizely za zády a hlavy se otáčely na špatnou stranu. Teď je to správně.
+ja: 立っている人々のしぐさが自然に | 0.9.8から、手が背中側に回り、頭が逆の向きに動いていました。正しい動きになりました。
+pt: Quem está parado se move com naturalidade | Desde a 0.9.8 as mãos iam para trás das costas e a cabeça virava para o lado errado. Agora se movem como devem.
+
+it: Il danno si legge di nuovo | Il danno, l'oro, l'esperienza e il nome di ciò che raccogli sono grandi come nel 2004 rispetto allo schermo, hanno un bordo scuro e restano il tempo giusto. | Sugli schermi di oggi erano minuscoli, e più fotogrammi al secondo c'erano, prima sparivano.
+en: The damage can be read again | The damage, the gold, the experience and the name of what you pick up are as large beside the screen as in 2004, have a dark edge and stay as long as they should. | On today's screens they were tiny, and the more frames a second, the sooner they were gone.
+de: Der Schaden ist wieder lesbar | Schaden, Gold, Erfahrung und der Name dessen, was Sie aufheben, sind im Verhältnis zum Bildschirm so groß wie 2004, haben einen dunklen Rand und bleiben so lange, wie sie sollen. | Auf heutigen Bildschirmen waren sie winzig, und je mehr Bilder pro Sekunde, desto schneller waren sie weg.
+fr: Les dégâts se lisent à nouveau | Les dégâts, l'or, l'expérience et le nom de ce que vous ramassez sont aussi grands par rapport à l'écran qu'en 2004, ont un contour sombre et restent le temps qu'il faut. | Sur les écrans d'aujourd'hui, ils étaient minuscules, et plus il y avait d'images par seconde, plus vite ils disparaissaient.
+es: El daño vuelve a leerse | El daño, el oro, la experiencia y el nombre de lo que recoges son tan grandes respecto a la pantalla como en 2004, tienen un borde oscuro y duran lo que deben. | En las pantallas de hoy eran diminutos y, cuantos más fotogramas por segundo, antes desaparecían.
+pl: Obrażenia znów da się odczytać | Obrażenia, złoto, doświadczenie i nazwa tego, co podnosisz, są względem ekranu tak duże jak w 2004 roku, mają ciemną obwódkę i zostają tak długo, jak powinny. | Na dzisiejszych ekranach były maleńkie, a im więcej klatek na sekundę, tym szybciej znikały.
+cs: Zranění se zase dá přečíst | Zranění, zlato, zkušenosti a název toho, co sebereš, jsou vzhledem k obrazovce velké jako v roce 2004, mají tmavý okraj a zůstávají tak dlouho, jak mají. | Na dnešních obrazovkách byly maličké, a čím víc snímků za sekundu, tím dřív zmizely.
+ja: ダメージの数字が読めるように | ダメージ、ゴールド、経験値、拾った物の名前が、画面に対して2004年と同じ大きさになり、暗い縁取りがつき、本来の時間だけ表示されます。 | 今の画面ではとても小さく、1秒あたりのフレーム数が多いほど早く消えていました。
+pt: O dano voltou a ser legível | O dano, o ouro, a experiência e o nome do que você pega têm, em relação à tela, o mesmo tamanho de 2004, um contorno escuro e ficam o tempo certo. | Nas telas de hoje eram minúsculos e, quanto mais quadros por segundo, mais cedo sumiam.
+
+it: Il caricamento non si ferma più al 100% | Una volta ogni tanto la partita restava ferma per sempre alla fine del caricamento. Era un difetto del gioco del 2004, più facile sui computer di oggi.
+en: Loading no longer stops at 100% | Once in a while the game stayed at the end of the loading screen for good. It was a fault of the game of 2004, likelier on today's computers.
+de: Das Laden bleibt nicht mehr bei 100 % stehen | Hin und wieder blieb das Spiel am Ende des Ladebildschirms für immer stehen. Das war ein Fehler des Spiels von 2004, auf heutigen Computern wahrscheinlicher.
+fr: Le chargement ne reste plus bloqué à 100 % | De temps en temps, le jeu restait bloqué pour de bon à la fin du chargement. C'était un défaut du jeu de 2004, plus fréquent sur les ordinateurs d'aujourd'hui.
+es: La carga ya no se queda parada al 100 % | De vez en cuando el juego se quedaba parado para siempre al final de la carga. Era un fallo del juego de 2004, más fácil en los ordenadores de hoy.
+pl: Wczytywanie nie zatrzymuje się już na 100% | Co jakiś czas gra zatrzymywała się na dobre na końcu ekranu wczytywania. To był błąd gry z 2004 roku, o który łatwiej na dzisiejszych komputerach.
+cs: Načítání se už nezastaví na 100 % | Jednou za čas zůstala hra navždy stát na konci načítání. Byla to chyba hry z roku 2004, na dnešních počítačích pravděpodobnější.
+ja: 読み込みが100%で止まらなくなりました | ごくまれに、読み込み画面の最後でゲームが止まったままになることがありました。2004年のゲームの不具合で、今のパソコンでは起こりやすくなっていました。
+pt: O carregamento não para mais em 100% | De vez em quando o jogo ficava parado para sempre no fim do carregamento. Era um defeito do jogo de 2004, mais fácil de acontecer nos computadores de hoje.
+
+it: Le magie si vedono anche dopo il caricamento | Se salvi mentre una magia ti protegge, quando riapri la partita la vedi ancora intorno a te, per il tempo che le restava. | Nel gioco del 2004 continuava a funzionare, ma non si vedeva più.
+en: Spells can still be seen after loading | If you save while a spell protects you, you see it around you again when you open the game, for as long as it had left. | In the game of 2004 it went on working, but could no longer be seen.
+de: Zauber sind auch nach dem Laden zu sehen | Wenn Sie speichern, während ein Zauber Sie schützt, sehen Sie ihn nach dem Laden wieder um sich, so lange, wie er noch gedauert hätte. | Im Spiel von 2004 wirkte er weiter, war aber nicht mehr zu sehen.
+fr: Les sorts se voient encore après le chargement | Si vous sauvegardez pendant qu'un sort vous protège, vous le revoyez autour de vous en rouvrant la partie, pour le temps qu'il lui restait. | Dans le jeu de 2004, il continuait d'agir, mais on ne le voyait plus.
+es: Los hechizos se ven también después de cargar | Si guardas mientras un hechizo te protege, al volver a la partida lo ves otra vez a tu alrededor, por el tiempo que le quedaba. | En el juego de 2004 seguía haciendo efecto, pero ya no se veía.
+pl: Zaklęcia widać także po wczytaniu gry | Jeśli zapiszesz grę, gdy chroni cię zaklęcie, po wczytaniu znów widzisz je wokół siebie, przez czas, który mu pozostał. | W grze z 2004 roku działało dalej, ale nie było go już widać.
+cs: Kouzla jsou vidět i po nahrání hry | Když hru uložíš, zatímco tě chrání kouzlo, po nahrání ho zase vidíš kolem sebe, na dobu, která mu zbývala. | Ve hře z roku 2004 působilo dál, ale už nebylo vidět.
+ja: ロードしたあとも魔法が見えます | 魔法に守られている間にセーブすると、ロードしたあとも、残り時間のあいだ体のまわりに見えます。 | 2004年のゲームでは効果は続いていましたが、見えなくなっていました。
+pt: As magias continuam visíveis depois de carregar | Se você salvar enquanto uma magia protege você, ao voltar ao jogo ela aparece de novo à sua volta, pelo tempo que restava. | No jogo de 2004 ela continuava valendo, mas não se via mais.
+
+it: Quanto hai giocato, e quale bardatura hai | Accanto a ogni partita salvata ci sono le ore che hai giocato. E la scheda di una bardatura la confronta con quella che la tua cavalcatura ha addosso, figura compresa, dalla prima volta che apri la bottega.
+en: How long you have played, and which barding you have | Beside every saved game stand the hours you have played. And the card of a barding compares it with the one your mount wears, picture and all, from the first time you open the shop.
+de: Wie lange Sie gespielt haben, und welchen Rossharnisch Sie haben | Neben jedem Spielstand stehen die gespielten Stunden. Und die Karte eines Rossharnischs vergleicht ihn mit dem, den Ihr Reittier trägt, samt Bild, vom ersten Öffnen des Ladens an.
+fr: Vos heures de jeu, et la barde que vous avez | À côté de chaque partie sauvegardée figurent les heures jouées. Et la fiche d'une barde la compare à celle que porte votre monture, image comprise, dès la première fois que vous ouvrez la boutique.
+es: Cuánto has jugado y qué barda tienes | Junto a cada partida guardada están las horas que has jugado. Y la ficha de una barda la compara con la que lleva tu montura, con su dibujo, desde la primera vez que abres la tienda.
+pl: Ile już grasz i jaką zbroję nosi twój wierzchowiec | Przy każdym zapisie gry widać, ile godzin już grasz. A karta końskiej zbroi porównuje ją z tą, którą nosi twój wierzchowiec, razem z obrazkiem, już od pierwszego otwarcia sklepu.
+cs: Kolik jsi toho odehrál a jaké brnění má tvé zvíře | U každé uložené hry vidíš, kolik hodin jsi odehrál. A karta koňského brnění ho srovnává s tím, které má tvé zvíře na sobě, i s obrázkem, hned od prvního otevření obchodu.
+ja: 遊んだ時間と、今着けている馬鎧 | セーブデータごとに、遊んだ時間が表示されます。馬鎧のカードは、乗っている馬が着けているものと絵も並べて比べられ、初めて店を開いたときから使えます。
+pt: Quanto você já jogou, e qual barda você tem | Ao lado de cada jogo salvo estão as horas que você já jogou. E a ficha de uma barda a compara com a que a sua montaria usa, com a figura, desde a primeira vez que você abre a loja.
+
+it: Finestre più calde | Lo sfondo dell'inventario e delle altre finestre è di cuoio scuro, non più quasi nero, e le caselle si distinguono meglio.
+en: Warmer windows | The ground of the inventory and the other windows is dark leather now, no longer nearly black, and the squares stand out better.
+de: Wärmere Fenster | Der Grund des Inventars und der anderen Fenster ist jetzt dunkles Leder, nicht mehr fast schwarz, und die Felder heben sich besser ab.
+fr: Des fenêtres plus chaudes | Le fond de l'inventaire et des autres fenêtres est en cuir sombre, et non plus presque noir, et les cases se distinguent mieux.
+es: Ventanas más cálidas | El fondo del inventario y de las demás ventanas es de cuero oscuro, ya no casi negro, y las casillas se distinguen mejor.
+pl: Cieplejsze okna | Tło ekwipunku i innych okien to teraz ciemna skóra, już nie prawie czerń, a pola są lepiej widoczne.
+cs: Teplejší okna | Pozadí inventáře a ostatních oken je teď z tmavé kůže, už ne skoro černé, a políčka jsou lépe vidět.
+ja: 温かみのあるウィンドウ | インベントリなどの背景が、ほとんど黒だったものから濃い革の色になり、マス目も見分けやすくなりました。
+pt: Janelas mais quentes | O fundo do inventário e das outras janelas agora é de couro escuro, não mais quase preto, e as casas se distinguem melhor.
+
+it: Il nome di quello che indichi si legge bene | Il nome di un oggetto a terra, accanto al puntatore, cresce con lo schermo e ha un bordo scuro. | Prima restava piccolo, e la mano ne copriva la prima lettera.
+en: The name of what you point at is easy to read | The name of a thing on the ground, beside the pointer, grows with the screen and has a dark edge. | It used to stay small, and the hand covered its first letter.
+de: Der Name dessen, worauf Sie zeigen, ist gut lesbar | Der Name eines Gegenstands am Boden, neben dem Mauszeiger, wächst mit dem Bildschirm und hat einen dunklen Rand. | Bisher blieb er klein, und die Hand verdeckte seinen ersten Buchstaben.
+fr: Le nom de ce que vous désignez se lit bien | Le nom d'un objet au sol, à côté du pointeur, grandit avec l'écran et a un bord sombre. | Avant, il restait petit, et la main en cachait la première lettre.
+es: El nombre de lo que señalas se lee bien | El nombre de un objeto en el suelo, junto al puntero, crece con la pantalla y tiene un borde oscuro. | Antes se quedaba pequeño, y la mano tapaba su primera letra.
+pl: Nazwę tego, co wskazujesz, łatwo odczytać | Nazwa przedmiotu na ziemi, obok kursora, rośnie razem z ekranem i ma ciemną obwódkę. | Wcześniej była mała, a dłoń zasłaniała jej pierwszą literę.
+cs: Název toho, na co ukazuješ, se dobře čte | Název věci na zemi vedle kurzoru roste s obrazovkou a má tmavý okraj. | Dřív zůstával malý a ruka zakrývala jeho první písmeno.
+ja: 指しているものの名前が読みやすくなりました | 地面にある品物の名前が、ポインターの横に、画面に合わせた大きさと暗い縁取りで表示されます。 | 以前は小さいままで、手のポインターが最初の文字を隠していました。
+pt: O nome do que você aponta fica fácil de ler | O nome de um objeto no chão, ao lado do ponteiro, cresce com a tela e tem uma borda escura. | Antes ficava pequeno, e a mão cobria a primeira letra.
+
+it: Le rocce a picco restano nude | Dalla 0.9.6, quando nevicava, la neve copriva anche le pareti di roccia, in 544 punti del mondo. Adesso si posa solo dove può fermarsi.
+en: Sheer rock stays bare | Since 0.9.6, when it snowed, the snow also covered sheer rock faces, in 544 places of the world. Now it settles only where it can lie.
+de: Steile Felsen bleiben kahl | Seit 0.9.6 bedeckte der Schnee beim Schneien auch steile Felswände, an 544 Stellen der Welt. Jetzt bleibt er nur liegen, wo er liegen kann.
+fr: Les parois rocheuses restent nues | Depuis la 0.9.6, quand il neigeait, la neige couvrait aussi les parois de roche, à 544 endroits du monde. Elle ne se pose maintenant que là où elle peut tenir.
+es: Las paredes de roca quedan desnudas | Desde la 0.9.6, cuando nevaba, la nieve cubría también las paredes de roca, en 544 puntos del mundo. Ahora solo cuaja donde puede sostenerse.
+pl: Strome skały pozostają nagie | Od wersji 0.9.6, gdy padał śnieg, pokrywał też strome ściany skalne, w 544 miejscach świata. Teraz osiada tylko tam, gdzie może się utrzymać.
+cs: Strmé skály zůstávají holé | Od verze 0.9.6 sníh při sněžení pokrýval i strmé skalní stěny, na 544 místech světa. Teď se drží jen tam, kde se udržet může.
+ja: 切り立った岩肌に雪が積もらなくなりました | 0.9.6から、雪が降ると世界の544か所で垂直な岩肌まで雪に覆われていました。今は積もれる場所にだけ積もります。
+pt: As paredes de rocha ficam nuas | Desde a 0.9.6, quando nevava, a neve cobria também as paredes de rocha, em 544 pontos do mundo. Agora ela só se acumula onde consegue ficar.
+
+it: Ricarica quanto vuoi | Dopo qualche caricamento la mappa grande ci metteva dei secondi ad aprirsi, e chi ti stava parlando restava con la sua finestra sullo schermo. Era così dal 2004: adesso non succede più.
+en: Load as often as you like | After a few loads the large map took seconds to open, and the window of whoever was talking to you stayed on the screen. It had been so since 2004: it no longer happens.
+de: Laden Sie, so oft Sie möchten | Nach einigen Ladevorgängen brauchte die große Karte Sekunden zum Öffnen, und das Fenster von jemandem, der gerade mit Ihnen sprach, blieb auf dem Bildschirm. Das war seit 2004 so: Jetzt passiert es nicht mehr.
+fr: Chargez autant que vous voulez | Après quelques chargements, la grande carte mettait des secondes à s'ouvrir, et la fenêtre de celui qui vous parlait restait à l'écran. C'était ainsi depuis 2004 : cela n'arrive plus.
+es: Carga cuantas veces quieras | Tras unas cuantas cargas, el mapa grande tardaba segundos en abrirse, y la ventana de quien te estaba hablando se quedaba en la pantalla. Era así desde 2004: ya no pasa.
+pl: Wczytuj, ile chcesz | Po kilku wczytaniach duża mapa otwierała się kilka sekund, a okno rozmówcy zostawało na ekranie. Tak było od 2004 roku: teraz już się to nie zdarza.
+cs: Načítej, kolikrát chceš | Po několika načteních se velká mapa otevírala celé sekundy a okno toho, kdo s tebou mluvil, zůstávalo na obrazovce. Bylo to tak od roku 2004: teď už se to nestává.
+ja: 何度読み込んでも大丈夫 | 何度か読み込むと、大きな地図が開くまで数秒かかり、話していた相手のウィンドウも画面に残っていました。2004年からの不具合で、もう起こりません。
+pt: Carregue quantas vezes quiser | Depois de alguns carregamentos, o mapa grande levava segundos para abrir, e a janela de quem estava falando com você ficava na tela. Era assim desde 2004: agora não acontece mais.
+
+### Sacra Ancaria
+
+it: Scegli il tuo eroe | Una partita nuova comincia da una pagina tutta sua: gli otto eroi di sempre, a figura intera e da girare col mouse, ognuno con la sua storia e un rombo che dice quanto vale in mischia, da lontano, con la magia e a resistere. | Se porti un eroe già cresciuto, lo vedi coi vestiti e le armi che ha addosso.
+en: Choose your hero | A new game begins on a page of its own: the eight heroes you have always known, full length and to be turned with the mouse, each with a story and a diamond that tells how strong they are in melee, from afar, with magic and at enduring. | If you bring a hero you have already raised, you see them in the clothes and with the weapons they wear.
+de: Wählen Sie Ihren Helden | Ein neues Spiel beginnt auf einer eigenen Seite: die acht Helden, wie Sie sie kennen, in voller Größe und mit der Maus zu drehen, jeder mit seiner Geschichte und einer Raute, die zeigt, wie stark er im Nahkampf, aus der Ferne, mit Magie und im Einstecken ist. | Bringen Sie einen Helden mit, den Sie schon haben, sehen Sie ihn in seiner eigenen Rüstung und mit seinen Waffen.
+fr: Choisissez votre héros | Une nouvelle partie commence sur une page à elle : les huit héros de toujours, en pied, que l'on tourne avec la souris, chacun avec son histoire et un losange qui dit ce qu'il vaut au corps à corps, à distance, en magie et en résistance. | Si vous amenez un héros déjà formé, vous le voyez avec les vêtements et les armes qu'il porte.
+es: Elige a tu héroe | Una partida nueva empieza en su propia página: los ocho héroes de siempre, de cuerpo entero, que giras con el ratón, cada uno con su historia y un rombo que dice cuánto vale cuerpo a cuerpo, de lejos, con la magia y en resistencia. | Si traes a un héroe ya crecido, lo ves con la ropa y las armas que lleva.
+pl: Wybierz bohatera | Nowa gra zaczyna się na osobnej stronie: ośmioro dobrze znanych bohaterów w całej postaci, których obracasz myszą, każdy ze swoją historią i rombem, który mówi, ile jest wart w zwarciu, z daleka, w magii i w wytrzymałości. | Jeśli sprowadzasz bohatera z wcześniejszej gry, widzisz go w jego własnym stroju i z jego bronią.
+cs: Vyber si hrdinu | Nová hra začíná na vlastní stránce: osm hrdinů, jak je znáš, v celé postavě, a myší je můžeš otáčet, každý se svým příběhem a kosočtvercem, který říká, jak je silný zblízka, zdálky, v magii a ve výdrži. | Přivedeš-li hrdinu, kterého už máš, vidíš ho v jeho vlastním oblečení a s jeho zbraněmi.
+ja: 英雄を選ぶ | 新しいゲームは専用のページから始まります。おなじみの八人の英雄が全身で立ち、マウスで回して見られます。それぞれに物語と、接近戦、遠距離、魔法、耐久の強さを示すひし形があります。 | 育てた英雄を連れてくると、身に着けている服と武器のまま表示されます。
+pt: Escolha o seu herói | Um jogo novo começa em uma página só dela: os oito heróis de sempre, de corpo inteiro, que você gira com o mouse, cada um com a sua história e um losango que diz quanto vale no corpo a corpo, de longe, com magia e em resistência. | Se você trouxer um herói já crescido, ele aparece com as roupas e as armas que usa.
+
+it: La tua cavalcatura cresce con te | Cavalcandola sale di livello, fino al 200, e a ogni livello corre un po' di più. Il tasto U apre la sua pagina: la vedi dal vero, con la bardatura che ha addosso, e puoi darle un nome. | Non muore più: se cade, si rialza dopo 45 secondi.
+en: Your mount grows with you | Riding raises its level, up to 200, and with every level it runs a little faster. The U key opens its page: you see it as it is, with the barding it wears, and can give it a name. | It no longer dies: if it falls, it gets up again after 45 seconds.
+de: Ihr Reittier wächst mit Ihnen | Beim Reiten steigt seine Stufe, bis 200, und mit jeder läuft es ein wenig schneller. Die Taste U öffnet seine Seite: Sie sehen es, wie es ist, mit seinem Rossharnisch, und können ihm einen Namen geben. | Es stirbt nicht mehr: Wenn es fällt, steht es nach 45 Sekunden wieder auf.
+fr: Votre monture progresse avec vous | En la chevauchant, vous la faites monter de niveau, jusqu'à 200, et à chaque niveau elle court un peu plus vite. La touche U ouvre sa page : vous la voyez telle qu'elle est, avec sa barde, et vous pouvez lui donner un nom. | Elle ne meurt plus : si elle tombe, elle se relève au bout de 45 secondes.
+es: Tu montura crece contigo | Al cabalgar sube de nivel, hasta el 200, y con cada nivel corre un poco más. La tecla U abre su página: la ves tal como es, con la barda que lleva, y puedes ponerle un nombre. | Ya no muere: si cae, se levanta a los 45 segundos.
+pl: Twój wierzchowiec rozwija się razem z tobą | Gdy na nim jeździsz, zdobywa poziomy, aż do 200, i z każdym biega trochę szybciej. Klawisz U otwiera jego stronę: widzisz go takiego, jaki jest, w jego zbroi, i możesz nadać mu imię. | Już nie ginie: gdy padnie, wstaje po 45 sekundach.
+cs: Tvé zvíře roste s tebou | Když na něm jezdíš, stoupá mu úroveň, až na 200, a s každou běží o něco rychleji. Klávesa U otevře jeho stránku: vidíš ho takové, jaké je, i s brněním, a můžeš mu dát jméno. | Už neumírá: když padne, za 45 sekund zase vstane.
+ja: 乗騎もいっしょに成長します | 乗って走るほどレベルが上がり（最大200）、そのたびに少しずつ速くなります。Uキーで乗騎のページを開くと、馬鎧を着けた姿がそのまま見え、名前も付けられます。 | もう死ぬことはありません。倒れても、45秒で起き上がります。
+pt: A sua montaria cresce com você | Cavalgando, ela sobe de nível, até o 200, e a cada nível corre um pouco mais. A tecla U abre a página dela: você a vê como ela é, com a barda que usa, e pode dar um nome a ela. | Ela não morre mais: se cair, levanta depois de 45 segundos.
+
+it: Borse da sella e stalle | I mercanti vendono borse da sella, e a volte ce ne sono nei tesori: più sono rare, più roba porta la tua cavalcatura. E da diciotto stallieri puoi comprare una stalla, con posto per due cavalcature. | Livello, nome, bardatura e borse restano com'erano, anche quando passi alla difficoltà dopo.
+en: Saddlebags and stables | Merchants sell saddlebags, and now and then a treasure holds some: the rarer they are, the more your mount carries. And eighteen horse dealers have a stable to sell you, with room for two mounts. | Level, name, barding and bags stay as they were, even when you move on to the next difficulty.
+de: Satteltaschen und Ställe | Händler verkaufen Satteltaschen, und manchmal liegen welche in einem Schatz: Je seltener sie sind, desto mehr trägt Ihr Reittier. Und achtzehn Pferdehändler verkaufen Ihnen einen Stall mit Platz für zwei Reittiere. | Stufe, Name, Rossharnisch und Taschen bleiben, wie sie waren, auch auf der nächsten Schwierigkeitsstufe.
+fr: Sacoches de selle et écuries | Les marchands vendent des sacoches de selle, et il y en a parfois dans les trésors : plus elles sont rares, plus votre monture en porte. Et dix-huit marchands de chevaux vous vendent une écurie, avec de la place pour deux montures. | Niveau, nom, barde et sacoches restent tels quels, même quand vous passez à la difficulté suivante.
+es: Alforjas y establos | Los mercaderes venden alforjas, y a veces hay unas en un tesoro: cuanto más raras son, más cosas lleva tu montura. Y dieciocho tratantes de caballos te venden un establo, con sitio para dos monturas. | Nivel, nombre, barda y alforjas quedan como estaban, también cuando pasas a la dificultad siguiente.
+pl: Sakwy i stajnie | Kupcy sprzedają sakwy, a czasem kryją je skarby: im rzadsze, tym więcej niesie twój wierzchowiec. A osiemnastu handlarzy końmi sprzeda ci stajnię z miejscem dla dwóch wierzchowców. | Poziom, imię, zbroja i sakwy zostają takie, jakie były, także na następnym poziomie trudności.
+cs: Sedlové brašny a stáje | Obchodníci prodávají sedlové brašny a občas nějaké skrývá poklad: čím vzácnější, tím víc toho tvé zvíře unese. A osmnáct koňských handlířů ti prodá stáj s místem pro dvě zvířata. | Úroveň, jméno, brnění i brašny zůstanou tak, jak byly, i na další obtížnosti.
+ja: 鞍袋と厩舎 | 商人が鞍袋を売っていて、宝の中から見つかることもあります。珍しいものほど、乗騎がたくさん運べます。そして18人の馬商人から、2頭分の厩舎を買えます。 | レベルも名前も馬鎧も鞍袋も、次の難易度に進んでもそのままです。
+pt: Alforjes e estábulos | Os mercadores vendem alforjes, e às vezes há alguns num tesouro: quanto mais raros, mais coisas a sua montaria carrega. E dezoito vendedores de cavalos vendem a você um estábulo, com lugar para duas montarias. | Nível, nome, barda e alforjes ficam como estavam, até quando você passa à dificuldade seguinte.
+
+it: La mappa sempre in vista | In alto a destra una mappa tonda mostra la terra intorno a te vista dall'alto, anche sottoterra, coi nemici, i mercanti, le tue cavalcature e la direzione delle missioni. | La rotella ne mostra di più, un clic apre quella grande.
+en: The map always in sight | At the top right a round map shows the land around you from above, under the ground too, with foes, merchants, your mounts and the way to your quests. | The wheel shows more of it, a click opens the large one.
+de: Die Karte immer im Blick | Oben rechts zeigt eine runde Karte das Land um Sie herum von oben, auch unter der Erde, mit Feinden, Händlern, Ihren Reittieren und der Richtung Ihrer Quests. | Das Mausrad zeigt mehr davon, ein Klick öffnet die große.
+fr: La carte toujours en vue | En haut à droite, une carte ronde montre le pays autour de vous vu du ciel, même sous terre, avec les ennemis, les marchands, vos montures et la direction de vos quêtes. | La molette en montre davantage, un clic ouvre la grande.
+es: El mapa siempre a la vista | Arriba a la derecha, un mapa redondo muestra la tierra que te rodea vista desde arriba, también bajo tierra, con enemigos, mercaderes, tus monturas y la dirección de tus misiones. | La rueda enseña más, un clic abre el grande.
+pl: Mapa zawsze na widoku | W prawym górnym rogu okrągła mapa pokazuje okolicę z góry, także pod ziemią: wrogów, kupców, twoje wierzchowce i kierunek zadań. | Kółko myszy pokazuje więcej, kliknięcie otwiera dużą.
+cs: Mapa stále na očích | Vpravo nahoře ukazuje kulatá mapa krajinu kolem tebe shora, i pod zemí, s nepřáteli, obchodníky, tvými zvířaty a směrem k úkolům. | Kolečko myši ukáže víc, kliknutí otevře velkou.
+ja: いつでも見える地図 | 画面右上の丸い地図に、上から見たまわりの土地が映ります。地下でも使え、敵、商人、自分の乗騎、クエストの方向がわかります。 | ホイールで範囲を広げ、クリックで大きな地図を開きます。
+pt: O mapa sempre à vista | No alto, à direita, um mapa redondo mostra a terra à sua volta vista de cima, até debaixo da terra, com inimigos, mercadores, as suas montarias e a direção das missões. | A roda do mouse mostra mais, um clique abre o grande.
+
+it: Lo schermo come lo vuoi tu | Col tasto K trascini ogni pezzo dove ti sta comodo: la barra, i ritratti, la mappa, le missioni, le finestre. La rotella lo ingrandisce, il tasto destro lo nasconde. | Un pulsante rimette tutto com'era.
+en: The screen the way you want it | With the K key you drag every piece to where it suits you: the bar, the portraits, the map, the quests, the windows. The wheel makes it larger, the right button hides it. | One button puts everything back.
+de: Der Bildschirm, wie Sie ihn wollen | Mit der Taste K ziehen Sie jedes Teil dorthin, wo es Ihnen passt: Leiste, Porträts, Karte, Quests, Fenster. Das Mausrad macht es größer, die rechte Taste blendet es aus. | Eine Schaltfläche stellt alles wieder her.
+fr: L'écran comme vous le voulez | Avec la touche K, vous placez chaque élément où il vous convient : la barre, les portraits, la carte, les quêtes, les fenêtres. La molette l'agrandit, le bouton droit le cache. | Un bouton remet tout en place.
+es: La pantalla como tú quieras | Con la tecla K arrastras cada pieza adonde te venga bien: la barra, los retratos, el mapa, las misiones, las ventanas. La rueda la agranda, el botón derecho la oculta. | Un botón lo deja todo como estaba.
+pl: Ekran po twojemu | Klawiszem K otwierasz układ ekranu i przeciągasz każdy element tam, gdzie ci wygodnie: pasek, portrety, mapę, zadania, okna. Kółko go powiększa, prawy przycisk ukrywa. | Jeden przycisk przywraca wszystko.
+cs: Obrazovka podle tebe | Klávesou K si každou část přetáhneš tam, kde se ti hodí: lištu, portréty, mapu, úkoly, okna. Kolečko ji zvětší, pravé tlačítko schová. | Jedno tlačítko vrátí všechno zpátky.
+ja: 画面を思いのままに | Kキーを押すと、バー、肖像、地図、クエスト、ウィンドウを好きな場所へ動かせます。ホイールで大きさを変え、右クリックで隠せます。 | ボタンひとつで元に戻せます。
+pt: A tela do jeito que você quer | Com a tecla K você arrasta cada peça para onde fica melhor: a barra, os retratos, o mapa, as missões, as janelas. A roda do mouse aumenta, o botão direito esconde. | Um botão põe tudo como estava.
+
+it: Le invasioni degli orchi | Per ogni ora che giochi, dai portali escono gli orchi e assalgono una città vicina. La gente corre al riparo, i soldati combattono con te, e chi difende la città viene pagato. | Cominciano dal livello 8, e più cresci più sono.
+en: The orcs invade | For every hour you play, orcs come out of portals and attack a town near you. People run for shelter, the soldiers fight beside you, and whoever defends the town is paid. | It begins at level 8, and the more you grow, the more of them there are.
+de: Die Orks greifen an | In jeder Spielstunde kommen Orks aus Portalen und überfallen eine Stadt in der Nähe. Die Leute suchen Schutz, die Soldaten kämpfen an Ihrer Seite, und wer die Stadt verteidigt, wird bezahlt. | Es beginnt ab Stufe 8, und je stärker Sie werden, desto mehr sind es.
+fr: Les orques envahissent | À chaque heure de jeu, des orques sortent de portails et attaquent une ville proche. Les habitants courent à l'abri, les soldats se battent à vos côtés, et qui défend la ville est payé. | Cela commence au niveau 8, et plus vous grandissez, plus ils sont nombreux.
+es: Invasiones de orcos | Por cada hora de juego salen orcos de unos portales y atacan una ciudad cercana. La gente corre a refugiarse, los soldados luchan contigo, y quien defiende la ciudad cobra. | Empiezan en el nivel 8, y cuanto más creces, más son.
+pl: Najazdy orków | Co godzinę gry z portali wychodzą orkowie i napadają na pobliskie miasto. Ludzie biegną się schronić, żołnierze walczą u twego boku, a kto broni miasta, dostaje zapłatę. | Zaczyna się od poziomu 8, a im silniejszy jesteś, tym jest ich więcej.
+cs: Nájezdy skřetů | Každou hodinu hraní vyjdou z portálů skřeti a napadnou blízké město. Lidé běží do úkrytu, vojáci bojují po tvém boku a kdo město brání, dostane zaplaceno. | Začíná to od úrovně 8, a čím jsi silnější, tím víc jich je.
+ja: オークの襲来 | プレイ1時間ごとに、ポータルからオークが現れて近くの町を襲います。人々は逃げ込み、兵士はあなたと一緒に戦い、町を守った者には報酬が出ます。 | レベル8から始まり、あなたが強くなるほど数も増えます。
+pt: Invasões dos orcs | A cada hora de jogo, orcs saem de portais e atacam uma cidade próxima. As pessoas correm para se abrigar, os soldados lutam ao seu lado, e quem defende a cidade é pago. | Começa no nível 8, e quanto mais você cresce, mais eles são.
+
+it: L'arena di Bellevue | A ovest di Bellevue c'è una fossa col pubblico intorno. Paghi 5.000 monete, combatti tre turni uno più duro dell'altro, e se alla fine sei ancora in piedi ne vinci 20.000.
+en: The arena of Bellevue | West of Bellevue there is a pit with a crowd around it. You pay 5,000 gold, fight three rounds, each harder than the one before, and if you are still standing you win 20,000.
+de: Die Arena von Bellevue | Westlich von Bellevue liegt eine Grube, um die das Publikum steht. Sie zahlen 5.000 Gold, kämpfen drei Runden, jede härter als die vorige, und wenn Sie dann noch stehen, gewinnen Sie 20.000.
+fr: L'arène de Bellevue | À l'ouest de Bellevue, il y a une fosse entourée de spectateurs. Vous payez 5 000 pièces d'or, vous livrez trois combats, chacun plus dur que le précédent, et si vous tenez encore debout, vous en gagnez 20 000.
+es: La arena de Bellevue | Al oeste de Bellevue hay un foso rodeado de público. Pagas 5.000 de oro, luchas tres asaltos, cada uno más duro que el anterior, y si sigues en pie ganas 20.000.
+pl: Arena w Bellevue | Na zachód od Bellevue jest dół, wokół którego stoi publiczność. Płacisz 5000 sztuk złota, walczysz w trzech rundach, każda trudniejsza od poprzedniej, a jeśli wciąż stoisz, wygrywasz 20 000.
+cs: Aréna v Bellevue | Západně od Bellevue je jáma, kolem které stojí diváci. Zaplatíš 5 000 zlatých, bojuješ tři kola, každé těžší než to předchozí, a když zůstaneš stát, vyhraješ 20 000.
+ja: ベルビューの闘技場 | ベルビューの西に、観客に囲まれた闘技場があります。金貨5,000枚を払い、だんだん手ごわくなる三回戦を戦い、最後まで立っていれば20,000枚がもらえます。
+pt: A arena de Bellevue | A oeste de Bellevue há um fosso com público em volta. Você paga 5.000 de ouro, luta três rodadas, cada uma mais dura que a anterior, e se continuar de pé ganha 20.000.
+
+it: La pesca | Compra una canna da un mercante, clicca sull'acqua vicina e aspetta che il galleggiante vada giù. Ci sono cinque pesci di fiume e cinque di mare, roba vecchia, e ogni tanto una pepita d'oro. | Un pesce mangiato ti aiuta per un po', e più ne prendi più diventi bravo.
+en: Fishing | Buy a rod from a merchant, click on water close by and wait for the float to go down. There are five fish of the rivers and five of the sea, old junk, and now and then a nugget of gold. | A fish you eat helps you for a while, and the more you catch, the better you get.
+de: Angeln | Kaufen Sie bei einem Händler eine Rute, klicken Sie auf nahes Wasser und warten Sie, bis der Schwimmer untergeht. Es gibt fünf Fische aus Flüssen und fünf aus dem Meer, alten Kram und ab und zu einen Goldklumpen. | Ein gegessener Fisch hilft Ihnen eine Weile, und je mehr Sie fangen, desto besser werden Sie.
+fr: La pêche | Achetez une canne chez un marchand, cliquez sur l'eau toute proche et attendez que le flotteur plonge. Il y a cinq poissons de rivière et cinq de mer, de vieilles choses, et parfois une pépite d'or. | Un poisson mangé vous aide un moment, et plus vous en prenez, plus vous devenez habile.
+es: La pesca | Compra una caña a un mercader, haz clic en el agua cercana y espera a que se hunda el flotador. Hay cinco peces de río y cinco de mar, trastos viejos y, de vez en cuando, una pepita de oro. | Un pez que te comes te ayuda un rato, y cuantos más sacas, mejor se te da.
+pl: Wędkarstwo | Kup wędkę u kupca, kliknij pobliską wodę i czekaj, aż spławik się zanurzy. Jest pięć ryb rzecznych i pięć morskich, stare graty, a czasem bryłka złota. | Zjedzona ryba pomaga ci przez chwilę, a im więcej łowisz, tym lepiej ci idzie.
+cs: Rybaření | Kup si u obchodníka prut, klikni na vodu poblíž a počkej, až se splávek potopí. Je tu pět ryb z řek a pět z moře, staré krámy a občas hrudka zlata. | Snědená ryba ti na chvíli pomůže, a čím víc jich chytíš, tím lépe ti to jde.
+ja: 釣り | 商人から釣り竿を買い、近くの水面をクリックして、浮きが沈むのを待ちます。川の魚が五種、海の魚が五種、がらくた、そしてときどき金塊が釣れます。 | 魚を食べるとしばらくのあいだ力になり、釣れば釣るほど上手になります。
+pt: A pesca | Compre uma vara de um mercador, clique na água por perto e espere a boia afundar. Há cinco peixes de rio e cinco de mar, velharias e, de vez em quando, uma pepita de ouro. | Um peixe comido ajuda você por um tempo, e quanto mais você pesca, melhor fica.
+
+it: Il giullare canta | Fermati accanto a un giullare: suona l'arpa e canta, con la sua voce, di eroi come il tuo. Due canzoni per ogni classe, in undici lingue, e le parole compaiono mentre le canta.
+en: The jester sings | Stop beside a jester: he plays his harp and sings of heroes like yours, with a voice of his own. Two songs for every class, in eleven languages, and the words appear as he sings them.
+de: Der Spielmann singt | Bleiben Sie neben einem Spielmann stehen: Er spielt seine Harfe und singt mit eigener Stimme von Helden wie Ihrem. Zwei Lieder für jede Klasse, in elf Sprachen, und die Worte erscheinen, während er sie singt.
+fr: Le ménestrel chante | Arrêtez-vous près d'un ménestrel : il joue de la harpe et chante, de sa propre voix, des héros comme le vôtre. Deux chansons pour chaque classe, en onze langues, et les paroles apparaissent quand il les chante.
+es: El juglar canta | Párate junto a un juglar: toca el arpa y canta, con su propia voz, de héroes como el tuyo. Dos canciones para cada clase, en once idiomas, y la letra aparece mientras la canta.
+pl: Grajek śpiewa | Zatrzymaj się przy grajku: gra na harfie i własnym głosem śpiewa o takich bohaterach jak twój. Dwie pieśni dla każdej klasy, w jedenastu językach, a słowa pojawiają się, gdy je śpiewa.
+cs: Šašek zpívá | Zastav se u šaška: hraje na harfu a vlastním hlasem zpívá o hrdinech, jako je ten tvůj. Dvě písně pro každé povolání, v jedenácti jazycích, a slova se objevují, jak je zpívá.
+ja: 道化師が歌います | 道化師のそばで立ち止まると、竪琴を弾き、自分の声であなたのような英雄の歌を歌います。クラスごとに二曲、十一の言語で、歌うのに合わせて歌詞が出ます。
+pt: O jogral canta | Pare junto de um jogral: ele toca harpa e canta, com voz própria, sobre heróis como o seu. Duas canções para cada classe, em onze línguas, e as palavras aparecem enquanto ele as canta.
+
+it: Il Libro dei Mostri | Ogni creatura che abbatti ha la sua pagina dipinta, con quante ne hai battute e il livello più alto. Si apre con J. | Un altro capitolo conserva i disegni di tesori che hai trovato.
+en: The Book of Beasts | Every creature you beat has a painted page of its own, with how many you have beaten and their highest level. It opens with J. | Another chapter keeps the drawings of treasure you have found.
+de: Das Buch der Bestien | Jede Kreatur, die Sie besiegen, hat ihre eigene gemalte Seite, mit der Zahl der Siege und der höchsten Stufe. Es öffnet sich mit J. | Ein weiteres Kapitel bewahrt die Schatzzeichnungen, die Sie gefunden haben.
+fr: Le Livre des monstres | Chaque créature que vous abattez a sa page peinte, avec le nombre de victoires et le niveau le plus haut. Il s'ouvre avec J. | Un autre chapitre garde les dessins de trésors que vous avez trouvés.
+es: El Libro de los monstruos | Cada criatura que abates tiene su propia página pintada, con cuántas has vencido y el nivel más alto. Se abre con J. | Otro capítulo guarda los dibujos de tesoros que has encontrado.
+pl: Księga potworów | Każde pokonane stworzenie ma własną malowaną stronę, z liczbą zwycięstw i najwyższym poziomem. Otwiera się klawiszem J. | Osobny rozdział przechowuje znalezione rysunki skarbów.
+cs: Kniha nestvůr | Každá nestvůra, kterou porazíš, má svou malovanou stránku, s počtem vítězství a nejvyšší úrovní. Otevírá se klávesou J. | Další kapitola uchovává nalezené kresby pokladů.
+ja: 怪物の書 | 倒した怪物ごとに、絵で描かれたページができます。倒した数と、いちばん高かったレベルも載ります。Jキーで開きます。 | 別の章には、見つけた宝の絵が収められます。
+pt: O Livro dos monstros | Cada criatura que você abate tem a sua própria página pintada, com quantas você venceu e o nível mais alto. Abre com J. | Outro capítulo guarda os desenhos de tesouros que você encontrou.
+
+it: Le missioni sempre sott'occhio | Le missioni aperte stanno a sinistra dello schermo, con la distanza e la direzione. Con un clic si riducono.
+en: Your quests always in sight | The open quests stand at the left of the screen, with how far they are and which way. One click folds them away.
+de: Ihre Quests immer im Blick | Die offenen Quests stehen links im Bild, mit Entfernung und Richtung. Ein Klick klappt sie zusammen.
+fr: Vos quêtes toujours sous les yeux | Les quêtes en cours sont à gauche de l'écran, avec la distance et la direction. Un clic les replie.
+es: Tus misiones siempre a la vista | Las misiones abiertas están a la izquierda de la pantalla, con la distancia y la dirección. Un clic las recoge.
+pl: Zadania zawsze na widoku | Otwarte zadania są po lewej stronie ekranu, z odległością i kierunkiem. Jedno kliknięcie je zwija.
+cs: Úkoly stále na očích | Otevřené úkoly jsou na levé straně obrazovky, se vzdáleností a směrem. Jedním kliknutím je sbalíš.
+ja: クエストがいつも見える | 進行中のクエストが、距離と方角つきで画面の左に並びます。クリックひとつで折りたためます。
+pt: As suas missões sempre à vista | As missões em aberto ficam à esquerda da tela, com a distância e a direção. Um clique as recolhe.
+
+it: Chi cade ritorna | Dopo un'ora e mezza di gioco i draghi e le altre grandi bestie che hai abbattuto sono di nuovo nelle loro tane. Soldati, mercanti e abitanti uccisi vengono sostituiti dopo dieci minuti, quando non guardi. | Nessuna città resta vuota.
+en: Whoever falls comes back | After an hour and a half of play the dragons and other great beasts you have slain are in their lairs again. Soldiers, merchants and townsfolk who were killed are replaced after ten minutes, while you are not looking. | No town stays empty.
+de: Wer fällt, kehrt zurück | Nach anderthalb Spielstunden sind die erschlagenen Drachen und anderen großen Bestien wieder in ihrem Hort. Getötete Soldaten, Händler und Bewohner werden nach zehn Minuten ersetzt, wenn Sie nicht hinsehen. | Keine Stadt bleibt leer.
+fr: Qui tombe revient | Après une heure et demie de jeu, les dragons et les autres grandes bêtes que vous avez abattus sont de retour dans leur antre. Soldats, marchands et habitants tués sont remplacés au bout de dix minutes, quand vous ne regardez pas. | Aucune ville ne reste vide.
+es: Quien cae vuelve | Tras hora y media de juego, los dragones y las demás grandes bestias que abatiste están otra vez en su guarida. Los soldados, mercaderes y vecinos muertos son sustituidos a los diez minutos, cuando no miras. | Ninguna ciudad se queda vacía.
+pl: Kto padnie, ten wraca | Po półtorej godziny gry pokonane smoki i inne wielkie bestie znów są w swoich legowiskach. Zabici żołnierze, kupcy i mieszkańcy po dziesięciu minutach mają zastępców, kiedy nie patrzysz. | Żadne miasto nie zostaje puste.
+cs: Kdo padne, vrátí se | Po hodině a půl hraní jsou zabití draci a další velké bestie zase ve svých doupatech. Zabité vojáky, obchodníky a obyvatele po deseti minutách někdo nahradí, když se nedíváš. | Žádné město nezůstane prázdné.
+ja: 倒れた者が戻ってきます | プレイ1時間半で、倒した竜などの大物が巣に戻ります。命を落とした兵士、商人、町の人は、十分後、あなたが見ていないときに代わりの者が来ます。 | 空っぽのままの町はもうありません。
+pt: Quem cai volta | Depois de uma hora e meia de jogo, os dragões e as outras grandes feras que você abateu estão de novo nos covis. Soldados, mercadores e moradores mortos são substituídos depois de dez minutos, quando você não está olhando. | Nenhuma cidade fica vazia.
+
+it: Le arti di combattimento, più spesso | Nel gioco del 2004 ogni runa rendeva un'arte più forte ma molto più lenta a tornare. Adesso la rallenta un sesto di prima, e in cambio il singolo colpo cresce più piano: colpisci più spesso, e nel tempo fai molto di più. | Nelle combo nuove vanno le arti che ti rafforzano; quelle che hai già restano.
+en: Combat arts, more often | In the game of 2004 every rune made an art stronger but far slower to come back. Now it slows it by a sixth of that, and in return a single blow grows more slowly: you strike more often, and over time you do much more. | New combos hold arts that strengthen you; those you already have stay.
+de: Kampfkünste, öfter einsetzbar | Im Spiel von 2004 machte jede Rune eine Kampfkunst stärker, aber viel langsamer wieder bereit. Jetzt bremst sie nur noch ein Sechstel davon, dafür wächst der einzelne Schlag langsamer: Sie schlagen öfter zu und richten auf Dauer viel mehr aus. | In neue Combos kommen Künste, die Sie stärken; die vorhandenen bleiben.
+fr: Des arts de combat plus souvent prêts | Dans le jeu de 2004, chaque rune rendait un art plus fort mais bien plus long à revenir. Elle ne le ralentit plus que d'un sixième de cela, et en échange chaque coup grandit plus lentement : vous frappez plus souvent, et à la longue vous faites bien plus de dégâts. | Les nouveaux combos prennent les arts qui vous renforcent ; ceux que vous avez déjà restent.
+es: Artes de combate, más a menudo | En el juego de 2004 cada runa hacía un arte más fuerte pero mucho más lento en volver. Ahora lo frena solo una sexta parte, y a cambio cada golpe crece más despacio: golpeas más a menudo y con el tiempo haces mucho más daño. | En los combos nuevos van las artes que te refuerzan; los que ya tienes se quedan.
+pl: Sztuki walki częściej gotowe | W grze z 2004 roku każda runa wzmacniała sztukę, ale bardzo wydłużała jej odnowienie. Teraz spowalnia ją o jedną szóstą tego, a w zamian pojedynczy cios rośnie wolniej: bijesz częściej i z czasem zadajesz znacznie więcej obrażeń. | Do nowych kombinacji wchodzą sztuki, które cię wzmacniają; te, które już masz, zostają.
+cs: Bojová umění častěji | Ve hře z roku 2004 každá runa umění posílila, ale hodně zpomalila jeho návrat. Teď ho zpomalí jen o šestinu toho a na oplátku jednotlivý úder roste pomaleji: biješ častěji a časem způsobíš mnohem víc. | Do nových komb patří umění, která tě posilují; ta, která už máš, zůstanou.
+ja: 戦技をもっと頻繁に | 2004年のゲームでは、ルーンを読むたびに戦技は強くなる一方、再使用までの時間が大きく延びました。今は延びる長さが六分の一になり、代わりに一撃の伸びはゆるやかになりました。攻撃の回数が増え、長い目で見れば与えるダメージは大きく増えます。 | 新しいコンボに入れられるのは自分を強める戦技です。すでに持っているコンボはそのまま残ります。
+pt: Artes de combate, mais vezes | No jogo de 2004, cada runa deixava uma arte mais forte, mas muito mais lenta para voltar. Agora ela atrasa só um sexto disso, e em troca cada golpe cresce mais devagar: você bate mais vezes e, com o tempo, causa muito mais dano. | Nos combos novos entram as artes que fortalecem você; os que você já tem ficam.
+
+it: I tesori sepolti valgono la fatica | Sotto la croce di un disegno trovi un pezzo unico o di un completo, adatto alla tua classe e al tuo livello, e altre due cose rare. E in fondo ai sei posti dove nessuno poteva entrare c'è sempre qualcosa di raro.
+en: Buried treasure is worth the digging | Under the cross of a drawing you find a unique piece or one of a set, made for your class and your level, and two other rare things. And at the end of the six places nobody could enter there is always something rare.
+de: Vergrabene Schätze lohnen die Mühe | Unter dem Kreuz einer Zeichnung finden Sie ein Unikat oder ein Teil eines Sets, passend zu Ihrer Klasse und Stufe, und zwei weitere seltene Dinge. Und am Ende der sechs Orte, die niemand betreten konnte, liegt immer etwas Seltenes.
+fr: Les trésors enfouis valent la peine | Sous la croix d'un dessin vous trouvez une pièce unique ou une pièce d'un ensemble, faite pour votre classe et votre niveau, et deux autres objets rares. Et au fond des six lieux où personne ne pouvait entrer, il y a toujours quelque chose de rare.
+es: Los tesoros enterrados valen la pena | Bajo la cruz de un dibujo encuentras una pieza única o de un conjunto, hecha para tu clase y tu nivel, y otras dos cosas raras. Y al fondo de los seis lugares donde nadie podía entrar siempre hay algo raro.
+pl: Zakopane skarby są warte zachodu | Pod krzyżykiem z rysunku znajdziesz unikat albo część zestawu, dobraną do twojej klasy i poziomu, i jeszcze dwie rzadkie rzeczy. A na końcu sześciu miejsc, do których nikt nie mógł wejść, zawsze czeka coś rzadkiego.
+cs: Zakopané poklady stojí za námahu | Pod křížkem z kresby najdeš unikát nebo část sady, stvořenou pro tvé povolání a úroveň, a k tomu další dvě vzácné věci. A na konci šesti míst, kam se nikdo nedostal, je vždycky něco vzácného.
+ja: 埋もれた宝は、掘るだけの価値があります | 絵のバツ印の下には、あなたのクラスとレベルに合ったユニークかセットの品がひとつと、珍しい品がもう二つ。誰も入れなかった六つの場所の奥にも、いつも珍しい品があります。
+pt: Os tesouros enterrados valem o esforço | Sob a cruz de um desenho você encontra uma peça única ou de um conjunto, feita para a sua classe e o seu nível, e mais duas coisas raras. E no fundo dos seis lugares onde ninguém podia entrar há sempre algo raro.
+
+it: L'eroe risponde subito | Fra il clic e il colpo passava un quarto di secondo, com'era nel 2004. Adesso l'eroe colpisce subito. | Il ritmo fra un colpo e l'altro resta quello di sempre.
+en: Heroes answer at once | From the click to the blow there was a quarter of a second, as in 2004. Now your hero strikes at once. | The pace between one blow and the next is what it always was.
+de: Helden reagieren sofort | Zwischen Klick und Schlag verging eine Viertelsekunde, wie schon 2004. Jetzt schlägt Ihr Held sofort zu. | Der Rhythmus zwischen zwei Schlägen ist wie immer.
+fr: Le héros réagit aussitôt | Entre le clic et le coup passait un quart de seconde, comme en 2004. Votre héros frappe maintenant aussitôt. | Le rythme entre deux coups reste celui de toujours.
+es: El héroe responde al momento | Entre el clic y el golpe pasaba un cuarto de segundo, como en 2004. Ahora tu héroe golpea al momento. | El ritmo entre un golpe y otro es el de siempre.
+pl: Bohater reaguje od razu | Między kliknięciem a ciosem mijało ćwierć sekundy, jak w 2004 roku. Teraz twój bohater uderza od razu. | Rytm między ciosami jest taki jak zawsze.
+cs: Hrdina reaguje hned | Mezi kliknutím a úderem uplynula čtvrt sekunda, jako v roce 2004. Teď tvůj hrdina udeří hned. | Rytmus mezi údery je stejný jako vždycky.
+ja: 英雄がすぐに動く | クリックから攻撃まで、2004年と同じく4分の1秒かかっていました。今は英雄がすぐに攻撃します。 | 攻撃と攻撃の間隔は今までどおりです。
+pt: O herói responde na hora | Entre o clique e o golpe passava um quarto de segundo, como em 2004. Agora o seu herói golpeia na hora. | O ritmo entre um golpe e outro é o de sempre.
+
+it: Decidi tu che cosa vuoi | In Sacra Ancaria le novità ci sono tutte, sempre. In Sacra Ancaria MOD e in Vanilla MOD una pagina delle Opzioni, «Novità», le accende e le spegne una per una. | In Vanilla il gioco resta quello del 2004.
+en: You decide what you want | In Sacra Ancaria all that is new is there, always. In Sacra Ancaria MOD and Vanilla MOD a page of the Options, "What's new", switches each of them on and off. | In Vanilla the game stays that of 2004.
+de: Sie entscheiden, was Sie möchten | In Sacra Ancaria ist alles Neue immer dabei. In Sacra Ancaria MOD und Vanilla MOD schaltet die Seite „Neues“ in den Optionen jedes Stück einzeln ein und aus. | In Vanilla bleibt das Spiel das von 2004.
+fr: À vous de choisir | Dans Sacra Ancaria, toutes les nouveautés sont là, toujours. Dans Sacra Ancaria MOD et Vanilla MOD, une page des Options, « Nouveautés », les active et les désactive une par une. | Dans Vanilla, le jeu reste celui de 2004.
+es: Tú decides lo que quieres | En Sacra Ancaria están todas las novedades, siempre. En Sacra Ancaria MOD y en Vanilla MOD, una página de las Opciones, «Novedades», las activa y las desactiva una por una. | En Vanilla el juego sigue siendo el de 2004.
+pl: Ty decydujesz | W Sacra Ancaria wszystkie nowości są zawsze. W Sacra Ancaria MOD i Vanilla MOD strona „Nowości” w Opcjach włącza i wyłącza każdą z osobna. | W Vanilla gra pozostaje tą z 2004 roku.
+cs: Rozhoduješ ty | V Sacra Ancaria jsou všechny novinky vždy. V Sacra Ancaria MOD a Vanilla MOD je stránka „Novinky“ v nastavení zapíná a vypíná jednu po druhé. | Ve Vanilla zůstává hra taková, jaká byla v roce 2004.
+ja: 何を使うかはあなた次第 | Sacra Ancariaでは、新要素がすべて常に有効です。Sacra Ancaria MODとVanilla MODでは、オプションの「新要素」のページで一つずつ切り替えられます。 | Vanillaのゲームは2004年のままです。
+pt: Você decide o que quer | Em Sacra Ancaria todas as novidades estão lá, sempre. Em Sacra Ancaria MOD e Vanilla MOD, uma página das Opções, «Novidades», liga e desliga cada uma. | Em Vanilla o jogo continua o de 2004.
+
 ## 0.9.8 | 2026-12-31
 
 0.9.8.2

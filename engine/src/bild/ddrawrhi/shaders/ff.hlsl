@@ -502,7 +502,7 @@ VSOut vsMain(VSIn v)
         // they are and where they stand: kind << 24 | row of the piece's origin in half pixels of the frame + 0x4000.
         // With 0x40 on the kind the relief knows the line the drawing stands on, the lower 13 bits are how many pixels of the frame that
         // lies lower here, the next one says a wall stands on rocks (in a room: that its line leans, and every corner has its own), and the 13
-        // left are a house's volume or how wide a tree's cut is.
+        // left are a house's volume or how wide a tree's cut is. Of a house in the open the first of those 13 says it has earth around its foot.
         const uint what = (vsFlags & FLAG_SPECULAR) != 0 ? v.specular >> 24 : 0;
         uint kind = (what & 0x40) != 0 ? what & 15 : what;
         const bool cliff = kind == KIND_CLIFF;
@@ -514,9 +514,11 @@ VSOut vsMain(VSIn v)
         {
             if ((what & 0x40) != 0)
                 o.ground.w = (float)((v.specular >> 14 & 0x3FF) | (v.specular >> 28 & 3) << 10 | v.specular >> 31 << 12 | (inside ? 0 : v.specular >> 13 & 1) << 13);
+            const bool foot = kind == KIND_HOUSE && !inside && (what & 0x40) != 0 && (v.specular & 0x1000) != 0;     // WorldLight::kFoot
+            o.ground.w += foot ? 16384.0 : 0.0;
             if (inside && (what & 0x40) != 0 && (v.specular >> 13 & 1) != 0)
                 o.went = float2(((float)(v.specular & 0xFFF) - LEANS_ZERO) * depthMap.z, (v.specular >> 12 & 1) != 0 ? 1.0 : 2.0);     // WorldLight::lean
-            o.ground.x = (what & 0x40) != 0 ? LOWER + ((float)(v.specular & 0x1FFF) - (inside ? INDOORS_ZERO : 0.0)) * depthMap.z
+            o.ground.x = (what & 0x40) != 0 ? LOWER + ((float)(v.specular & (foot ? 0xFFF : 0x1FFF)) - (inside ? INDOORS_ZERO : 0.0)) * depthMap.z
                 : ((float)(v.specular & 0xFFFF) - 16384.0) * 0.5 * (kind == KIND_WATER ? 1.0 : depthMap.z) + (kind == KIND_WATER ? 0.0 : frameAt.y);
             o.ground.z = (float)kind + (inside ? 0.25 : 0.0);
             // Of the lava's kind the lava, no flame (world_statics.cpp). What only adds its light goes over the newest picture as it is (luce.hlsl's Aria).
@@ -1049,7 +1051,7 @@ float3 innevata(float3 c, float2 uv)
 
 // [UI] MapInk: one of those pictures (256 by 256) as a map maker would have left it: washes of colour on old paper, and ink where light meets dark. A
 // place has the colour of the calmest of the four quarters around it, so that grass and tiles become flat and an edge stays one. What the game leaves
-// black, around the caves and the cellars, is paper nobody has drawn on.
+// black, around the caves and the cellars, is paper nobody has drawn on. A wood is painted, not drawn: leaf by leaf in ink it was a scrawl.
 float4 inInk(float2 uv)      // a: how much of it is ink
 {
     static const float3 kLight = float3(0.30, 0.59, 0.11), kPaper = float3(0.93, 0.84, 0.66), kInk = float3(0.23, 0.145, 0.075);
@@ -1074,7 +1076,23 @@ float4 inInk(float2 uv)      // a: how much of it is ink
         all += calm * calm * mean;
         share += calm * calm;
     }
-    const float3 c = all / share;
+    // How much goes on around here, and how green it is: two rings of eight. Among leaves every step is another light; a wall or a roof has a calm side.
+    static const float2 kRing[16] = {float2(1.0000, 0.0000), float2(0.9239, 0.3827), float2(0.7071, 0.7071), float2(0.3827, 0.9239), float2(0.0000, 1.0000), float2(-0.3827, 0.9239), float2(-0.7071, 0.7071), float2(-0.9239, 0.3827), float2(-1.0000, 0.0000), float2(-0.9239, -0.3827), float2(-0.7071, -0.7071), float2(-0.3827, -0.9239), float2(-0.0000, -1.0000), float2(0.3827, -0.9239), float2(0.7071, -0.7071), float2(0.9239, -0.3827)};
+    float ring[16];
+    float3 around = 0.0;
+    [unroll] for (int i = 0; i < 16; ++i)
+    {
+        const float3 there = tex0.SampleLevel(samp0, clamp(uv + ((i & 1) != 0 ? 4.2 : 2.2) * texel * kRing[i], low, high), 0).rgb;
+        ring[i] = dot(there, kLight);
+        around += ((i & 1) != 0 ? 0.04 : 0.085) * there;
+    }
+    float busy = 0.0;
+    [unroll] for (int j = 0; j < 16; ++j)
+    {
+        busy += min(abs(ring[j] - ring[(j + 2) & 15]), 0.05) / 0.05 + ((j & 1) != 0 ? 0.0 : min(abs(ring[j] - ring[j + 1]), 0.05) / 0.05);
+    }
+    const float leaves = smoothstep(0.50, 0.78, busy / 24.0) * smoothstep(0.012, 0.045, around.g - 0.5 * (around.r + around.b));
+    const float3 c = lerp(all / share, around, 0.68 * leaves);
     const float light = dot(c, kLight);
     // At the picture's edge a quarter reaches less far: what it lacks is made up for, or the lines would end there.
     const float2 span = (min(uv + 1.25 * reach, high) - max(uv - 1.25 * reach, low)) / (2.5 * reach);
@@ -1083,7 +1101,7 @@ float4 inInk(float2 uv)      // a: how much of it is ink
     float3 wash = kPaper * min(0.40 + 1.15 * light, 1.02) + 0.62 * (c - light);
     wash = lerp(wash, float3(0.56, 0.68, 0.67) * (0.70 + 0.55 * light), 0.85 * water);
     const float brightest = max(max(lights.x, lights.y), max(lights.z, lights.w)), nothing = smoothstep(0.020, 0.006, brightest);
-    const float ink = max(0.92 * smoothstep(0.055, 0.19, length(slope)), 0.80 * smoothstep(0.17, 0.05, light)) * (1.0 - nothing);
+    const float ink = max(0.92 * smoothstep(0.055, 0.19, length(slope)) * (1.0 - 0.86 * leaves), 0.80 * smoothstep(0.17, 0.05, light) * (1.0 - 0.6 * leaves)) * (1.0 - nothing);
     return float4(saturate(lerp(lerp(wash, 0.80 * kPaper, nothing), kInk, ink)), ink);
 }
 #endif
@@ -1771,10 +1789,11 @@ LuceOut psLuce(VSOut i)
         const float stands = y + r.x * RELIEF_HEIGHT * unit;
         const bool leans = i.ground.z > (float)kind + 0.125 && i.went.y > 0.5;
         const float row = leans ? (i.went.y > 1.5 ? y : stands) + i.went.x : i.ground.x > 0.5 * LOWER ? stands + (i.ground.x - LOWER) : max(i.ground.x, stands);
-        const bool rocks = house && i.ground.w > 8191.5;    // WorldLight::kRocks, for the snow (luce.hlsl, imbiancaCosa): glass below zero
+        const bool foot = house && i.ground.w > 16383.5;    // WorldLight::kFoot (luce.hlsl, suolo)
+        const bool rocks = house && ((uint)(i.ground.w + 0.5) & 8192) != 0;    // WorldLight::kRocks, for the snow (luce.hlsl, imbiancaCosa): glass below zero
         float glass = kind == KIND_HOUSE ? saturate((r.y * 255.0 - 128.0) / 127.0) * (1.0 - i.glow) : house ? 0.0 : own;    // embers in a thing: the snow stays away
-        if (rocks && glass < 0.01)
-            glass = -1.0;
+        if ((rocks || foot) && glass < 0.01)
+            glass = !foot ? -1.0 : rocks ? -0.9 : -0.48;
         else if (kind == KIND_HOUSE_SHINES)
             glass = -0.45 * own;    // no window: what it gives off itself (luce.hlsl, suaLuce)
         o.relief = float4(n * (255.0 / 127.0) - 128.0 / 127.0, glass, solid);

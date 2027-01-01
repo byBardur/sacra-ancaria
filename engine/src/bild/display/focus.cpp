@@ -10,12 +10,17 @@
 #include "controller/input_mode.h"
 #include "controller/keys.h"
 #include "overlay/overlay.h"
+#include "render/film_clock.h"
 #include "render/frame_hooks.h"
 #include "render/world_map.h"
 #include "sacred/engine.h"
 #include "settings/config/ddraw.h"
 #include "settings/config/display.h"
 #include "ui/pointer.h"
+#include "ui/panels/arrange.h"
+#include "ui/panels/codex.h"
+#include "ui/panels/small_map.h"
+#include "ui/panels/steed.h"
 #include "ui/panels/panels.h"
 #include "log.h"
 #include "patch.h"
@@ -166,7 +171,7 @@ namespace
     {
         LARGE_INTEGER now = {};
         (g_origCounter ? g_origCounter : &QueryPerformanceCounter)(&now);
-        return now.QuadPart;
+        return FilmClock::counter(now.QuadPart);
     }
 
     BOOL WINAPI hookCounter(LARGE_INTEGER* now)
@@ -174,8 +179,9 @@ namespace
         const BOOL ok = g_origCounter(now);
         if (ok && now)
         {
+            const int64_t at = FilmClock::counter(now->QuadPart);
             std::scoped_lock lock(g_awayMutex);
-            now->QuadPart = (g_still ? std::min(now->QuadPart, g_since) : now->QuadPart) - g_lost;
+            now->QuadPart = (g_still ? std::min(at, g_since) : at) - g_lost;
         }
         return ok;
     }
@@ -390,7 +396,7 @@ namespace
         {
             return 0;
         }
-        if (message == WM_MOUSEWHEEL && (WorldMap::wheel(GET_WHEEL_DELTA_WPARAM(wParam)) || Zoom::wheel(GET_WHEEL_DELTA_WPARAM(wParam))))
+        if (message == WM_MOUSEWHEEL && (Panels::Arrange::wheel(GET_WHEEL_DELTA_WPARAM(wParam)) || Panels::Codex::wheel(GET_WHEEL_DELTA_WPARAM(wParam)) || Panels::Steed::wheel(GET_WHEEL_DELTA_WPARAM(wParam)) || Panels::SmallMap::wheel(GET_WHEEL_DELTA_WPARAM(wParam)) || WorldMap::wheel(GET_WHEEL_DELTA_WPARAM(wParam)) || Zoom::wheel(GET_WHEEL_DELTA_WPARAM(wParam))))
         {
             return 0;   // on the world map and over the world the wheel zooms
         }
@@ -430,7 +436,7 @@ namespace
         {
             return 0;   // SacredBild's own screen has the keyboard and mouse
         }
-        if (Panels::message(message, wParam, lParam))
+        if (Panels::Arrange::message(message, wParam, lParam) || Panels::message(message, wParam, lParam) || Panels::Codex::message(message, wParam, lParam) || Panels::Steed::message(message, wParam, lParam))
         {
             return 0;   // the search in the backpack has the keys
         }

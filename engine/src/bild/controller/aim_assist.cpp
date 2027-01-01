@@ -138,6 +138,19 @@ void AimAssist::install()
     Patch::hook(g_origPick, Addr::worldPick, &hookPick, "worldPick");
 }
 
+bool AimAssist::ready()
+{
+    return g_origPick != nullptr;
+}
+
+uint32_t AimAssist::at(int x, int y)
+{
+    cWorldView* const view = worldView();
+    const uint32_t id = view && g_origPick ? g_origPick(view, nullptr, x, y, 0, nullptr) : 0;
+    cCreature* const hero = heroCreature();
+    return hero && id == hero->id ? 0 : id;
+}
+
 bool AimAssist::hostile(uint32_t id)
 {
     return isEnemy(heroCreature(), creatureOf(id));
@@ -248,7 +261,7 @@ void AimAssist::list(Kind kind, float range, std::vector<Target>& out)
         const float vx = e.centerX() - hx, vy = e.centerY() - hy;
         if (vx * vx + vy * vy <= range * range && isEnemy(hero, creatureOf(e.id)) == (kind == Kind::Enemy))
         {
-            out.push_back({e.id, e.centerX(), e.centerY()});
+            out.push_back({e.id, e.centerX(), e.centerY(), static_cast<float>(e.width), static_cast<float>(e.height)});
         }
         return true;
     });

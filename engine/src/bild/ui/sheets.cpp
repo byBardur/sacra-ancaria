@@ -289,6 +289,7 @@ namespace
 
     std::mutex g_lock;                      // of what follows, up to the presenting thread's
     uint32_t g_held = 0;
+    bool g_fresh = false;                   // some of them have not been put together yet
     double g_seen = -100.0;                 // when the map was last drawn
     float g_mapX = 0.0f, g_mapY = 0.0f, g_scale = 1.0f;
     int g_up = -1;                          // the one the pointer is on
@@ -298,7 +299,7 @@ namespace
     struct Shown
     {
         nvrhi::TextureHandle texture;
-        int side = 0, room = 0;             // of the sheet itself, of what is around it
+        int side = 0;                       // the size it was last asked for in, 0: none
         std::shared_ptr<Letters::Picture> comes;        // being put together
         std::shared_ptr<std::atomic<bool>> done;
         double left = 0.0;                  // when it was last shown
@@ -321,11 +322,12 @@ namespace
         return out;
     }
 
-    // The middle of the k-th of so many at the edge.
+    // The middle of the k-th of so many at the edge. More than find room there lie one over the other, each a little lower.
     void placeOf(int k, int count, float height, float& x, float& y)
     {
+        const float apart = std::min(kApart, (1.0f - kSmall - kEdge) / static_cast<float>(std::max(count - 1, 1)));
         x = (kEdge + 0.5f * kSmall) * height;
-        y = height * (0.5f + kApart * (static_cast<float>(k) - 0.5f * static_cast<float>(count - 1)));
+        y = height * (0.5f + apart * (static_cast<float>(k) - 0.5f * static_cast<float>(count - 1)));
     }
 
     float largeOf(float width, float height) { return std::floor(std::min(kLarge * height, kLargeWide * width)); }
@@ -341,14 +343,13 @@ namespace
             {
                 DDrawRhi::Context::forget(s.texture);
             }
-            s.texture = Letters::texture(*s.comes, "sheet");
-            s.side = s.comes->width - 2 * s.comes->room;
-            s.room = s.comes->room;
+            s.texture = s.comes->pixels.empty() ? nullptr : Letters::texture(*s.comes, "sheet");
             s.comes = nullptr;
             s.done = nullptr;
         }
-        if (!s.done && (!s.texture || s.side != side) && side >= 16)
+        if (!s.done && s.side != side && side >= 16)
         {
+            s.side = side;
             s.comes = std::make_shared<Letters::Picture>();
             s.done = std::make_shared<std::atomic<bool>>(false);
             std::thread([picture = s.comes, done = s.done, number, side, degrees] {
@@ -375,9 +376,52 @@ const std::vector<Sheets::Place>& Sheets::places()
     return book().places;
 }
 
+Letters::Picture Sheets::ink(int number, int side, int across)
+{
+    const Book& b = book();
+    const int all = static_cast<int>(b.places.size()), first = std::max(number, 0), last = number < 0 ? all : number + 1;
+    Letters::Picture p;
+    if (!all || last > all || side < 16 || side > 2048 || across < 1)
+    {
+        return p;
+    }
+    const int n = static_cast<int>(b.side), rows = number < 0 ? (all + across - 1) / across : 1;
+    p.width = side * (number < 0 ? across : 1);
+    p.height = side * rows;
+    p.pixels.assign(static_cast<size_t>(p.width) * p.height, 0x002B1B11u);
+    std::vector<uint8_t> drawn(static_cast<size_t>(n) * n);
+    for (int k = first; k < last; ++k)
+    {
+        if (!unpack(b.sheets[static_cast<size_t>(k)], drawn))
+        {
+            LOG("Sheets: {} could not be read", k);
+            continue;
+        }
+        const std::vector<float> ink = resize(n, side, [&](int x, int y) { return static_cast<float>(drawn[static_cast<size_t>(y) * n + x] >> 4) / 15.0f; });
+        const std::vector<float> cross = resize(n, side, [&](int x, int y) { return static_cast<float>(drawn[static_cast<size_t>(y) * n + x] & 15) / 15.0f; });
+        const int left = (k - first) % across * side, top = (k - first) / across * side;
+        for (int y = 0; y < side; ++y)
+        {
+            for (int x = 0; x < side; ++x)
+            {
+                // The cross over the ink, as on the sheets at the map.
+                const size_t from = static_cast<size_t>(y) * side + x;
+                // Small, its lines are thinner than a pixel: a little more ink keeps them.
+                const auto strong = [&](float v) { return side < 300 ? 1.0f - (1.0f - v) * (1.0f - v) : v; };
+                const float i = 0.93f * strong(ink[from]), c = 0.88f * strong(cross[from]), a = i + c - i * c, red = a > 0.0f ? c / a : 0.0f;
+                const auto byte = [](float v) { return static_cast<uint32_t>(std::lround(255.0f * std::clamp(v, 0.0f, 1.0f))); };
+                p.pixels[(static_cast<size_t>(top) + y) * p.width + left + x] = byte(a) << 24 | byte(0.17f + red * (0.47f - 0.17f)) << 16 |
+                    byte(0.105f + red * (0.10f - 0.105f)) << 8 | byte(0.065f + red * (0.055f - 0.065f));
+            }
+        }
+    }
+    return p;
+}
+
 void Sheets::hold(uint32_t those)
 {
     std::scoped_lock lock(g_lock);
+    g_fresh = g_fresh || (those & ~g_held);
     g_held = those;
 }
 
@@ -444,7 +488,7 @@ bool Sheets::leads(float& mapX, float& mapY, UiCanvas::Bounds& into)
 bool Sheets::pending()
 {
     std::scoped_lock lock(g_lock);
-    return g_held && seconds() - g_seen < 3.0 * kStale;       // a little longer than it is open: what was large is given back
+    return g_held && (g_fresh || seconds() - g_seen < 3.0 * kStale);      // a little longer than it is open: what was large is given back
 }
 
 void Sheets::drawRhi(nvrhi::ITexture* target)
@@ -470,17 +514,34 @@ void Sheets::drawRhi(nvrhi::ITexture* target)
     const double dt = std::clamp(now - g_last, 0.0, 0.1);
     g_last = now;
     const std::vector<int> all = those(held);
+    const int side = static_cast<int>(kSmall * height);
     if (!open || all.empty())
     {
         // Closed: what is large is not kept.
         for (Shown& s : g_large)
         {
             s.up = 0.0f;
+            if (s.done && s.done->load())
+            {
+                s.comes = nullptr;
+                s.done = nullptr;
+                s.side = 0;
+            }
             give(s);
+        }
+        // Those at the edge are put together one after the other before he opens it: the first time they would take seconds to come.
+        const auto next = std::ranges::find_if(all, [&](int i) { return g_small[i].done || g_small[i].side != side; });
+        if (next != all.end())
+        {
+            get(g_small[*next], *next, side, kTurns[*next % std::size(kTurns)], now);
+        }
+        else
+        {
+            std::scoped_lock lock(g_lock);
+            g_fresh = g_fresh && held != g_held;
         }
         return;
     }
-    const int side = static_cast<int>(kSmall * height);
     for (size_t k = 0; k < all.size(); ++k)
     {
         Shown& s = g_small[all[k]];

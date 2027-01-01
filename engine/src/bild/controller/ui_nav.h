@@ -92,6 +92,9 @@ namespace UiNav
 
     // An NPC dialog with answers is open (a popup whose answers are set); Enter picks the first.
     bool npcDialogOpen();
+    // Once a frame. The game leaves somebody's words on the screen when a savegame is loaded meanwhile, and the answer went to whoever has his number in the
+    // other world: they go with the world they were said in.
+    void dropOldDialog();
     // The screen point of the open NPC dialog's answer `index` (0..3), to click it; false if it has none there.
     bool npcAnswer(int index, float& outX, float& outY);
     bool npcAnswerRect(int index, Rect& out);

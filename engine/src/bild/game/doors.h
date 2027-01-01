@@ -11,4 +11,5 @@ namespace Doors
     bool wanted();      // the setting, or without one: in Sacra Ancaria
     void install();     // in no Patch transaction: nothing is changed
     void frame();       // once a frame of the world, as soon as the game has drawn it, on its thread
+    bool endsAt(int column, int row);       // the chest at the far end of one of these rooms stands there
 }

@@ -17,6 +17,7 @@ namespace Idlers
     void install();                                 // granny.dll's functions; in the caller's Patch transaction, after GpuSkin's
     void drawn(const Sacred::cObject* object);      // WorldLight's hook of the models: this one is being drawn now, nullptr: no longer
     void noted(const uint8_t* skeleton);            // GpuSkin: a skeleton is being drawn
+    bool grip(IdleMoves::Vec& at);                  // where the hero who fishes has his right palm, in the world; false: nobody does
     void before(double seconds);                    // the advance is asked for, that far on (the thread that draws; nothing is being posed)
 
     // Around the posing of a skeleton, on whatever thread does it: the bones as they are to be, and then as the animation left them.

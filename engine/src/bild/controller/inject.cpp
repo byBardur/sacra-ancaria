@@ -1,11 +1,18 @@
 #include "inject.h"
 #include "gear_nav.h"
+#include "ui/panels/arrange.h"
+#include "ui/panels/codex.h"
+#include "ui/panels/small_map.h"
+#include "ui/panels/steed.h"
 #include "display/zoom.h"
 #include "render/world_map.h"
 
 #include <atomic>
 #include <cstdint>
 #include <initializer_list>
+#include <mutex>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -15,6 +22,9 @@ namespace
 
     std::atomic<HWND> g_window{nullptr};
     std::atomic<uint8_t> g_held[256] = {};
+    std::atomic<DWORD> g_presents{0};           // the thread that presented last
+    std::mutex g_waitLock;
+    std::vector<std::pair<void (*)(void*), void*>> g_waiting;       // call's, handled by the window and not run yet
 
     void post(UINT message, WPARAM wParam, LPARAM lParam)
     {
@@ -118,6 +128,20 @@ void Inject::call(void (*fn)(void*), void* context)
     post(kCallMessage, reinterpret_cast<WPARAM>(fn), reinterpret_cast<LPARAM>(context));
 }
 
+void Inject::onFrame()
+{
+    g_presents = GetCurrentThreadId();
+    std::vector<std::pair<void (*)(void*), void*>> now;
+    {
+        std::scoped_lock lock(g_waitLock);
+        now.swap(g_waiting);
+    }
+    for (const auto& [fn, context] : now)
+    {
+        fn(context);
+    }
+}
+
 void Inject::releaseAll()
 {
     for (int vk : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON})
@@ -174,6 +198,11 @@ bool Inject::unwrap(HWND window, UINT message, WPARAM wParam, LPARAM lParam, WND
     case kKeyMessage:
     {
         const bool down = (static_cast<uint32_t>(lParam) & (1u << 31)) == 0;
+        if (Panels::Arrange::message(down ? WM_KEYDOWN : WM_KEYUP, wParam, lParam) || Panels::Codex::message(down ? WM_KEYDOWN : WM_KEYUP, wParam, lParam) || Panels::Steed::message(down ? WM_KEYDOWN : WM_KEYUP, wParam, lParam))
+        {
+            result = 0;
+            return true;
+        }
         result = CallWindowProcA(game, window, down ? WM_KEYDOWN : WM_KEYUP, wParam, lParam);
         char c = 0;
         if (down && translated(static_cast<int>(wParam), lParam, c))
@@ -193,7 +222,7 @@ bool Inject::unwrap(HWND window, UINT message, WPARAM wParam, LPARAM lParam, WND
         {
             // The controller's wheel (right stick) scrolls a mod's widget under the cursor first (Sacred Gear).
             const SHORT delta = static_cast<SHORT>(HIWORD(static_cast<DWORD>(lParam)));
-            if (GearNav::wheel(delta) || WorldMap::wheel(delta) || Zoom::wheel(delta))
+            if (GearNav::wheel(delta) || Panels::Arrange::wheel(delta) || Panels::Codex::wheel(delta) || Panels::Steed::wheel(delta) || Panels::SmallMap::wheel(delta) || WorldMap::wheel(delta) || Zoom::wheel(delta))
             {
                 result = 0;
                 return true;
@@ -205,9 +234,21 @@ bool Inject::unwrap(HWND window, UINT message, WPARAM wParam, LPARAM lParam, WND
         return true;
     }
     case kCallMessage:
-        reinterpret_cast<void (*)(void*)>(wParam)(reinterpret_cast<void*>(lParam));
+    {
+        const auto fn = reinterpret_cast<void (*)(void*)>(wParam);
+        const auto context = reinterpret_cast<void*>(lParam);
+        if (const DWORD presents = g_presents; presents && presents != GetCurrentThreadId())
+        {
+            std::scoped_lock lock(g_waitLock);
+            g_waiting.emplace_back(fn, context);
+        }
+        else
+        {
+            fn(context);
+        }
         result = 0;
         return true;
+    }
     default:
         return false;
     }

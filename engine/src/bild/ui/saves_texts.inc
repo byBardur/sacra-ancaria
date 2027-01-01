@@ -52,4 +52,10 @@
         {"Save as a new one", "Salva come nuova", "Als neuen speichern", "Nouvelle sauvegarde", "Guardar como nueva", "Zapisz jako nowy", "Mentés újként", "Сохранить как новое", "Uložit jako novou", "Salvar como novo", "新しく保存"},
         // OldGoes
         {"The old one goes into the recycle bin.", "Quella vecchia finisce nel cestino.", "Der alte kommt in den Papierkorb.", "L'ancienne ira dans la corbeille.", "La anterior irá a la papelera de reciclaje.", "Stary trafi do kosza.", "A régi a lomtárba kerül.", "Старое попадёт в корзину.", "Stará skončí v koši.", "O antigo vai para a lixeira.", "古いセーブはごみ箱に移動します。"},
+        // Played
+        {"{} played", "{} di gioco", "{} gespielt", "{} de jeu", "{} de juego", "{} gry", "{} játék", "{} игры", "{} hraní", "{} de jogo", "プレイ時間 {}"},
+        // Hours
+        {"{} h", "{} h", "{} h", "{} h", "{} h", "{} h", "{} óra", "{} ч", "{} h", "{} h", "{}時間"},
+        // Minutes
+        {"{} min", "{} min", "{} min", "{} min", "{} min", "{} min", "{} perc", "{} мин", "{} min", "{} min", "{}分"},
     };

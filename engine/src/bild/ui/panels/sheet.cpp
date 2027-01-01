@@ -239,6 +239,10 @@ namespace Panels
         line(source.word(Game::Hit), hero->hit, 1, 2);
         line(Words::of(Word::Arts), hero->arts, 0, 3);
         line(source.word(Game::Gold), hero->gold >= 0 ? std::to_wstring(hero->gold) : std::wstring(), 1, 3);
+        if (hero->gold > 0)
+        {
+            Zones::add(Spot::Gold, 0, 2118.0f, rowAt(3) - 1.0f, 224.0f, at.line);
+        }
         const Piece kind = damageKind(source);
         const auto mark = [&](std::wstring_view word, std::wstring_view value, int n) {
             // Where word and value leave the room for it.

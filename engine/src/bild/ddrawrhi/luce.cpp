@@ -86,7 +86,7 @@ namespace DDrawRhi::Luce
 #define LUCE_CODE(n) {#n, kLuce##n##Dxil, sizeof(kLuce##n##Dxil), kLuce##n##Spirv, sizeof(kLuce##n##Spirv)}
         const Code kCode[] = {
             LUCE_CODE(Chiaro), LUCE_CODE(Quota), LUCE_CODE(Prepara), LUCE_CODE(Tinta), LUCE_CODE(OmbraSole),
-            LUCE_CODE(SfumaOmbra), LUCE_CODE(OmbraLampada), LUCE_CODE(Maschere), LUCE_CODE(Riduci), LUCE_CODE(Sfoca),
+            LUCE_CODE(SfumaOmbra), LUCE_CODE(OmbraLampada), LUCE_CODE(Maschere), LUCE_CODE(Riduci), LUCE_CODE(Rogo), LUCE_CODE(Sfoca),
             LUCE_CODE(Illumina), LUCE_CODE(Acqua), LUCE_CODE(Accumula), LUCE_CODE(Aria), LUCE_CODE(Fumo), LUCE_CODE(Lucciole), LUCE_CODE(Farfalle), LUCE_CODE(Finale), LUCE_CODE(Case), LUCE_CODE(Stanze), LUCE_CODE(Dintorni), LUCE_CODE(Radice),
             LUCE_CODE(AccumulaR), LUCE_CODE(Vista), LUCE_CODE(Posa), LUCE_CODE(FinaleH), LUCE_CODE(Fasce), LUCE_CODE(Riquadri), LUCE_CODE(Larga), LUCE_CODE(Specchi), LUCE_CODE(Varchi), LUCE_CODE(Dietro), LUCE_CODE(Bagliore), LUCE_CODE(SfocaOltre), LUCE_CODE(SfocaGiu), LUCE_CODE(Quarto), LUCE_CODE(Volta), LUCE_CODE(SfumaVolta), LUCE_CODE(Rimbalza), LUCE_CODE(SfumaRimbalzo),
             // For weak cards (lighter()).
@@ -757,16 +757,18 @@ namespace DDrawRhi::Luce
             }
             blur(When::Fire, f[2], fT[2], f[2], everywhere(3), 1.8f);
             blur(When::Fire, f[4], fT[4], f[4], everywhere(5), 2.2f);
+            add(When::Fire, "Rogo", {f[4]}, {{0, fT[4]}}, everywhere(5));       // and in a how much of a great fire is near
+            const nvrhi::TextureHandle fires32 = fT[4];
             // From here on the picture alone; from Accumula on the finished one.
             const Area inside = whole(scene1), all = whole(g.out);
             // Which lamps and open doors reach each square of 16 pixels, and of every lamp what is the same everywhere (luce.hlsl's Riquadri).
             nvrhi::TextureHandle squareLamps = sized((pw + 15) / 16, 2 * ((ph + 15) / 16), F::RGBA32_UINT, "luce squares", 1), lampLight = sized(kLamps, 2, F::RGBA32_FLOAT, "luce lamp light", 1);
-            add(When::AnyLamp, "Riquadri", {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, f[4], nullptr, lamps}, {{0, lampLight}, {8, squareLamps}},
+            add(When::AnyLamp, "Riquadri", {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, fires32, nullptr, lamps}, {{0, lampLight}, {8, squareLamps}},
                 Area{Zone::Picture, 0, 0, std::max((pw + 15) / 16, kLamps), (ph + 15) / 16});
             // The light the ground throws back at what stands on it, of the last picture: squares of 16 pixels (8 high), 32, 64 and 128 of it (luce.hlsl's Rimbalza).
             const uint32_t across = (pw + 2 * kBounce - 1) / kBounce * 8, down = (ph + kBounce - 1) / (kBounce / 2) * 8;
             nvrhi::TextureHandle lit = sized(across, down * 3 / 2, F::RGBA16_FLOAT, "luce ground lit", 1), bounce = sized(across, down * 3 / 2, F::RGBA16_FLOAT, "luce bounce", 1);
-            add(When::Always, "Illumina", {om, m[1], m[2], m[3], bounce, g.lampShadows, squareLamps, f[2], f[4], lampLight, lamps, foot, g.relief, sky2 ? sky2 : om},
+            add(When::Always, "Illumina", {om, m[1], m[2], m[3], bounce, g.lampShadows, squareLamps, f[2], fires32, lampLight, lamps, foot, g.relief, sky2 ? sky2 : om},
                 {{0, scene1}, {1, light}}, inside);
             if (g.bounce > 0.0f || g.listing)
             {
@@ -803,12 +805,12 @@ namespace DDrawRhi::Luce
                 {
                     const When when = i ? When::Odd : When::Even;
                     add(when, smaller ? "AccumulaR" : "Accumula", {scene2, g.past[i], g.shape, nullptr, g.relief, nullptr, nullptr, g.fire, g.shape}, {{0, g.past[1 - i]}, {2, g.moving}}, all);
-                    add(when, "Aria", {g.past[1 - i], m[1], nullptr, om, g.relief, nullptr, squareLamps, g.fire, g.shape, lampLight, lamps}, {{0, g.scene}}, all, packed);
+                    add(when, "Aria", {g.past[1 - i], m[1], fires32, om, g.relief, nullptr, squareLamps, g.fire, g.shape, lampLight, lamps}, {{0, g.scene}}, all, packed);
                 }
             }
             else
             {
-                add(When::Always, "Aria", {scene2, m[1], nullptr, om, g.relief, nullptr, squareLamps, g.fire, g.shape, lampLight, lamps}, {{0, g.scene}}, all);
+                add(When::Always, "Aria", {scene2, m[1], fires32, om, g.relief, nullptr, squareLamps, g.fire, g.shape, lampLight, lamps}, {{0, g.scene}}, all);
             }
             copied(When::CopySmoke, g.scene, g.sceneCopy);
             add(When::Smoke, "Fumo", {g.sceneCopy, tint, l[4]}, {{0, g.scene}}, {});
@@ -839,13 +841,13 @@ namespace DDrawRhi::Luce
             if (g.most > 0.0f)
             {
                 g.beyond = shown(F::R11G11B10_FLOAT, "luce beyond white", 0);
-                add(When::Always, "FinaleH", {g.scene, bT, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, f[4]}, {{4, g.out}, {1, g.beyond}}, all);
+                add(When::Always, "FinaleH", {g.scene, bT, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, fires32}, {{4, g.out}, {1, g.beyond}}, all);
             }
             else
             {
                 add(When::Always, "Finale", {g.scene, bT}, {{4, g.out}}, all);
             }
-            add(When::Look, "Vista", {om, closed, g2, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, lamps}, {{4, g.out}}, all);
+            add(When::Look, "Vista", {om, closed, g2, nullptr, nullptr, nullptr, nullptr, g.fire, nullptr, nullptr, lamps}, {{4, g.out}}, all);
             if (!ok)
             {
                 LOG("Luce: its passes could not be prepared");
@@ -1312,7 +1314,7 @@ namespace DDrawRhi::Luce
             for (uint32_t i = 0; i < count; ++i)
             {
                 const Puff& p = v.puff[i];
-                if (g.lighter && p.kind >= 7.0f)
+                if (g.lighter && p.kind >= 7.0f && p.kind < 9.5f)
                 {
                     c.box[i] = {};          // no leaves on a weak card: they would have the whole picture copied
                     continue;
@@ -1323,7 +1325,12 @@ namespace DDrawRhi::Luce
                 const float side = 1.25f * p.leans * tall;
                 const auto to = [larger](float x, int most) { return std::clamp(static_cast<int>(std::floor(x * larger)), 0, most); };
                 Box& b = c.box[i];
-                if (p.kind > 8.5f)
+                if (p.kind > 9.5f)
+                {
+                    b = {to(p.x - 2.1f * p.width, w) & ~7, to(p.row - 5.2f * p.width, h) & ~7, std::min((to(p.x + 2.1f * p.width, w) + 8) & ~7, w),
+                        std::min((to(p.row + 1.05f * p.width, h) + 8) & ~7, h)};
+                }
+                else if (p.kind > 8.5f)
                 {
                     const float around = 12.0f * v.art, up = p.leans + 0.5f * p.row, down = 0.5f * p.row + 0.36f * p.width;
                     b = {to(p.x - p.row - around, w) & ~7, to(p.y - up - around, h) & ~7, std::min((to(p.x + p.width + p.row + around, w) + 8) & ~7, w),

@@ -184,7 +184,8 @@ namespace
     {
         bool snow = false, cold = false, dust = false, sand = false, drawing = false, found = false;
         bool held = false;              // the prints were put there (add): they stay
-        uint32_t frame = 0, id = 0, logged = 0, told = 0;
+        uint32_t frame = 0, id = 0, type = 0, logged = 0, told = 0;
+        double clock = 0.0;             // the seconds that passed
         const Mounts::Kind* kind = nullptr;     // of the one that is drawn, when it is a mount of ours
         float passed = 0.0f, wet = 0.0f;
         double filled = 0.0;            // goes on by 1 while the snow fills a print
@@ -345,6 +346,7 @@ void Footprints::frame(bool snow, bool cold, bool dust, bool sand, float wet, fl
         passed = 0.0f;
     }
     g.passed = passed;
+    g.clock += passed;
     g.filled += static_cast<double>(passed) * fills;
     if (g.frame % 4096 == 0)
     {
@@ -358,8 +360,9 @@ void Footprints::frame(bool snow, bool cold, bool dust, bool sand, float wet, fl
 
 void Footprints::begin(uint32_t id, uint32_t type)
 {
+    g.type = type;
     g.kind = Mounts::of(type);
-    g.drawing = (g.snow || g.sand || g.cold || g.dust || Config::render.brush || (g.kind && Mounts::heard())) && id != 0;
+    g.drawing = (Config::debug.feet || g.snow || g.sand || g.cold || g.dust || Config::render.brush || (g.kind && Mounts::heard())) && id != 0;
     g.found = false;
     g.id = id;
 }
@@ -598,9 +601,46 @@ namespace
     }
 }
 
+namespace
+{
+    // [Debug] Feet: one line of numbers for each that is drawn.
+    void note(const Footprints::Place& place)
+    {
+        static FILE* file = nullptr;
+        static bool tried = false;
+        if (!tried)
+        {
+            tried = true;
+            CreateDirectoryW(L"Capture", nullptr);
+            _wfopen_s(&file, L"Capture\\feet.bin", L"wb");
+        }
+        if (!file)
+        {
+            return;
+        }
+        float line[30] = {static_cast<float>(g.frame), static_cast<float>(g.id & 0xFFFFF), static_cast<float>(g.type), static_cast<float>(g.clock), static_cast<float>(place.x), static_cast<float>(place.y)};
+        for (int l = 0; l < 4; ++l)
+        {
+            for (int k = 0; k < 2 && g.pose.has[l]; ++k)
+            {
+                const float (&at)[3] = k ? g.pose.tip[l] : g.pose.ankle[l];
+                float* const to = line + 6 + (2 * l + k) * 3;
+                to[0] = static_cast<float>(place.left + static_cast<double>(at[0]) * place.across - place.x);
+                to[1] = static_cast<float>(place.top + static_cast<double>(at[1]) * place.down - static_cast<double>(place.ground) * place.up - place.y);
+                to[2] = (at[2] - place.ground) * static_cast<float>(place.up);
+            }
+        }
+        fwrite(line, sizeof(line), 1, file);
+    }
+}
+
 void Footprints::end(const Place& place, float takes, float painted)
 {
     g.drawing = g.found = false;
+    if (Config::debug.feet)
+    {
+        note(place);
+    }
     if (!place.roofed)
     {
         // Where its feet are on the picture: on a hill that is higher than where the game says it is.

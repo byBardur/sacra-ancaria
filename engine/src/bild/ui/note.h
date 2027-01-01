@@ -9,8 +9,9 @@ namespace nvrhi
 // shadow, and it takes neither the mouse nor the keyboard (Overlay::open does). Only with [DDraw] Backend=nvrhi.
 namespace Note
 {
-    // UTF-8, any thread. `aside`: a second line in smaller letters; `stays`: seconds. The next one takes the place of the last.
-    void show(const char* text, const char* aside = "", float stays = 2.1f);
+    constexpr float kTop = 0.125f, kBelowTheGames = 0.264f;     // of the picture's height: below what stands at the top; below the game's own large line
+    // UTF-8, any thread. `aside`: a second line in smaller letters; `stays`: seconds; `high`: where it begins. The next one takes the place of the last.
+    void show(const char* text, const char* aside = "", float stays = 2.1f, float high = kTop);
     bool pending();
     // The overlay, into the frame about to be shown (DDrawRhi::Context lock held).
     void drawRhi(nvrhi::ITexture* target);

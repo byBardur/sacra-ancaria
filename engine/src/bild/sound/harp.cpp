@@ -35,11 +35,13 @@ namespace
         using Allocate = void*(__stdcall*)(void* driver);
         using Of = void(__stdcall*)(void* sample);
         using File = int32_t(__stdcall*)(void* sample, const void* image, int32_t block);
+        using Named = int32_t(__stdcall*)(void* sample, const char* suffix, const void* image, int32_t size, int32_t block);
         using Status = uint32_t(__stdcall*)(void* sample);
         using VolumePan = void(__stdcall*)(void* sample, float volume, float pan);
         Allocate allocate = of<Allocate>("_AIL_allocate_sample_handle@4");
         Of init = of<Of>("_AIL_init_sample@4"), start = of<Of>("_AIL_start_sample@4"), end = of<Of>("_AIL_end_sample@4"), release = of<Of>("_AIL_release_sample_handle@4");
         File file = of<File>("_AIL_set_sample_file@12");
+        Named named = of<Named>("_AIL_set_named_sample_file@20");       // mssmp3.asi reads it, as it does the game's own music
         Status status = of<Status>("_AIL_sample_status@4");
         VolumePan volume = of<VolumePan>("_AIL_set_sample_volume_pan@12");
         bool all = allocate && init && start && end && release && file && status && volume;
@@ -54,6 +56,8 @@ namespace
     struct Tune
     {
         std::vector<char> wave;
+        bool song = false;                              // an MP3
+        double lasts = kEnds;                           // the game's music comes back then
         std::atomic<int> state{0};                      // 1: it has been read, -1: it is not to be had
     };
 
@@ -107,6 +111,19 @@ namespace
         g.tune.reset();                                 // what is still being read holds it until then
     }
 
+    void begin(bool song, double lasts, const std::wstring& file)
+    {
+        silence();
+        g.tune = std::make_shared<Tune>();
+        g.tune->song = song;
+        g.tune->lasts = lasts;
+        g.goes = false;
+        g.here = 1.0f;
+        g.volume = 0.0f;
+        g.told = g.since = seconds();
+        std::thread(read, g.tune, DDrawRhi::Anc::path(file.c_str(), nullptr)).detach();
+    }
+
     void music(cMSS* sound, bool plays, double now, float passed)
     {
         g.less = std::clamp(g.less + (plays ? passed / kLessIn : -passed / kBackIn), 0.0f, 1.0f);
@@ -135,13 +152,12 @@ namespace
 
 void Harp::play(int tune)
 {
-    silence();
-    g.tune = std::make_shared<Tune>();
-    g.goes = false;
-    g.here = 1.0f;
-    g.volume = 0.0f;
-    g.told = g.since = seconds();
-    std::thread(read, g.tune, DDrawRhi::Anc::path((L"suono\\arpa" + std::to_wstring(std::clamp(tune, 1, kTunes)) + L".wav").c_str(), nullptr)).detach();
+    begin(false, kEnds, L"suono\\arpa" + std::to_wstring(std::clamp(tune, 1, kTunes)) + L".wav");
+}
+
+void Harp::sing(const wchar_t* file, double lasts)
+{
+    begin(true, std::max(lasts - 1.0, 1.0), std::wstring(L"canti\\") + file);
 }
 
 void Harp::heard(float volume, float pan)
@@ -181,7 +197,9 @@ void Harp::onFrame()
         if (g.sample)
         {
             miles().init(g.sample);
-            const bool read = miles().file(g.sample, g.tune->wave.data(), 0) != 0;
+            const std::vector<char>& wave = g.tune->wave;
+            const bool read = g.tune->song ? miles().named && miles().named(g.sample, ".mp3", wave.data(), static_cast<int32_t>(wave.size()), 0) != 0
+                                           : miles().file(g.sample, wave.data(), 0) != 0;
             if (read)
             {
                 miles().volume(g.sample, 0.0f, g.pan);
@@ -189,7 +207,7 @@ void Harp::onFrame()
                 g.since = now;
                 g.set = -1.0f;
             }
-            LOG("Harp: {}", read ? "plays" : "the library can't read the tune");
+            LOG("Harp: {}", read ? (g.tune && g.tune->song ? "a song" : "plays") : "the library can't read the tune");
         }
         if (!g.sample || miles().status(g.sample) != kPlaying)
         {
@@ -212,5 +230,5 @@ void Harp::onFrame()
             silence();
         }
     }
-    music(sound, g.sample && !g.goes && now - g.since < kEnds, now, passed);
+    music(sound, g.sample && !g.goes && now - g.since < (g.tune ? g.tune->lasts : kEnds), now, passed);
 }

@@ -22,7 +22,8 @@ namespace
     constexpr uint8_t kVersion = 0x1B;                      // the game loads no other (ENG 0071CD8E)
     constexpr size_t kNetwork = 0x2C;                       // not 0: a network game's, which the game lists only there (ENG 0071E950)
     constexpr uint32_t kName = 0x83, kPicture = 0x93, kHero = 0xC3, kMostParts = 4096;
-    constexpr int kFirstDay[3] = {1370, 2, 14};             // every hero's
+    constexpr int kFirstDay[3] = {1370, 2, 14}, kFirstHour = 8, kYears = 10;    // every hero's
+    constexpr int kDayTakes = 60;                           // minutes at the game
     constexpr const char* kAutomatic[] = {"Autosave", "Salvataggio automatico", "Automatisch gespeichert", "Sauvegarde automatique", "Guardado autom\xE1tico",
         "Autosave", "Autosave", "Autosave", "Autosave", "Salvamento autom\xE1tico", "Autosave"};
     constexpr size_t kStay = 3;                             // of a hero's automatic ones
@@ -88,9 +89,10 @@ namespace
         s.loads = head[3] == kVersion;
         const uint32_t parts = values<uint32_t, 1>(head + 4)[0];
         s.kind = values<uint32_t, 1>(head + 0x14)[0];
-        if (const auto d = values<int32_t, 3>(head + 0x48); d[0] == kFirstDay[0] || d[0] == kFirstDay[0] + 1)
+        if (const auto d = values<int32_t, 5>(head + 0x48); d[0] >= kFirstDay[0] && d[0] < kFirstDay[0] + kYears)
         {
             s.day = static_cast<int>(days(d[0], d[1], d[2]) - days(kFirstDay[0], kFirstDay[1], kFirstDay[2])) + 1;
+            s.played = std::max(((s.day - 1) * 1440 + (d[3] - kFirstHour) * 60 + d[4]) * kDayTakes / 1440, 0);
         }
         const auto t = values<int32_t, 8>(head + 0x5C);
         const SYSTEMTIME when = {static_cast<WORD>(t[0]), static_cast<WORD>(t[1]), 0, static_cast<WORD>(t[2]), static_cast<WORD>(t[4]), static_cast<WORD>(t[5]),
@@ -160,6 +162,48 @@ namespace
         char name[32];
         std::snprintf(name, sizeof(name), "GAME%02u.PAK", number);
         return folder() + name;
+    }
+
+    bool toTheBin(const std::string& file)
+    {
+        char full[MAX_PATH + 2] = {};               // two zeros at the end
+        // Longer than MAX_PATH it is left empty, and nobody should ask Windows to delete that.
+        if (const DWORD n = GetFullPathNameA(file.c_str(), MAX_PATH, full, nullptr); !n || n >= MAX_PATH)
+        {
+            return false;
+        }
+        SetFileAttributesA(full, FILE_ATTRIBUTE_NORMAL);
+        SHFILEOPSTRUCTA what = {};
+        what.wFunc = FO_DELETE;
+        what.pFrom = full;
+        what.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+        int failed = 0;
+        bool gone = false;
+        for (int i = 0; !gone && i < 5; ++i)        // whoever reads the list, or a virus scanner, may hold it for a moment
+        {
+            Sleep(i ? 100 : 0);
+            failed = SHFileOperationA(&what);
+            gone = GetFileAttributesA(full) == INVALID_FILE_ATTRIBUTES;
+        }
+        LOG("Savegames: {} {} ({})", file.substr(file.find_last_of("\\/") + 1), gone ? "is in the recycle bin" : "could not be deleted", failed);
+        return gone;
+    }
+
+    // The recycle bin wants COM, which not every thread has.
+    void aside(std::string file, std::function<void(bool)> then)
+    {
+        std::thread([file = std::move(file), then = std::move(then)] {
+            const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE));
+            const bool gone = toTheBin(file);
+            if (com)
+            {
+                CoUninitialize();
+            }
+            if (then)
+            {
+                then(gone);
+            }
+        }).detach();
     }
 }
 
@@ -286,44 +330,13 @@ bool Savegames::written(uint32_t number, uint64_t since)
     return data.nFileSizeLow >= last[1] + (begins[0] == kPacked ? 32 + begins[1] : last[2]);
 }
 
-void Savegames::eraseAside(uint32_t number, std::function<void(bool)> then)
+void Savegames::eraseAside(uint32_t number, std::function<void(bool)> then) { aside(fileOf(number), std::move(then)); }
+
+void Savegames::eraseHeroAside(int place, std::function<void(bool)> then)
 {
-    std::thread([number, then = std::move(then)] {
-        const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE));
-        const bool gone = erase(number);
-        if (com)
-        {
-            CoUninitialize();
-        }
-        if (then)
-        {
-            then(gone);
-        }
-    }).detach();
+    char name[32];
+    std::snprintf(name, sizeof(name), "HERO%02d.PAX", place);
+    aside(folder() + name, std::move(then));
 }
 
-bool Savegames::erase(uint32_t number)
-{
-    const std::string file = fileOf(number);
-    char full[MAX_PATH + 2] = {};               // two zeros at the end
-    // Longer than MAX_PATH it is left empty, and nobody should ask Windows to delete that.
-    if (const DWORD n = GetFullPathNameA(file.c_str(), MAX_PATH, full, nullptr); !n || n >= MAX_PATH)
-    {
-        return false;
-    }
-    SetFileAttributesA(full, FILE_ATTRIBUTE_NORMAL);
-    SHFILEOPSTRUCTA what = {};
-    what.wFunc = FO_DELETE;
-    what.pFrom = full;
-    what.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
-    int failed = 0;
-    bool gone = false;
-    for (int i = 0; !gone && i < 5; ++i)        // whoever reads the list, or a virus scanner, may hold it for a moment
-    {
-        Sleep(i ? 100 : 0);
-        failed = SHFileOperationA(&what);
-        gone = GetFileAttributesA(full) == INVALID_FILE_ATTRIBUTES;
-    }
-    LOG("Savegames: GAME{:02}.PAK {} ({})", number, gone ? "is in the recycle bin" : "could not be deleted", failed);
-    return gone;
-}
+bool Savegames::erase(uint32_t number) { return toTheBin(fileOf(number)); }

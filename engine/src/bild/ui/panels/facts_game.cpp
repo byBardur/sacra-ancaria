@@ -2,10 +2,17 @@
 #include "ddrawrhi/device.h"
 #include "ddrawrhi/surface.h"
 #include "diag/layout_check.h"
+#include "game/arts.h"
+#include "game/creatures.h"
 #include "game/language.h"
+#include "game/lasting_arts.h"
+#include "game/steeds.h"
+#include "game/things.h"
 #include "log.h"
 #include "patch.h"
+#include "render/device_proxy.h"
 #include "render/frame_hooks.h"
+#include "render/thing_pictures.h"
 #include "sacred/engine.h"
 #include "sacred/object.h"
 #include "sacred/render.h"
@@ -17,6 +24,7 @@
 #include "ui/panels/panels.h"
 #include "ui/panels/windows.h"
 #include "ui/panels/words.h"
+#include "ui/ui_canvas.h"
 
 #include <nvrhi/nvrhi.h>
 
@@ -28,6 +36,7 @@
 #include <cstring>
 #include <map>
 #include <unordered_map>
+#include <utility>
 
 namespace Panels
 {
@@ -302,35 +311,9 @@ namespace Panels
         constexpr uint32_t kFirstEffect = 0x300, kLastEffect = 0x49D;
         constexpr uintptr_t kEffectBy = 0x54, kEffectRecord = 0x118, kSystemEffect = 0xAC;
 
-        // The particle system counts for itself, and the object goes when it is through. Where its seconds are is another matter for each class: out of the code of these
-        // classes, which start the count with what the record says for the level (docs/RE_NOTES.md, "What an art leaves in the world").
-        struct Clock
+        const LastingArts::Clock* clockOf(uintptr_t system)
         {
-            enum class Kind : uint8_t
-            {
-                Up,         // `now` goes up to `end`
-                Down,       // `end` itself goes down to 0
-                Share       // `now` goes from 1 to 0, and all of it are `end` seconds
-            };
-            std::string_view of;
-            uint16_t now, end;
-            Kind kind = Kind::Up;
-            uint16_t art = 0;   // where the object has no record: whose it is
-        };
-        constexpr Clock kClocks[] = {
-            {"battlefog", 0x20A0, 0x20A4}, {"beherrschung", 0x20A0, 0x2540, Clock::Kind::Up, 1024}, {"bubbletrap", 0x20A0, 0x20A4}, {"burninglight", 0x20A4, 0x2534}, {"circleofice", 0x20A0, 0x2140}, {"confusion", 0x20A0, 0x20A4},
-            {"dayofthetentacle", 0x20A0, 0x20A4}, {"demonfire", 0x20A0, 0x24B0}, {"dwarf_gier", 0x20A0, 0x20A8}, {"dwarf_shield", 0x20A0, 0x20A8}, {"fireCircle", 0x20A0, 0x20A4},
-            {"fireskin", 0x20A0, 0x20A4}, {"forceofhell", 0x20A0, 0x20A8}, {"groundPoison", 0x20A0, 0x20A4}, {"groundsymbol", 0x20A0, 0x2140}, {"hellFire", 0x20A0, 0x20A4},
-            {"helldisk", 0x20A0, 0x20A8}, {"hellscream", 0x20A0, 0x20A4}, {"highspeed", 0x20A0, 0x2530}, {"holyconvert", 0x20A0, 0x20B0},
-            {"holylight", 0x20B0, 0x2148, Clock::Kind::Share}, {"holyshield", 0x20A0, 0x20B0}, {"holywall", 0x20A0, 0x20B4}, {"hpregen", 0x20A0, 0x20A8},
-            {"killerplants", 0, 0x20B0, Clock::Kind::Down}, {"lostsouls", 0x20A0, 0x20A8}, {"magicshield", 0x20A0, 0x20B4}, {"maglite", 0x20A0, 0x20A8},
-            {"manaregen", 0x20A0, 0x20A8}, {"panzer", 0x20A0, 0x20A8}, {"pentagrammKiller", 0x20A0, 0x24BC}, {"plantcage", 0, 0x20BC, Clock::Kind::Down},
-            {"songsfromhell", 0x20A0, 0x20A4}, {"soulcatcher", 0x28A4, 0x28A8}, {"stahl", 0x20A0, 0x20A8}, {"stoned", 0x20A0, 0x20A8}, {"transdim", 0x20A0, 0x20C0},
-            {"twister", 0x20A8, 0x20C8}};
-
-        const Clock* clockOf(uintptr_t system)
-        {
-            static std::unordered_map<uintptr_t, const Clock*> s_known;     // by the table of its functions: a few dozen classes
+            static std::unordered_map<uintptr_t, const LastingArts::Clock*> s_known;     // by the table of its functions: a few dozen classes
             const uintptr_t table = get<uintptr_t>(system);
             if (!inProgram(table))
             {
@@ -339,19 +322,15 @@ namespace Panels
             const auto [at, isNew] = s_known.try_emplace(table, nullptr);
             if (isNew)
             {
-                constexpr std::string_view kFamily = "cParticleSystem_";
-                const std::string name = classOf(system);
-                const auto clock = std::find_if(std::begin(kClocks), std::end(kClocks), [&](const Clock& c) { return name.starts_with(kFamily) && name.substr(kFamily.size()) == c.of; });
-                at->second = clock == std::end(kClocks) ? nullptr : clock;
+                at->second = LastingArts::clockOf(classOf(system));
             }
             return at->second;
         }
 
         // 0: it is over, or has not begun.
-        float leftOf(uintptr_t system, const Clock& clock)
+        float leftOf(uintptr_t system, const LastingArts::Clock& clock)
         {
-            const float end = get<float>(system + clock.end), now = clock.kind == Clock::Kind::Down ? 0.0f : get<float>(system + clock.now);
-            const float left = clock.kind == Clock::Kind::Share ? end * now : end - now;
+            const float left = clock.left(clock.now ? get<float>(system + clock.now) : 0.0f, get<float>(system + clock.end));
             return left > 0.0f && left < 36000.0f ? left : 0.0f;
         }
 
@@ -388,7 +367,7 @@ namespace Panels
             }
             for (const uintptr_t system : s_systems)
             {
-                const Clock* const clock = system ? clockOf(system) : nullptr;
+                const LastingArts::Clock* const clock = system ? clockOf(system) : nullptr;
                 const uintptr_t effect = clock ? object(get<uint32_t>(system + kSystemEffect)) : 0;
                 const uint32_t type = effect ? get<uint32_t>(effect + kObjectType) : 0;
                 if (type < kFirstEffect || type > kLastEffect || get<uint32_t>(effect + kEffectBy) != who)
@@ -540,17 +519,19 @@ namespace Panels
         }
 
         // They come from the disk: one in a frame.
-        bool modelsFor(uint32_t type, uint32_t tick, uint32_t (&models)[2])
+        bool modelsFor(uint32_t type, uint32_t (&models)[2])
         {
-            static uint32_t s_last = 0;
+            // Not by the source's ticks, which stand still while none of the game's windows is open.
+            static ULONGLONG s_last = 0;
+            const ULONGLONG now = GetTickCount64();
             auto found = g_ourModels.find(type);
             if (found == g_ourModels.end())
             {
-                if (tick == s_last || g_ourModels.size() >= 64 || !canLoad())
+                if (now == s_last || g_ourModels.size() >= 64 || !canLoad())
                 {
                     return false;
                 }
-                s_last = tick;
+                s_last = now;
                 uint32_t fresh[2] = {};
                 const bool has = loadModels(type, fresh);
                 if (!has)
@@ -573,7 +554,6 @@ namespace Panels
         {
         public:
             uint32_t version() override { return m_version; }
-            uint32_t tick() const { return m_tick; }
             int language() override { return m_language; }
 
             const std::wstring& word(uint32_t text) override
@@ -598,6 +578,23 @@ namespace Panels
                 }
                 Kept* const met = meet(id, 0);
                 return met ? &met->thing : nullptr;
+            }
+
+            const Thing* labelled(uint32_t id)
+            {
+                const auto found = m_things.find(id);
+                const uintptr_t o = object(id);
+                Kept* const kept = found != m_things.end() && (!o || found->second.mark == markOf(o)) ? &found->second : o ? meet(id, 0) : nullptr;
+                if (!kept)
+                {
+                    return nullptr;
+                }
+                kept->seen = m_tick;
+                if (!kept->told)
+                {
+                    tell(*kept);
+                }
+                return &kept->thing;
             }
 
             uint32_t wornAt(Place place) override { return place > Place::None && place < Place::count ? m_worn[static_cast<size_t>(place)] : 0; }
@@ -689,11 +686,12 @@ namespace Panels
                 const uintptr_t at = record(art);
                 const float first = !at ? 0.0f : isSpell(art) ? get<uint16_t>(at + 0x3E) : get<float>(at + 0x40);
                 const float step = !at ? 0.0f : isSpell(art) ? get<uint16_t>(at + 0x40) : get<float>(at + 0x44);
+                const Arts::Recharge is = Arts::recharge(art, {first, step});
                 if (more)
                 {
-                    *more = step * 0.5f;
+                    *more = is.step * 0.5f;
                 }
-                return at && level > 0 ? sane(first + step * static_cast<float>(level), 100000.0f) : 0.0f;
+                return at && level > 0 ? sane(is.first + is.step * static_cast<float>(level), 100000.0f) : 0.0f;
             }
 
             std::wstring artName(int art) override
@@ -758,9 +756,12 @@ namespace Panels
                     return nullptr;
                 }
                 Horse& h = m_horses[which];
-                if (h.thing.name.empty() || m_tick - h.read > 600)
+                const uint32_t level = Creatures::at<uint16_t>(of, Creatures::kLevel), worn = Creatures::at<uint32_t>(of, Creatures::kWorn);
+                if (h.thing.name.empty() || h.level != level || h.worn != worn || m_tick - h.read > 600)        // it learns, and is dressed, while it is known here
                 {
                     h.read = m_tick;
+                    h.level = level;
+                    h.worn = worn;
                     const int n = say(Say::Horse, reinterpret_cast<uintptr_t>(of));
                     Thing t;
                     t.id = which;
@@ -835,6 +836,11 @@ namespace Panels
                     {
                         m_watched.push_back({worn, 0});
                     }
+                }
+                // What his mount wears, or a card told nothing of it until it had lain in the backpack once.
+                if (const uint32_t on = barding())
+                {
+                    m_watched.push_back({on, 0});
                 }
                 look(static_cast<int>(id));
                 for (const int container : containers)
@@ -947,6 +953,9 @@ namespace Panels
                     }
                 }
             }
+
+            // He has it on, or his mount: the game loads its models for the window alone that shows it.
+            bool wears(uint32_t id) { return id && (std::find(m_worn.begin(), m_worn.end(), id) != m_worn.end() || id == barding() || Steeds::wears(id)); }
 
             // Those the game has drawn it with in this frame: a frame later they may be gone.
             bool wornModels(uint32_t id, uint32_t (&models)[2]) const
@@ -1079,7 +1088,7 @@ namespace Panels
             struct Horse
             {
                 Thing thing;
-                uint32_t read = 0;
+                uint32_t read = 0, level = 0, worn = 0;
             };
             // A picture of the game's, with its texture kept for as long as it is shown.
             struct Seen
@@ -1844,6 +1853,47 @@ namespace Panels
             }
         }
 
+        // One of ours (game/things.h) as it is painted, where its model would be.
+        bool drawPainted(IDirect3DDevice7* device, int kind, int x, int y, float scale)
+        {
+            int wide = 1, high = 1;
+            const float cell = 32.0f * scale * Things::large(kind), seen = cell * UiCanvas::placement().scale;
+            IDirectDrawSurface7* const picture = ThingPictures::of(device, kind, seen > 72.0f ? 0 : seen > 36.0f ? 1 : 2, &wide, &high);
+            if (!picture)
+            {
+                return false;
+            }
+            struct Corner
+            {
+                float x, y, z, w;
+                D3DCOLOR color;
+                float u, v;
+            };
+            const float w = cell * static_cast<float>(wide), h = cell * static_cast<float>(high), left = static_cast<float>(x) - 0.5f * w, top = static_cast<float>(y) - 0.5f * h;
+            Corner corners[4];
+            for (int i = 0; i < 4; ++i)
+            {
+                const float u = static_cast<float>(i & 1), v = static_cast<float>(i >> 1);
+                corners[i] = {left + u * w, top + v * h, 0.0f, 1.0f, 0xFFFFFFFF, u, v};
+            }
+            constexpr std::pair<D3DRENDERSTATETYPE, DWORD> kHow[] = {{D3DRENDERSTATE_ZENABLE, D3DZB_FALSE}, {D3DRENDERSTATE_ZWRITEENABLE, FALSE}, {D3DRENDERSTATE_ALPHATESTENABLE, FALSE},
+                {D3DRENDERSTATE_ALPHABLENDENABLE, TRUE}, {D3DRENDERSTATE_SRCBLEND, D3DBLEND_SRCALPHA}, {D3DRENDERSTATE_DESTBLEND, D3DBLEND_INVSRCALPHA},
+                {D3DRENDERSTATE_CULLMODE, D3DCULL_NONE}, {D3DRENDERSTATE_FOGENABLE, FALSE}, {D3DRENDERSTATE_SPECULARENABLE, FALSE}};
+            constexpr std::pair<D3DTEXTURESTAGESTATETYPE, DWORD> kStage[] = {{D3DTSS_COLOROP, D3DTOP_SELECTARG1}, {D3DTSS_COLORARG1, D3DTA_TEXTURE}, {D3DTSS_ALPHAOP, D3DTOP_SELECTARG1},
+                {D3DTSS_ALPHAARG1, D3DTA_TEXTURE}, {D3DTSS_ADDRESS, D3DTADDRESS_CLAMP}, {D3DTSS_MAGFILTER, D3DTFG_LINEAR}, {D3DTSS_MINFILTER, D3DTFN_LINEAR}, {D3DTSS_TEXCOORDINDEX, 0}};
+            for (const auto& [state, value] : kHow)
+            {
+                device->SetRenderState(state, value);
+            }
+            for (const auto& [state, value] : kStage)
+            {
+                device->SetTextureStageState(0, state, value);
+            }
+            device->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+            device->SetTexture(0, picture);
+            return SUCCEEDED(device->DrawPrimitive(D3DPT_TRIANGLESTRIP, D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1, corners, 4, 0));
+        }
+
         // The game draws a thing in one of its windows.
         void __fastcall drawnItem(void* renderer, void*, void* device, uint32_t model0, uint32_t model1, int x, int y, uint32_t type, float scale, int a8, uint32_t flags, int a10,
             int a11)
@@ -1851,6 +1901,15 @@ namespace Panels
             if (leavesThingOut())
             {
                 return;
+            }
+            if (const int kind = Things::shown(type, model0, model1); kind >= 0 && device)
+            {
+                Snapshot snapshot(static_cast<IDirect3DDevice7*>(device));
+                if (drawPainted(static_cast<IDirect3DDevice7*>(device), kind, x, y, scale))
+                {
+                    g_game.hearThing(type, model0, model1);
+                    return;
+                }
             }
             Addr::modelRenderer_drawItem(renderer, device, model0, model1, x, y, type, scale, a8, flags, a10, a11);
             g_game.hearThing(type, model0, model1);
@@ -2163,6 +2222,25 @@ namespace Panels
             out.push_back(*std::find_if(world.begin(), world.end(), [&](const Lasting& l) { return l.art == art; }));
         }
         out.insert(out.end(), potions.begin(), potions.end());
+        Lasting fish;
+        if (int which = -1; Things::eaten(which, fish.left))
+        {
+            fish.thing = which;
+            out.push_back(fish);
+        }
+        if (Config::debug.uiTrace)
+        {
+            static int s_second = -1;
+            float longest = 0.0f;
+            for (const Lasting& l : out)
+            {
+                longest = std::max(longest, l.left);
+            }
+            if (std::exchange(s_second, static_cast<int>(std::ceil(longest))) != static_cast<int>(std::ceil(longest)) && (longest < 12.0f || s_second % 10 == 0))
+            {
+                LOG("Panels: the longest of what works on the hero lasts {:.2f} s more", longest);
+            }
+        }
         if (told != s_told)
         {
             s_told = told;
@@ -2196,6 +2274,15 @@ namespace Panels
             p = {surface->texture(), place[0], place[1], place[2], place[3]};
         }
         return p;
+    }
+
+    nvrhi::ITexture* Live::painted(int thing)
+    {
+        DeviceProxy* const proxy = DeviceProxy::instance();
+        IDirectDrawSurface7* const picture = proxy ? ThingPictures::of(proxy->real(), thing, 1) : nullptr;
+        DDrawRhi::Surface* const surface = picture ? DDrawRhi::Surface::from(picture) : nullptr;
+        std::scoped_lock lock(DDrawRhi::Context::lock());
+        return surface ? surface->texture() : nullptr;
     }
 
     const void* Live::tabsOfMaster(const void* window)
@@ -2430,6 +2517,11 @@ namespace Panels
         g_game.refresh(containers, things, hovered);
     }
 
+    const Thing* Live::labelled(uint32_t id)
+    {
+        return g_game.labelled(id);
+    }
+
     void Live::rest()
     {
         g_game.rest();
@@ -2488,11 +2580,22 @@ namespace Panels
         {
             return false;
         }
-        // In the backpack a thing has models of its own, once the game has shown that; what is worn has the window's that shows it.
+        const float scale = std::min(w / (static_cast<float>(thing.wide) * 32.0f), h / (static_cast<float>(thing.high) * 32.0f));
+        const int middle[2] = {static_cast<int>(std::lround(x + w * 0.5f)), static_cast<int>(std::lround(y + h * 0.5f))};
+        if (const int kind = item ? Things::kindOf(reinterpret_cast<const Sacred::cObject*>(item)) : Things::of(thing.type); kind >= 0)
+        {
+            Snapshot snapshot(device);
+            if (drawPainted(device, kind, middle[0], middle[1], scale))
+            {
+                return true;
+            }
+        }
+        // In the backpack a thing has models of its own, once the game has shown that; what is worn has the window's that shows it. By its own word it still has
+        // those of the backpack it came from, and they are gone: where no window shows it they are ours.
         const uint32_t loaded = item ? get<uint32_t>(item + 0x08) : 0, flags = item ? get<uint32_t>(item + kObjectFlags) : 0;
         uint32_t models[2] = {item ? get<uint32_t>(item + 0x40) : 0, item ? get<uint32_t>(item + 0x44) : 0};
-        const bool own = loaded & 0x80 && flags & 1u << 26, shown = item && g_game.wornModels(thing.id, models);
-        const bool ours = !own && !shown && (!item || thing.kind == Kind::Rune) && modelsFor(thing.type, g_game.tick(), models);
+        const bool worn = g_game.wears(thing.id), own = !worn && loaded & 0x80 && flags & 1u << 26, shown = item && g_game.wornModels(thing.id, models);
+        const bool ours = !own && !shown && (!item || thing.kind == Kind::Rune || thing.kind == Kind::HorseArmor || worn) && modelsFor(thing.type, models);
         static std::vector<uint32_t> s_told;
         if (const uint32_t told = thing.id * 8 + (ours ? 4 : 0) + (own ? 2 : 0) + shown; Config::debug.uiTrace && s_told.size() < 200 && std::find(s_told.begin(), s_told.end(), told) == s_told.end())
         {
@@ -2504,8 +2607,7 @@ namespace Panels
         {
             return false;
         }
-        const float scale = std::min(w / (static_cast<float>(thing.wide) * 32.0f), h / (static_cast<float>(thing.high) * 32.0f));
         Snapshot snapshot(device);
-        return drawModel(device, models, thing.type, item ? get<uint32_t>(item + 0xB0) & 0xF00000 : 0, static_cast<int>(std::lround(x + w * 0.5f)), static_cast<int>(std::lround(y + h * 0.5f)), scale);
+        return drawModel(device, models, thing.type, item ? get<uint32_t>(item + 0xB0) & 0xF00000 : 0, middle[0], middle[1], scale);
     }
 }

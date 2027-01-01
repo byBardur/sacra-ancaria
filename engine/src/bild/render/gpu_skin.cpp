@@ -2,7 +2,9 @@
 #include "diag/d3d_stats.h"
 #include "granny_mesh.h"
 #include "footprints.h"
+#include "angler.h"
 #include "idlers.h"
+#include "steed_figure.h"
 #include "ddraw9/skin.h"
 #include "settings/config/ddraw.h"
 #include "settings/config/debug.h"
@@ -12,6 +14,7 @@
 
 #include <intrin.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -273,6 +276,15 @@ namespace
     std::unordered_map<const uint8_t*, std::shared_ptr<MeshInfo>> g_meshes;
     std::unordered_map<const void*, std::shared_ptr<Pending>> g_pending;    // by positions buffer
     uint32_t g_nextPaletteId = 1;
+
+    // For a palette of somebody else's.
+    uint32_t freshPalette()
+    {
+        std::scoped_lock lock(g_mutex);
+        const uint32_t id = g_nextPaletteId++;
+        g_nextPaletteId += g_nextPaletteId == 0 ? 1 : 0;
+        return id;
+    }
     uint64_t g_serial = 0;
     uint32_t g_meshLogs = 0;
 
@@ -650,6 +662,45 @@ namespace
         {
             draw.diffuse = static_cast<const DWORD*>(data.diffuse.lpvData);
             draw.diffuseStride = data.diffuse.dwStride;
+        }
+        if (Angler::waits())
+        {
+            float rest[6] = {1e9f, 1e9f, 1e9f, -1e9f, -1e9f, -1e9f};
+            for (const MeshInfo::Sample& s : p.info->samples)
+            {
+                for (int k = 0; k < 3; ++k)
+                {
+                    rest[k] = std::min(rest[k], s.position[k]);
+                    rest[3 + k] = std::max(rest[3 + k], s.position[k]);
+                }
+            }
+            if (Angler::instead(real, draw, rest, &freshPalette))
+            {
+                return true;
+            }
+        }
+        if (SteedFigure::waits() && normals)
+        {
+            // Where some of its points are now is where all of it is.
+            static std::vector<std::array<float, 3>> s_points;
+            s_points.clear();
+            for (const MeshInfo::Sample& s : p.info->samples)
+            {
+                std::array<float, 3> at{};
+                for (uint32_t i = 0; i < s.count; ++i)
+                {
+                    const float* const m = p.palette.data() + static_cast<size_t>(s.bones[i]) * kPaletteFloats;
+                    for (size_t k = 0; k < 3; ++k)
+                    {
+                        at[k] += s.weights[i] * (m[3 * k] * s.position[0] + m[3 * k + 1] * s.position[1] + m[3 * k + 2] * s.position[2] + m[9 + k]);
+                    }
+                }
+                s_points.push_back(at);
+            }
+            if (!s_points.empty())
+            {
+                SteedFigure::piece(real, draw, reinterpret_cast<const float(*)[3]>(s_points.data()), s_points.size());
+            }
         }
         return Skin::draw(real, draw);
     }

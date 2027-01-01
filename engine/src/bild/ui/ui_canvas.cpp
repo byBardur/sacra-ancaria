@@ -2,12 +2,14 @@
 #include "bild_gear.h"
 #include "engine/build.h"
 #include "controller/controller.h"
+#include "controller/key_play.h"
 #include "overlay/overlay.h"
 #include "render/device_proxy.h"
 #include "render/title_page.h"
 #include "render/world_map.h"
 #include "display/resolution.h"
 #include "engine/sacred_addr.h"
+#include "game/stables.h"
 #include "pointer.h"
 #include "ui_anchor.h"
 #include "ui_state.h"
@@ -352,6 +354,14 @@ namespace
         if (Panels::blocks(mouse, mouse->vtable == Addr::cEventMouseDown_vtable, UiCanvas::toPhysicalX(x), UiCanvas::toPhysicalY(y)))
         {
             return 1;
+        }
+        if (KeyPlay::press(mouse->button, mouse->vtable == Addr::cEventMouseDown_vtable, UiCanvas::toPhysicalX(x), UiCanvas::toPhysicalY(y)))
+        {
+            return 1;
+        }
+        if (mouse->button == 0 && mouse->vtable == Addr::cEventMouseDown_vtable)
+        {
+            Stables::pressed();
         }
         mouse->x = UiCanvas::toPhysicalX(x);
         mouse->y = UiCanvas::toPhysicalY(y);

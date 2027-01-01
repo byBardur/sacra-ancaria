@@ -11,7 +11,8 @@
 //
 // The game draws them last into the world, so Ancaria's light lay on them too: snow and night made them unreadable. On the NVRHI backend what the
 // game draws there is only kept (its function goes on as ever: it also finds out where the mouse can touch them), and drawn over the lit world:
-// ddrawrhi/names.h, with a soft dark edge. [UI] LabelBand, LabelShadow.
+// ddrawrhi/names.h, with a soft dark edge. [UI] LabelBand, LabelShadow. The lines that rise over a place (gold, experience) go the same way, and so does the
+// name beside the pointer of whatever it is over. The name of what a quest wants is pink where it lies, as the line that rises when it falls.
 namespace WorldLabels
 {
     // Queues the hook in the caller's Patch transaction.

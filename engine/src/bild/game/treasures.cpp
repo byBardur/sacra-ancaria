@@ -2,11 +2,15 @@
 #include "pch.h"
 #include "game/treasures.h"
 #include "ddrawrhi/mappa.h"
+#include "display/resolution.h"
 #include "engine/sacred_addr.h"
 #include "game/caravan.h"
+#include "game/doors.h"
 #include "game/files.h"
 #include "game/language.h"
 #include "game/script.h"
+#include "game/steeds.h"
+#include "game/things.h"
 #include "log.h"
 #include "patch.h"
 #include "render/sounds.h"
@@ -33,6 +37,7 @@ namespace
     constexpr int kMost = 3;                    // so many he has at a time
     constexpr float kFirst = 0.005f, kChance = 0.001f;  // of a drawing, for each he beats: until the first, and from then on. What helps him find things has no part in it
     constexpr float kAnother = 0.35f;           // of one more on a chest's lid
+    constexpr int kBagsDrawn = 40, kBagsHidden = 20;        // of a hundred such chests: how many have saddlebags as well
     constexpr float kNear = 900.0f, kNotHere = 70.0f;                       // tiles: how far the place is from where he is
     constexpr size_t kAmong = 5;                // one of the nearest so many
     constexpr float kOnIt = 2.6f;               // tiles from the cross
@@ -41,6 +46,8 @@ namespace
     constexpr uint32_t kChest = 5201;
     constexpr size_t kLevel = 0x3FE;            // of the hero
     constexpr size_t kSpot = 0x18;              // of a thing: where it lies
+    constexpr size_t kItsLevel = 0x12C;         // of a piece: who may use it
+    constexpr int kPieces = 2;                  // rare ones in what he digs up, beside the best of all
     constexpr const char* kGiven = "sa_maps_a";
     constexpr const char* kDug = "sa_maps_b";
     constexpr uint32_t kPaper = 7107, kEarth = 2112;        // sound.pak: a page is turned; a dwarf digs himself in
@@ -76,6 +83,7 @@ namespace
     {
         bool installed = false;
         const void* hero = nullptr;             // whose marks these are
+        uint32_t loads = 0;                  // he may stand at the same address in the next world
         int at = 0;                             // the mark that is asked for next
         bool all = false;                       // each of them was asked for since he came
         uint32_t given = 0, dug = 0, held = 0;
@@ -91,6 +99,27 @@ namespace
     Cdecl<void(uint32_t seed)> g_seed{};
     uintptr_t g_event = 0;                                                              // what a chest is told of that falls out of it
     void(__fastcall* g_origFill)(void*, void*, const void*, cObject*) = nullptr;
+
+    // The game gives a piece the level of the land it lies in where the hero has a higher one (0x5D57C0): what he dug up in a land of beginners was of no use to
+    // him. While this isn't 0 it has this one.
+    uint32_t g_level = 0;
+    uintptr_t g_leveled = 0;
+    constexpr uintptr_t kLeveled = 0x21A;       // from the start of the function
+
+    __declspec(naked) void levelStub()
+    {
+        __asm
+        {
+            cmp g_level, 0
+            je its
+            mov esi, g_level
+            mov dword ptr [esp + 20h], esi
+        its:
+            mov eax, dword ptr [esp + 10h]
+            mov edi, dword ptr [esp + 0D4h]
+            jmp dword ptr [g_leveled]
+        }
+    }
 
     const Sig::Entry kSigs[] = {
         {"cScripts fills a chest", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 81 EC FC 02 00 00 A0", 0, Sig::Take::Match, &g_fill},     // 004A02A0
@@ -195,32 +224,78 @@ namespace
         return -1;
     }
 
-    // A rare piece for him, on top of what the game's own chests have. As in those it is the same one if the savegame is loaded again.
+    // As FILLCHEST does: 3, something falls out of the one with this id; and what.
+    void fall(cObject* chest, uint32_t item)
+    {
+        if (item)
+        {
+            uint32_t event[18] = {static_cast<uint32_t>(g_event), 3, 0, chest->id, 3, item};
+            const auto* const functions = *reinterpret_cast<const uintptr_t* const*>(chest);
+            reinterpret_cast<uint32_t(__thiscall*)(void*, void*)>(functions[6])(chest, event);
+        }
+    }
+
+    void lay(cObject* chest, uint32_t type, uint32_t quality, uint32_t level)
+    {
+        g_level = level;
+        const uint32_t item = type ? g_make(type, reinterpret_cast<const uint8_t*>(chest) + kSpot, static_cast<int32_t>(quality)) : 0;
+        g_level = 0;
+        fall(chest, item);
+        const cObject* const made = item ? cObjectManager::instance()->object(item) : nullptr;
+        LOG("Treasures: out of it falls {} of quality {}, made for level {}: {}, for level {}", type, quality, level, item, made ? reinterpret_cast<const uint8_t*>(made)[kItsLevel] : 0);
+    }
+
+    // A pair of saddlebags for his mount (saddlebags.h). Better ones than the merchants have where a drawing led him, and of the best only the wagon has some, too.
+    void layBags(cObject* chest, bool drawn, int level)
+    {
+        const int chance = rand() % 100;
+        if (!Steeds::wanted() || chance >= (drawn ? kBagsDrawn : kBagsHidden))
+        {
+            return;
+        }
+        const int grade = std::min(Things::gradeFor(level, false, rand() % 100) + (drawn ? 1 : 0), Things::kGrades), kind = Things::Sacks + grade - 1;
+        const uint32_t item = g_make(Things::typeOf(kind), reinterpret_cast<const uint8_t*>(chest) + kSpot, 0);
+        Things::make(item ? cObjectManager::instance()->object(item) : nullptr, kind);
+        fall(chest, item);
+        LOG("Treasures: out of it fall saddlebags of grade {}: {}", grade, item);
+    }
+
+    // On top of what the game's own chests have: where a drawing led him one of the best things there are for him and two rare ones, at the far end of a hidden
+    // room (doors.h) a rare one, all of his own level; and now and then saddlebags. As in the game's chests they are the same if the savegame is loaded again.
     void __fastcall hookFill(void* scripts, void* edx, const void* line, cObject* chest)
     {
         g_origFill(scripts, edx, line, chest);
         cObjectManager* const objects = cObjectManager::instance();
         const cCreature* const hero = objects ? objects->hero() : nullptr;
-        const int place = chest && hero && GameScript::alone() ? ofOurs(chest) : -1;
-        if (place < 0)
+        const bool ours = chest && hero && GameScript::alone();
+        const int place = ours ? ofOurs(chest) : -1;
+        const bool room = ours && place < 0 && Doors::endsAt(static_cast<int>(std::floor(chest->x / kTile)), static_cast<int>(std::floor(chest->y / kTile)));
+        if (place < 0 && !room)
         {
             return;
         }
+        const double since = seconds();
+        const uint32_t his = std::max<uint32_t>(*reinterpret_cast<const uint16_t*>(reinterpret_cast<const uint8_t*>(hero) + kLevel), 1);
         const uint32_t seed = chest->id * 2654435761u ^ hero->id ^ static_cast<uint32_t>(place) << 8;
         g_seed(seed);
         srand(seed);
-        uint32_t quality = 0;
-        const uint32_t type = Caravan::rare(hero, quality);
-        const uint32_t item = type ? g_make(type, reinterpret_cast<const uint8_t*>(chest) + kSpot, static_cast<int32_t>(quality)) : 0;
-        g_seed(GetTickCount());
-        if (item)
+        LOG("Treasures: the chest {} is open", room ? std::string("of a hidden room") : Fmt::format("of place {}", place));
+        uint32_t quality = 0, level = his;
+        int rares = room ? 1 : kPieces;
+        if (place >= 0)
         {
-            // As FILLCHEST does: 3, something falls out of the one with this id; and what.
-            uint32_t event[18] = {static_cast<uint32_t>(g_event), 3, 0, chest->id, 3, item};
-            const auto* const functions = *reinterpret_cast<const uintptr_t* const*>(chest);
-            reinterpret_cast<uint32_t(__thiscall*)(void*, void*)>(functions[6])(chest, event);
+            const uint32_t best = Caravan::finest(hero, quality, level);
+            rares += best ? 0 : 1;
+            lay(chest, best, quality, level);
         }
-        LOG("Treasures: the chest of place {} is open, with {} of quality {} in it: {}", place, type, quality, item);
+        for (int i = 0; i < rares; ++i)
+        {
+            const uint32_t type = Caravan::rare(hero, quality);
+            lay(chest, type, quality, his);
+        }
+        layBags(chest, place >= 0, static_cast<int>(his));
+        g_seed(GetTickCount());
+        LOG("Treasures: that took {:.1f} ms", (seconds() - since) * 1000.0);
     }
 
     // Where the cross is; if he stands on it, the tile beside it that is farthest from him. All around it is free (scegli.py).
@@ -262,7 +337,17 @@ bool Treasures::chest(const char* name, int column, int row, const cCreature* he
 
 bool Treasures::wanted()
 {
-    return (Config::render.treasures < 0 ? GameFiles::newAncaria() : Config::render.treasures != 0) && Config::ui.worldMap && DDrawRhi::Mappa::available() && !Sheets::places().empty();
+    return GameFiles::adds(Config::render.treasures) && Config::ui.worldMap && DDrawRhi::Mappa::available() && !Sheets::places().empty();
+}
+
+uint32_t Treasures::given()
+{
+    return g.hero && g.all ? g.given : 0;
+}
+
+uint32_t Treasures::dug()
+{
+    return g.hero && g.all ? g.dug : 0;
 }
 
 void Treasures::install()
@@ -272,6 +357,14 @@ void Treasures::install()
     {
         LOG("Treasures: {}", g.installed ? "the game's chests were not found in this build, nothing is added to them" : "off, without the game's scripts");
         return;
+    }
+    if (const uintptr_t at = g_make.address + kLeveled; Patch::verify(at, {0x8B, 0x44, 0x24, 0x10, 0x8B, 0xBC, 0x24, 0xD4, 0x00, 0x00, 0x00}))
+    {
+        uint8_t jump[11] = {0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
+        const int32_t distance = static_cast<int32_t>(reinterpret_cast<uintptr_t>(&levelStub) - (at + 5));
+        std::memcpy(jump + 1, &distance, sizeof(distance));
+        g_leveled = at + sizeof(jump);
+        Patch::write(at, jump, sizeof(jump));
     }
     Patch::begin();
     const bool ok = Patch::hook(g_origFill, g_fill.address, &hookFill, "cScripts fills a chest");
@@ -300,9 +393,10 @@ void Treasures::frame()
         }
         return;
     }
-    if (g.hero != hero)
+    if (const uint32_t loads = Resolution::loads(); g.hero != hero || g.loads != loads)
     {
         g.hero = hero;
+        g.loads = loads;
         g.at = 0;
         g.all = false;
         g.given = g.dug = g.beaten = 0;
@@ -318,7 +412,10 @@ void Treasures::frame()
     if (++g.at >= 2 * count)
     {
         g.at = 0;
-        g.all = true;
+        if (!std::exchange(g.all, true))
+        {
+            LOG("Treasures: this savegame knows of {} drawings, {} of them dug up", std::popcount(g.given), std::popcount(g.dug));
+        }
     }
     if (!g.all)
     {

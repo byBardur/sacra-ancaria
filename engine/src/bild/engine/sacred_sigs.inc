@@ -223,6 +223,7 @@ static const Sig::Entry kAddressSigs[] = {
     {"g_hasAddon", "0F 94 44 24 13 EB 04 8B 74 24 14 A0 ?? ?? ?? ??", 12, Sig::Take::Abs32, &Sacred::Addr::g_hasAddon}, // 0182EBEC, 0182CB6C, 0182CB6C, 0182CA64
     {"g_gameSettings", "89 5D C8 03 C2 89 45 C4 A0 ?? ?? ?? ?? DF 6D C4", 9, Sig::Take::Abs32, &Sacred::Addr::g_gameSettings}, // 0182EE78, 0182CDF8, 0182CDF8, 0182CCF0
     {"g_portalTexts", "C7 44 24 14 ?? ?? ?? ?? EB 04 8B 5C 24 18 8B 17", 4, Sig::Take::Abs32, &Sacred::Addr::g_portalTexts}, // 017EA420, 017E83A0, 017E83A0, 017E8298
+    {"g_campaign", "83 F8 07 75 32 8A 0D ?? ?? ?? ?? 84 C9 75 28 66 83 3D ?? ?? ?? ?? 01", 18, Sig::Take::Abs32, &Sacred::Addr::g_campaign}, // 0182EE48
     {"g_characterSlotLocked", "0F BE C3 8A 88 ?? ?? ?? ?? 84 C9 75 0B 6A 01 8B CE", 5, Sig::Take::Abs32, &Sacred::Addr::g_characterSlotLocked}, // 017EA3D0, 017E8350, 017E8350, 017E8248
     {"cUI_NetworkInfo_cellRect", "83 EC 0C 8D 44 24 00 56 8B F1 50 E8 ?? ?? ?? ?? 8B B6 54 01 00 00", 0, Sig::Take::Match, &Sacred::Addr::cUI_NetworkInfo_cellRect}, // 006F7130, 006F6DF0, 006F6DF0, 006F6C10
     {"g_pNetPlayers", "A1 ?? ?? ?? ?? 55 3B C3 56 75 47 68 D0 3A 00 00", 1, Sig::Take::Abs32, &Sacred::Addr::g_pNetPlayers}, // 0182EBE8, 0182CB68, 0182CB68, 0182CA60
@@ -239,6 +240,10 @@ static const Sig::Entry kOptionalAddressSigs[] = {
     {"saveFirstFreeCall", "66 81 7B 68 FF FF 72 0B 8B CB E8 ?? ?? ?? ?? 66 89 43 68 8B 45 10 89 83 AC 00 00 00", 10, Sig::Take::Match, &Sacred::Addr::saveFirstFreeCall}, // 00619010
     {"cUI_Savegame_vtable", "33 C0 8D BE 68 01 00 00 C7 06 ?? ?? ?? ?? F3 AB 6A 01 8B CE", 10, Sig::Take::Abs32, &Sacred::Addr::cUI_Savegame_vtable}, // 008970E4
     {"cUI_Savegame_command", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 64 89 25 00 00 00 00 81 EC 4C 03 00 00 53 55 56 57 8B BC 24 6C 03 00 00 8B E9 33 DB 33 F6 66 39 9D 56 01 00 00 75 1D", 0, Sig::Take::Match, &Sacred::Addr::cUI_Savegame_command}, // 0071CC90
+    {"cUI_Character_vtable", "C7 06 ?? ?? ?? ?? E8 ?? ?? ?? ?? 8D BE B4 01 00 00 B9 08 00 00 00 33 C0", 2, Sig::Take::Abs32, &Sacred::Addr::cUI_Character_vtable}, // 00896FA8
+    {"cUI_Character_select", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 64 89 25 00 00 00 00 83 EC 08 53 55 56 8B F1 57 8B 86 90 03 00 00 83 F8 07 75 32", 0, Sig::Take::Match, &Sacred::Addr::cUI_Character_select}, // 0070CA30
+    {"cUI_Character_setMode", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 64 89 25 00 00 00 00 81 EC F4 00 00 00 53 55 56 8B F1 8B 8C 24 10 01 00 00 57 8B 86 90 03 00 00 3B C8", 0, Sig::Take::Match, &Sacred::Addr::cUI_Character_setMode}, // 0070CD50
+    {"cUI_Character_fill", "81 EC 2C 02 00 00 53 55 56 57 BE ?? ?? ?? ?? 8D A9 B4 01 00 00 33 DB B9 8A 00 00 00 33 C0", 0, Sig::Take::Match, &Sacred::Addr::cUI_Character_fill}, // 0070C710
     {"cTextTable_load", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 51 53 56 57 8B 3D ?? ?? ?? ??", 0, Sig::Take::Match, &Sacred::Addr::cTextTable_load}, // 0080E680, 0080DBF0
     {"textTableAllocCall", "E8 ?? ?? ?? ?? 89 73 04 83 C4 04 D1 EE 85 FF 89 03", 0, Sig::Take::Match, &Sacred::Addr::textTableAllocCall}, // 0080E6F0, 0080DC60
     {"cCreature_horseTip", "81 EC B0 00 00 00 53 55 8B E9 56 8B 0D ?? ?? ?? ?? 57 8B 45 10 50 E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? E8 ?? ?? ?? ?? 8B 55 00 6A 00 6A 0D 8B CD", 0, Sig::Take::Match, &Sacred::Addr::cCreature_horseTip}, // 0055C9F0

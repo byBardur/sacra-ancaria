@@ -32,7 +32,7 @@ namespace Sacred
     // A mouse button event (cEventMouseDown / cEventMouseUp).
     struct cEventMouse : cEvent
     {
-        uint8_t _04[0x08 - 0x04];
+        uint32_t button;            // 0 left, 2 right
         int32_t x, y;
 
         // `event` as a mouse button event, nullptr if it is another kind.
@@ -418,11 +418,38 @@ namespace Sacred
     // A hero in 3D on a slot of the character screens.
     struct cUI_NetGranny : cUI_Window2
     {
-        uint8_t _84[0x2F8 - 0x84];
+        struct Vtable : cUI_Control2::Vtable
+        {
+            void* _20[4];
+            uint32_t(__fastcall* advance)(cUI_NetGranny* self, void* edx, float seconds);   // 006F1550: how he moves goes on
+            void* _34[4];
+            uint32_t(__fastcall* render2)(cUI_NetGranny* self, void* edx, IDirect3DDevice7* device, uint32_t lit, uint32_t named);  // 006F1B30
+        };
+
+        struct Camera
+        {
+            float view[4][4];
+            float back[4][4];       // the view turned round
+            float lens[4][4];
+        };
+
+        uint8_t _84[0x154 - 0x84];
+        void* scene;                // granny.dll's, one for all of them
+        void* sequence;             // his body in it; what he wears follows
+        uint8_t _15c[0x2F8 - 0x15C];
         uint32_t hero;              // the slot's hero (or class); 0: the slot is empty ("<leer>")
         uint16_t level;
+        uint8_t _2fe[0x53D - 0x2FE];
+        uint8_t inScene;            // he stands where he was put and `camera` looks; else he lies as a thing does in the interface, `scale` large,
+        uint8_t _53e[0x554 - 0x53E];    // his feet in the middle of the control, five sixths of the way down (render2 006F1B30)
+        Camera camera;
+        uint8_t _614[0x630 - 0x614];
+        float scale;
     };
+    static_assert(offsetof(cUI_NetGranny::Vtable, advance) == 0x30 && offsetof(cUI_NetGranny::Vtable, render2) == 0x44);
     static_assert(offsetof(cUI_NetGranny, hero) == 0x2F8 && offsetof(cUI_NetGranny, level) == 0x2FC);
+    static_assert(offsetof(cUI_NetGranny, inScene) == 0x53D && offsetof(cUI_NetGranny, scale) == 0x630);
+    static_assert(offsetof(cUI_NetGranny, scene) == 0x154 && offsetof(cUI_NetGranny, sequence) == 0x158 && offsetof(cUI_NetGranny, camera) == 0x554);
 
     // The character screens: creating one (a class per slot) and choosing one (the heroes saved, locally or on the
     // server); a menu screen of its own, a screen of cUI_Network, and the character export in game (createGameWindows
@@ -436,11 +463,12 @@ namespace Sacred
             classPicked = 1,
             networkChoice = 2,
             networkPicked = 4,
-            localChoice = 7,    // the heroes saved; newCharacter switches to creation and back
+            localChoice = 7,    // the heroes saved, SAVE\HERO00.PAX to HERO07.PAX on the slots at once (0070C4A0); newCharacter switches to creation and back
         };
         static constexpr int slotCount = 8;
 
-        uint8_t _84[0x1B4 - 0x84];
+        uint8_t _84[0x154 - 0x84];
+        Vector<wchar_t> names[slotCount];
         cUI_NetGranny* slots[slotCount];
         uint8_t _1d4[0x1D6 - 0x1D4];
         int8_t selectedSlot;        // -1: none
@@ -458,15 +486,18 @@ namespace Sacred
         cUI_Control2* name;         // edit controls
         cUI_Control2* name2;
         cUI_Control2* lock;         // check box (networkPicked)
-        uint8_t _3c4[0x460 - 0x3C4];
+        uint8_t fillSlots;              // creation: render (0070F7CE) puts the classes on the slots (0070C710) and clears it
+        uint8_t _3c5[0x460 - 0x3C5];
 
         // The slot can't be chosen (the game ignores clicks on it).
         static bool slotLocked(int slot) { return Addr::g_characterSlotLocked.get()[slot] != 0; }
     };
+    static_assert(offsetof(cUI_Character, names) == 0x154);
     static_assert(offsetof(cUI_Character, slots) == 0x1B4 && offsetof(cUI_Character, selectedSlot) == 0x1D6);
     static_assert(offsetof(cUI_Character, choiceControl) == 0x300 && offsetof(cUI_Character, mode) == 0x390);
     static_assert(offsetof(cUI_Character, next) == 0x398 && offsetof(cUI_Character, newCharacter) == 0x3A0);
     static_assert(offsetof(cUI_Character, networkControl) == 0x3B0 && offsetof(cUI_Character, lock) == 0x3C0);
+    static_assert(offsetof(cUI_Character, fillSlots) == 0x3C4);
     static_assert(sizeof(cUI_NetLogin) == 0x384C && sizeof(cUI_NetAccount) == 0x40B4);
     static_assert(sizeof(cUI_NetLobby) == 0x88A4 && sizeof(cUI_NetPassword) == 0x168C);
     static_assert(sizeof(cUI_NetLan) == 0x51B8 && sizeof(cUI_NetTest) == 0xCF8 && sizeof(cUI_Character) == 0x460);

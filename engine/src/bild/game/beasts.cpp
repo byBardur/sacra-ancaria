@@ -1,5 +1,6 @@
 #include "game/beasts.h"
 #include "engine/sacred_addr.h"
+#include "game/texts.h"
 #include "log.h"
 #include "patch.h"
 #include "sacred/object.h"
@@ -16,7 +17,6 @@ namespace
     decltype(Addr::cCreature_horseTip)::Ptr g_origTip = nullptr;
     decltype(Addr::cUI_Horse_show)::Ptr g_origShow = nullptr;
     decltype(Addr::horseClassText)::Ptr g_origClass = nullptr;
-    decltype(Addr::textResources_get)::Ptr g_origText = nullptr;
 
     // The beast the box is being written for: its type, whose number is that of its name too. 0: a horse, or no box.
     uint32_t g_beast = 0;
@@ -57,10 +57,7 @@ namespace
         return g_beast ? g_beast : g_origClass(self, edx, horseClass);
     }
 
-    const wchar_t* const* __fastcall hookText(cTextResources* self, void* edx, uint32_t id)
-    {
-        return g_origText(self, edx, g_beast && id == kHorseClass ? kMount : id);
-    }
+    uint32_t instead(uint32_t text) { return g_beast && text == kHorseClass ? kMount : text; }
 }
 
 uint32_t Beasts::shown()
@@ -70,7 +67,7 @@ uint32_t Beasts::shown()
 
 void Beasts::install()
 {
-    if (!Addr::cCreature_horseTip.address || !Addr::cUI_Horse_show.address || !Addr::horseClassText.address || !Addr::textResources_get.address)
+    if (!Addr::cCreature_horseTip.address || !Addr::cUI_Horse_show.address || !Addr::horseClassText.address || !Texts::install())
     {
         LOG("Beasts: the box of the horses was not found in this build, it stays the game's");
         return;
@@ -78,5 +75,5 @@ void Beasts::install()
     Patch::hook(g_origTip, Addr::cCreature_horseTip, &hookTip, "cCreature_horseTip");
     Patch::hook(g_origShow, Addr::cUI_Horse_show, &hookShow, "cUI_Horse_show");
     Patch::hook(g_origClass, Addr::horseClassText, &hookClass, "horseClassText");
-    Patch::hook(g_origText, Addr::textResources_get, &hookText, "textResources_get");
+    Texts::add(&instead);
 }

@@ -6,11 +6,16 @@
 #include "display/window_fit.h"
 #include "render/frame_hooks.h"
 #include "gear_nav.h"
+#include "game/fishing.h"
+#include "game/things.h"
 #include "hero_move.h"
 #include "display/resolution.h"
 #include "ui/ui_canvas.h"
 #include "ui_nav.h"
 #include "ui/ui_state.h"
+#include "ui/panels/arrange.h"
+#include "ui/panels/codex.h"
+#include "ui/panels/steed.h"
 #include "ui/panels/panels.h"
 #include "bindings.h"
 #include "targeting.h"
@@ -348,7 +353,7 @@ namespace
     // A window that takes the cursor is shown (not the HUD: taskbar, minimap, overview map, chat, party portraits).
     bool windowOpen()
     {
-        return UiState::cursorWindowShown() || UiNav::modal() != nullptr || GearNav::windowOpen();
+        return UiState::cursorWindowShown() || UiNav::modal() != nullptr || GearNav::windowOpen() || Panels::Arrange::open() || Panels::Codex::open() || Panels::Steed::open();
     }
 
     Context detect()
@@ -598,6 +603,10 @@ namespace
         {
             // A mod's screen or window pages with them (the mod manager's tabs and list, ...).
             GearNav::postPage((shoulder & Gamepad::RB) ? 1 : -1);
+        }
+        else if (shoulder && Panels::Codex::open())
+        {
+            Panels::Codex::chapter((shoulder & Gamepad::RB) ? 1 : -1);
         }
         else if (shoulder && !UiNav::modal())
         {
@@ -924,6 +933,15 @@ namespace
     {
         stopMoving(false);
         endAttack();
+        // With the rod in his hand and nobody to fight he casts the line, or pulls it in.
+        if (AimAssist::Target t; action == Action::Primary && Things::inHand() && !AimAssist::find(AimAssist::Kind::Enemy, 0.0f, 0.0f, 0.5f * Config::controller.aimRange, 360.0f, t))
+        {
+            cObjectManager* const objects = cObjectManager::instance();
+            if (Fishing::ahead(cEngine::instance(), objects ? objects->hero() : nullptr, ax, ay))
+            {
+                return;
+            }
+        }
         g_attack.active = true;
         g_attack.action = action;
         g_attack.button = action == Action::Primary ? VK_LBUTTON : VK_RBUTTON;
@@ -1481,13 +1499,13 @@ void Controller::install()
     LARGE_INTEGER f;
     QueryPerformanceFrequency(&f);
     g_qpcFrequency = f.QuadPart;
+    AimAssist::install();       // the keys and the mouse aim with it too (key_play.h)
     if (!Config::controller.enabled)
     {
         LOG("Controller: off ([Controller] Enabled=0)");
         return;
     }
     Bindings::load(ConfigFile::path());
-    AimAssist::install();
     if (!UiCanvas::enabled())
     {
         Patch::hook(g_origGetClientCursorPos, Addr::getClientCursorPos, &hookGetClientCursorPos, "getClientCursorPos");
@@ -1715,6 +1733,11 @@ bool Controller::cursor(POINT& client)
 bool Controller::ownsCursor()
 {
     return g_drive.load(std::memory_order_relaxed) || g_overrideOn.load(std::memory_order_relaxed);
+}
+
+bool Controller::drives()
+{
+    return g_drive.load(std::memory_order_relaxed);
 }
 
 bool Controller::hideGameCursor(uintptr_t caller)

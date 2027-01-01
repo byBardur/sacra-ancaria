@@ -23,8 +23,11 @@ namespace Inject
     void wheel(int delta);
     // WM_MOUSEMOVE: the game moves its cursor on mouse messages only.
     void mouseMove();
-    // Calls fn(context) on the window's thread once the messages posted before it are handled.
+    // Calls fn(context) once the messages posted before it are handled, on the thread that presents: there the game handles its own events, in the menus the
+    // window's, in the world the renderer's. From the window's the world must not be touched: Granny (granny.dll) counts who is inside with an increment and
+    // waits until it is one, so two threads that come in together both wait for ever (RE_NOTES.md "Granny takes one thread").
     void call(void (*fn)(void*), void* context);
+    void onFrame();             // the presenting thread
     // Everything held goes up.
     void releaseAll();
 

@@ -20,6 +20,7 @@ namespace GameScript
     {
         CreateNpc = 1,
         CreateObject = 8,
+        AddGold = 18,
         SetUpQuest = 21,
         Teleport = 46,
         CreateTrigger = 48,
@@ -27,6 +28,7 @@ namespace GameScript
         If = 58,
         Else = 59,
         Nothing = 62,
+        SetVar = 67,
         SetVarBit = 68,
         FillChest = 78,
     };
@@ -39,13 +41,17 @@ namespace GameScript
         Position = 4,       // tile
         Enemy = 8,          // alone, as the next
         Number = 11,        // number
+        Friend = 14,
         Attack = 18,
         Level = 31,         // number; without it that of the land, 1000: the hero's
         TriggerCloses = 39,
         TriggerType = 40,   // byte
         UseTrigger = 41,    // text
         PatchTile = 42,     // tile
+        Farmer = 43,
         OnTake = 65,        // text: a function of the scripts
+        Townsman = 66,
+        Soldier = 70,
         IsVarBit = 73,      // number, text
         RandomWeapon = 84,  // number
         MatchHero = 87,     // number
@@ -75,4 +81,7 @@ namespace GameScript
     // a hero's life. Without the DLL nobody asks for it.
     bool marked(const char* name, int32_t bit);
     bool mark(const char* name, int32_t bit);
+    // The same for a whole number: false, there is none of that name. A name has 31 letters at most.
+    bool value(const char* name, int32_t& out);
+    bool keep(const char* name, int32_t value);
 }

@@ -1,8 +1,13 @@
 #include "frame_hooks.h"
 #include "controller/controller.h"
+#include "controller/inject.h"
+#include "controller/key_play.h"
+#include "controller/ready.h"
+#include "controller/ui_nav.h"
 #include "crowd.h"
 #include "diag/d3d_stats.h"
 #include "device_proxy.h"
+#include "film_clock.h"
 #include "filter.h"
 #include "frame_pace.h"
 #include "display/focus.h"
@@ -28,8 +33,19 @@
 #include "engine/build.h"
 #include "game/autosave.h"
 #include "game/caravan.h"
+#include "game/carryover.h"
+#include "game/arena.h"
+#include "game/arts.h"
+#include "game/garrison.h"
+#include "game/invasions.h"
+#include "game/returns.h"
+#include "game/saddlebags.h"
+#include "game/stables.h"
+#include "game/steeds.h"
 #include "game/doors.h"
+#include "game/fishing.h"
 #include "game/treasures.h"
+#include "game/bestiary.h"
 #include "game/lost_quest.h"
 #include "game/screenshot.h"
 #include "game/view_edge.h"
@@ -47,6 +63,7 @@
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/device.h"
 #include "ddrawrhi/hdr.h"
+#include "ddrawrhi/recorder.h"
 #include "ddrawrhi/smaa.h"
 #include "ddrawrhi/world.h"
 #include "log.h"
@@ -370,6 +387,7 @@ namespace
             D3DStats::Scope s{D3DStats::TFlip};
             hr = g_origFlip(self, edx);
         }
+        FilmClock::frame();
         D3DStats::mark(D3DStats::TOwnAfterFlip);
         // Texture memory the texture manager loaded during this frame.
         if (cTextureManager* textures = cTextureManager::instance())
@@ -390,7 +408,10 @@ namespace
         GrannyParallel::onFrame();
         GpuSkin::onFrame();
         Focus::onFrame();
+        Inject::onFrame();
         Controller::onFrame();
+        KeyPlay::onFrame();
+        Ready::onFrame();
         TitlePage::onFrame();
         MenuPages::onFrame();
         WorldMap::onFrame();
@@ -571,9 +592,21 @@ namespace
         g_origWorldRender(self, edx, device);
         Crowd::rest();
         Caravan::frame();
+        Returns::frame();
+        Invasions::frame();
+        Garrison::frame();
+        Arena::frame();
+        Arts::frame();
         Doors::frame();
         Treasures::frame();
+        Fishing::frame();
+        Carryover::frame();
+        Steeds::frame();
+        Stables::frame();
+        Saddlebags::frame();
+        Bestiary::frame();
         LostQuest::frame();
+        UiNav::dropOldDialog();
         WorldLight::rest();
         // The batch's last draw (the world's last statics) goes out before the world view ends: drawn after it, it
         // was sampled as the interface is (the game's mip filter: the nearest level, not SpriteMips' blend).
@@ -627,6 +660,10 @@ namespace
             if (Config::ddraw.nvrhi && proxy && device == proxy)
             {
                 DDrawRhi::Hdr::world(proxy->real());
+                if (DDrawRhi::Recorder::runs(DDrawRhi::Recorder::What::World) || DDrawRhi::Recorder::runs(DDrawRhi::Recorder::What::Words))
+                {
+                    DDrawRhi::Device::from(proxy->real())->over(&DDrawRhi::Recorder::world);
+                }
             }
         }
         // The manager draws a window alone (savegame, options, character, world map): the original screen showed

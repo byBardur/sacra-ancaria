@@ -2,6 +2,11 @@
 #include "ddrawrhi/anc.h"
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/device.h"
+#include "game/bestiary.h"
+#include "ui/panels/codex.h"
+#include "ui/panels/event_bar.h"
+#include "ui/panels/quests.h"
+#include "ui/sheets.h"
 #include "ui/panels/cards.h"
 #include "ui/panels/windows.h"
 
@@ -11,6 +16,7 @@
 
 namespace Finestre
 {
+    namespace Letters = Panels::Letters;     // not the overlay's
     namespace
     {
         using namespace Panels;
@@ -559,6 +565,96 @@ namespace Finestre
             }
         }
 
+        // p=evento: the bar of an attack at the top; n=37 have fallen, of meta=85, t=462 seconds are left, lampo=0..100 one more has just fallen.
+        bool g_eventShown = false;
+        Panels::EventBar::Shown g_event;
+
+        // p=missioni: the quests at the left of the screen; piega=1 folded, nuove=1 with news, sopra=ID the mouse on it, tante=1 more than fit.
+        bool g_questsShown = false;
+        Panels::Quests::Shown g_quests;
+        void questsOf(bool many)
+        {
+            using Panels::Quests::Group;
+            using Panels::Quests::Row;
+            g_quests = {};
+            g_quests.rows = {
+                {40, Group::Story, L"La marcia verso Bravewall", L"Porta la notizia dell'attacco al barone DeMordrey, nel castello di Bravewall.", 1240, 28, true},
+                {31, Group::Side, L"Il tesoro del fabbro", L"Il fabbro di Bellevue ha perso il suo martello nella caverna a nord del fiume. Ritrovalo e riportaglielo prima che faccia notte.", 185, 6, true},
+                {30, Group::Side, L"Una lettera per Mascarell", L"Consegna la lettera alla guardia della porta.", 430, 13, false, true},
+                {22, Group::Side, L"Lupi alla fattoria dei tre mulini vecchi", L"Uccidi il capobranco.", 60, 20},
+                {18, Group::Side, L"L'erborista", L"", -1, 0, false, false, true},
+                {50, Group::Event, L"Gli orchi marciano su Bellevue", L"Difendi la citta': 63 su 100.", 95, 2},
+            };
+            for (int i = 0; many && i < 9; ++i)
+            {
+                g_quests.rows.insert(g_quests.rows.begin() + 4, {60 + i, Group::Side, L"Un'altra missione " + std::to_wstring(i), L"Vai dove dice il libro, e torna a raccontarlo a chi te l'ha chiesto.", 300 + 90 * i, 3 * i});
+            }
+        }
+
+        // p=libro: the book of beasts, cap=0..11 the chapter (11: the drawings), foglia= its leaf, n= the beast or the drawing on the right-hand page, uccisi= how many
+        // of it, buio=N every Nth unknown, sopra=ID the mouse on it. ANCARIA_NOMI: the folder with the names (agenti\libro_mostri\nomi), as the game has them.
+        bool g_codexShown = false;
+        Panels::Codex::Shown g_codex;
+        void codexOf(const std::string& language, int chapter, int leaf, int number, int slain, int dark, int over)
+        {
+            using namespace Panels::Codex;
+            wchar_t folder[MAX_PATH] = {};
+            GetEnvironmentVariableW(L"ANCARIA_NOMI", folder, MAX_PATH);
+            const std::map<std::string, const wchar_t*> kFiles = {{"en", L"US"}, {"it", L"IT"}, {"de", L"DE"}, {"fr", L"FR"}, {"es", L"SP"}, {"pl", L"PL"}, {"cs", L"CZ"}, {"pt", L"PT"}, {"ja", L"JP"}};
+            const auto file = kFiles.find(language);
+            const std::vector<std::string> names = split(content(std::wstring(folder) + L"\\" + (file == kFiles.end() ? L"US" : file->second) + L".txt"), '\n');
+            g_codex = {};
+            g_codex.chapter = chapter;
+            g_codex.width = g_w;
+            g_codex.height = g_h;
+            g_codex.over = over;
+            if (chapter == kDrawings)
+            {
+                const int all = static_cast<int>(Sheets::places().size());
+                for (int i = 0; i < all; ++i)
+                {
+                    g_codex.cells.push_back({i, {}, dark && i % dark == dark - 1 ? 0 : i % 3 == 1 ? 2 : 1, false});
+                    g_codex.known += g_codex.cells.back().rank ? 1 : 0;
+                }
+                g_codex.of = all;
+                if (all)
+                {
+                    g_codex.chosen = g_codex.cells[static_cast<size_t>(std::clamp(number, 0, all - 1))];
+                    g_codex.town = L"Porto Vallum";
+                }
+                return;
+            }
+            const std::span<const Bestiary::Beast> all = Bestiary::all();
+            const auto cell = [&](int i) {
+                const bool known = !(dark && i % dark == dark - 1);
+                const bool boss = all[static_cast<size_t>(i)].boss;
+                const uint32_t many = i == number ? static_cast<uint32_t>(slain) : boss ? static_cast<uint32_t>(i % 30 + 1) : static_cast<uint32_t>(i * 337 % 1700 + 1);
+                return Cell{i, known && many ? wide(names.size() > static_cast<size_t>(i) ? names[static_cast<size_t>(i)] : "?") : std::wstring(), known ? Bestiary::rank(boss, many) : 0, boss};
+            };
+            int at = 0;
+            for (int i = 0; i < static_cast<int>(all.size()); ++i)
+            {
+                if (static_cast<int>(all[static_cast<size_t>(i)].kin) != chapter)
+                {
+                    continue;
+                }
+                const Cell c = cell(i);
+                g_codex.known += c.name.empty() ? 0 : 1;
+                if (at / kOnPage == leaf)
+                {
+                    g_codex.cells.push_back(c);
+                }
+                ++at;
+            }
+            g_codex.of = at;
+            g_codex.leaves = (at + kOnPage - 1) / kOnPage;
+            g_codex.leaf = leaf;
+            g_codex.chosen = cell(number);
+            g_codex.slain = static_cast<uint32_t>(slain);
+            g_codex.level = 23;
+            g_codex.placed = all[static_cast<size_t>(number)].placed;
+        }
+
         // p=lettere: the alphabets, in both fonts.
         bool g_alphabets = false;
         void drawAlphabets()
@@ -638,6 +734,18 @@ namespace Finestre
             const long long c = clock();
             paint(Pass::Book, g_hero, g_scene, target);
             paint(Pass::Over, g_hero, g_scene, target);
+            if (g_questsShown)
+            {
+                Panels::Quests::draw(g_quests, target);
+            }
+            if (g_codexShown)
+            {
+                Panels::Codex::draw(g_codex, target);
+            }
+            if (g_eventShown)
+            {
+                Panels::EventBar::draw(g_event, target);
+            }
             const long long d = clock();
             Draw::start(figures);
             drawFigures(Pass::Book);
@@ -737,8 +845,32 @@ namespace Finestre
             const bool book = page == "abilita" || page == "libroarti", picking = page == "scegli";
             g_scene.picks = picking ? std::vector<int>{14, 12, 19, 7, 25, 10, 22, 3} : std::vector<int>();
             g_alphabets = page == "lettere";
-            page = g_alphabets ? "nulla" : page;
-            g_photo = page == "nulla" ? -1 : picking ? 3 : book ? 2 : page == "arti" ? 1 : 0;
+            g_questsShown = page == "missioni";
+            if (g_questsShown)
+            {
+                questsOf(number("tante") != 0);
+                g_quests.scale = k;
+                g_quests.high = h / k;
+                g_quests.folded = number("piega") != 0;
+                g_quests.news = number("nuove") != 0;
+                g_quests.over = with.count("sopra") ? number("sopra") : Panels::Quests::kNothing;
+            }
+            g_codexShown = page == "libro";
+            if (g_codexShown)
+            {
+                codexOf(language, number("cap"), number("foglia"), number("n"), with.count("uccisi") ? number("uccisi") : 640, number("buio"), with.count("sopra") ? number("sopra") : Panels::Codex::kNothing);
+            }
+            g_eventShown = page == "evento";
+            if (g_eventShown)
+            {
+                constexpr const wchar_t* kTitles[] = {L"Orc invasion  \x00B7  Silver Creek", L"Invasione degli orchi  \x00B7  Porto Vallum", L"Orküberfall  \x00B7  Porto Vallum",
+                    L"Invasion des orques  \x00B7  Porto Vallum", L"Invasión de orcos  \x00B7  Porto Vallum", L"Najazd orków  \x00B7  Porto Vallum", L"Orktámadás  \x00B7  Porto Vallum",
+                    L"Нашествие орков  \x00B7  Порто Валлум", L"Nájezd skřetů  \x00B7  Porto Vallum", L"Invasão dos orcs  \x00B7  Porto Vallum", L"オークの襲来  \x00B7  ポルト・ヴァルム"};
+                g_event = {kTitles[std::clamp(Panels::Words::used(), 0, 10)], number("n"), with.count("meta") ? number("meta") : 85, with.count("t") ? number("t") : 462, 0, number("lampo"), k, w / k};
+                g_event.full = g_event.done * 1000 / std::max(g_event.goal, 1);
+            }
+            page = g_alphabets || g_questsShown || g_codexShown || g_eventShown ? "nulla" : page;
+            g_photo = g_questsShown || g_codexShown || g_eventShown ? 0 : page == "nulla" ? -1 : picking ? 3 : book ? 2 : page == "arti" ? 1 : 0;
             // sx=: what stands below another window.
             const std::string below = with.count("sx") ? with["sx"] : page == "maestro" ? "combo" : page;
             g_scene.left = book || picking || page == "nulla" || page == "cavallo" ? Scene::Left::None : below == "arti" ? Scene::Left::Arts : below == "combo" ? Scene::Left::Combos : Scene::Left::Backpack;
@@ -746,6 +878,7 @@ namespace Finestre
                 page == "maestro" || page == "scambio" ? Scene::Above::Master : Scene::Above::None;
             g_scene.stall = page == "scambio" ? 1 : 0;
             g_scene.book = page == "abilita" ? Scene::Book::Skills : page == "libroarti" ? Scene::Book::Arts : Scene::Book::None;
+            g_scene.plain = number("vecchia") != 0;
             g_scene.sheet = !book && !picking && page != "nulla" && page != "cavallo";
             using For = Scene::Bay::For;
             const auto things = [&](const char* key) {
@@ -812,7 +945,7 @@ namespace Finestre
                     const int half = static_cast<int>(Draw::wide(g_hero.word(text), Panels::kText.at(40.0f, 47.0f)) / 3.75f);
                     return there ? std::pair{middle - half, middle + half} : std::pair{0, 0};
                 };
-                g_scene.stable = {his ? 2u : 1u, his || number("apiedi") ? 0u : 2u, his, price, his ? healing : -1, L"0/0",
+                g_scene.stable = {his ? 2u : 1u, his || number("apiedi") ? 0u : 2u, his, price, his ? healing : -1, L"0/0", {}, {}, number("bardatura") != 0, number("borse") != 0, {},
                     {word(healing > 0, Panels::Game::Heal, 326), word(his || g_hero.hero()->gold >= price, his ? Panels::Game::Sell : Panels::Game::Buy, 512), word(true, Panels::Game::Leave, 698)},
                     (w - 1920.0f * k) * 0.5f, (h - 1440.0f * k) * 0.5f, k};
             }
@@ -858,6 +991,7 @@ namespace Finestre
                 on("det", Spot::Detail);
                 on("sim", Spot::Combo);
                 on("parola", Spot::Horse);
+                on("oro", Spot::Gold);
                 if (number("nuova"))
                 {
                     g_scene.over = Spot::NewSkill;
@@ -904,10 +1038,10 @@ namespace Finestre
             // Pictures read when they are first needed; then the letters are all there.
             frame(device, tools);
             const double first = g_milliseconds;
-            for (int n = 0; n < 40; ++n)
+            for (int n = 0; n < (g_codexShown ? 400 : 40); ++n)
             {
                 frame(device, tools);
-                if (n > 1 && g_things && painted(Pass::Under).whole && painted(Pass::Book).whole && painted(Pass::Over).whole)
+                if (n > 1 && g_things && painted(Pass::Under).whole && painted(Pass::Book).whole && painted(Pass::Over).whole && (!g_codexShown || Panels::Codex::complete()))
                 {
                     break;
                 }

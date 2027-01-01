@@ -4,6 +4,7 @@
 #include "controller/controller.h"
 #include "controller/gamepad.h"
 #include "controller/inject.h"
+#include "ddrawrhi/recorder.h"
 #include "display/focus.h"
 #include "display/resolution.h"
 #include "display/zoom.h"
@@ -12,12 +13,17 @@
 #include "game/screenshot.h"
 #include "game/script.h"
 #include "render/menu_tour.h"
+#include "render/weather.h"
 #include "render/world_light.h"
 #include "render/world_map.h"
 #include "sacred/object.h"
 #include "sacred/render.h"
 #include "settings/config/debug.h"
 #include "settings/config/render.h"
+#include "ui/panels/arrange.h"
+#include "ui/panels/codex.h"
+#include "ui/panels/small_map.h"
+#include "ui/panels/steed.h"
 #include "ui/ui_canvas.h"
 #include "log.h"
 #include "patch.h"
@@ -55,6 +61,26 @@ namespace
     bool g_jumped = false, g_seen = false, g_showing = false;
     double g_x = 0.0, g_y = 0.0;        // the middle of the view at the last frame, the world's pixels
     double g_stall = 0.0, g_stallEvery = 0.0, g_sinceStall = 0.0;   // milliseconds, seconds
+    double g_pointX = -1.0, g_pointY = -1.0;                        // where the pointer was last sent, 0..1 of the picture
+    double g_fromX = 0.0, g_fromY = 0.0;                            // of a glide
+    bool g_grabs = false;                                           // the button is down meanwhile
+    double g_round = 0.0;                                           // of a fight: when the pointer set out for the enemy
+
+    // The pointer goes there: on SacredBild's own pages by way of the window, which is what they listen to.
+    void point(double x, double y, unsigned long milliseconds)
+    {
+        g_pointX = x;
+        g_pointY = y;
+        const int px = static_cast<int>(x * Resolution::width()), py = static_cast<int>(y * Resolution::height());
+        if (Overlay::isOpen())
+        {
+            PostMessageW(Focus::window(), WM_MOUSEMOVE, 0, MAKELPARAM(px, py));
+        }
+        else
+        {
+            Controller::pointAt(px, py, milliseconds);
+        }
+    }
 
     void readMore(double seconds)
     {
@@ -89,6 +115,12 @@ namespace
 
     bool is(const Step& s, const char* what) { return std::strcmp(s.what, what) == 0; }
 
+    bool recording()
+    {
+        using DDrawRhi::Recorder::What;
+        return DDrawRhi::Recorder::runs(What::All) || DDrawRhi::Recorder::runs(What::World) || DDrawRhi::Recorder::runs(What::Words);
+    }
+
     // The tile the middle of the view stands on (Sacred::cWorldView: 48 (c - r), 24 (c + r)).
     void tile(double& column, double& row)
     {
@@ -104,6 +136,13 @@ namespace
         const double over = std::max({std::abs(dx) / w, std::abs(dy) / h, 1.0});
         Controller::clickAt(Resolution::width() / 2 + static_cast<int>(std::lround(dx / over)), Resolution::height() / 2 + static_cast<int>(std::lround(dy / over)));
     }
+}
+
+bool TourGuide::pointer(long& x, long& y)
+{
+    x = static_cast<long>(g_pointX * Resolution::width());
+    y = static_cast<long>(g_pointY * Resolution::height());
+    return g_pointX >= 0.0;
 }
 
 bool TourGuide::on()
@@ -148,6 +187,10 @@ bool TourGuide::onFrame(bool world, double seconds)
     }
     const Step& s = g_steps.front();
     g_time += seconds;
+    if (g_pointX >= 0.0 && (g_grabs || recording()) && !is(s, "glide") && !is(s, "fight"))
+    {
+        point(g_pointX, g_pointY, 250);         // a hand rests where it is
+    }
     if (g_at == At::Doing)
     {
         const bool first = g_times == 0;
@@ -222,19 +265,43 @@ bool TourGuide::onFrame(bool world, double seconds)
         }
         else if (is(s, "fight"))
         {
+            // fight SECONDS: as a hand does it. The pointer goes to the nearest enemy and stays with him; the button goes down there, and up before the next blow.
+            constexpr double kGoes = 0.18, kHeld = 0.15, kRound = 0.7;
             AimAssist::Target enemy;
-            g_rest = 0.5;
-            done = g_time > s.seconds || (g_time > 1.0 && g_time > g_sent + 1.0);
-            if (!done && world && g_time > 0.4 * g_times && AimAssist::find(AimAssist::Kind::Enemy, 0.0f, 0.0f, 2000.0f, 90.0f, enemy))
+            g_rest = 0.1;
+            const double t = g_time - g_round;
+            if (first || t > kRound)
             {
-                g_sent = g_time;
-                Controller::clickAt(static_cast<int>(std::lround(enemy.x)), static_cast<int>(std::lround(enemy.y)));
-                ++g_times;
+                g_round = g_time;
+                g_fromX = g_pointX >= 0.0 ? g_pointX : 0.5;
+                g_fromY = g_pointX >= 0.0 ? g_pointY : 0.5;
             }
+            const bool there = world && AimAssist::find(AimAssist::Kind::Enemy, 0.0f, 0.0f, 2000.0f, 90.0f, enemy);
+            const double since = g_time - g_round;
+            if (there)
+            {
+                const double k = std::min(since / kGoes, 1.0), way = k * k * (3.0 - 2.0 * k);
+                g_sent = g_time;
+                point(g_fromX + (enemy.x / Resolution::width() - g_fromX) * way, g_fromY + (enemy.y / Resolution::height() - g_fromY) * way, 250);
+            }
+            else if (g_pointX >= 0.0)
+            {
+                point(g_pointX, g_pointY, 250);
+            }
+            const bool down = there && since > kGoes && since < kGoes + kHeld;
+            if (down != g_grabs)
+            {
+                g_grabs = down;
+                Inject::button(VK_LBUTTON, down);
+            }
+            ++g_times;
+            done = !g_grabs && (g_time > s.seconds || (g_time > 1.0 && g_time > g_sent + 1.0));
         }
         else if (is(s, "click") || is(s, "right") || is(s, "double") || is(s, "over"))
         {
             const int x = static_cast<int>(s.a * Resolution::width()), y = static_cast<int>(s.b * Resolution::height());
+            g_pointX = s.a;
+            g_pointY = s.b;
             if (Overlay::isOpen() || g_times > 0)       // SacredBild's own pages listen to the window, not to the game's mouse
             {
                 done = is(s, "over") || g_time > 0.12;
@@ -256,22 +323,157 @@ bool TourGuide::onFrame(bool world, double seconds)
                 Controller::clickAt(x, y, is(s, "right"), is(s, "double"));
             }
         }
+        else if (is(s, "glide"))
+        {
+            // glide X Y SECONDS: the pointer goes there as a hand takes it.
+            if (first)
+            {
+                g_fromX = g_pointX >= 0.0 ? g_pointX : 0.5;
+                g_fromY = g_pointX >= 0.0 ? g_pointY : 0.5;
+            }
+            const double t = s.seconds > 0.0 ? std::clamp(g_time / s.seconds, 0.0, 1.0) : 1.0, way = t * t * t * (10.0 + t * (6.0 * t - 15.0));
+            done = t >= 1.0;
+            point(g_fromX + (s.a - g_fromX) * way, g_fromY + (s.b - g_fromY) * way, done ? 1500 : 250);        // the next line may be a moment late
+            ++g_times;
+            g_rest = 0.0;
+        }
+        else if (is(s, "zoom") || is(s, "near"))
+        {
+            // near: the next lines go on meanwhile.
+            if (first)
+            {
+                Zoom::glide(static_cast<float>(s.a), static_cast<float>(s.seconds));
+            }
+            ++g_times;
+            done = is(s, "near") || g_time >= s.seconds;
+            g_rest = 0.0;
+        }
+        else if (is(s, "day"))
+        {
+            // day FROM TO SECONDS: the hour of the light goes from the one to the other, softly at both ends; past midnight TO is above 24.
+            const double t = s.seconds > 0.0 ? std::clamp(g_time / s.seconds, 0.0, 1.0) : 1.0;
+            WorldLight::hour(std::fmod(s.a + (s.b - s.a) * t * t * (3.0 - 2.0 * t), 24.0), 0.0);
+            ++g_times;
+            done = t >= 1.0;
+            g_rest = 0.0;
+        }
+        else if (is(s, "weather"))
+        {
+            Weather::ask(static_cast<Weather::Kind>(std::clamp(static_cast<int>(s.a), 0, static_cast<int>(Weather::kinds) - 1)));
+        }
+        else if (is(s, "hour"))
+        {
+            double runs = 0.0, rest = 0.0;
+            WorldLight::hour(s.a, std::sscanf(s.text.c_str(), "%*s %*lf %lf %lf", &runs, &rest) == 2 ? runs : 0.0);
+        }
+        else if (is(s, "pan") || is(s, "drift"))
+        {
+            // pan X Y SECONDS: the view goes that far from the hero, in the world's pixels; 0 0: back to them.
+            // drift: the next lines go on meanwhile.
+            if (first)
+            {
+                WorldLight::pan(s.a, s.b, s.seconds);
+            }
+            ++g_times;
+            done = is(s, "drift") || g_time >= s.seconds;
+            g_rest = 0.0;
+        }
+        else if (is(s, "grab") || is(s, "drop"))
+        {
+            // grab, drop: the button goes down, or up, where the pointer is; in between it may glide.
+            g_grabs = is(s, "grab");
+            if (Overlay::isOpen())
+            {
+                PostMessageW(Focus::window(), g_grabs ? WM_LBUTTONDOWN : WM_LBUTTONUP, 0,
+                    MAKELPARAM(static_cast<int>(g_pointX * Resolution::width()), static_cast<int>(g_pointY * Resolution::height())));
+            }
+            else
+            {
+                Inject::button(VK_LBUTTON, g_grabs);
+            }
+            g_rest = 0.0;
+        }
+        else if (is(s, "record"))
+        {
+            // record SECONDS [all | world | words [RATE]]: a film of what comes from here on (ddrawrhi/recorder.h).
+            char what[16] = "all";
+            double rate = 60.0;
+            std::sscanf(s.text.c_str(), "%*s %*lf %15s %lf", what, &rate);
+            using DDrawRhi::Recorder::What;
+            DDrawRhi::Recorder::start(static_cast<int>(s.a), std::strcmp(what, "world") == 0 ? What::World : std::strcmp(what, "words") == 0 ? What::Words : What::All, rate);
+            g_rest = 0.0;
+        }
+        else if (is(s, "pull"))
+        {
+            // pull X Y X2: on one of SacredBild's own pages, the button down at X Y and let go at X2 half a second later.
+            const float way = std::clamp(static_cast<float>(g_time) / 0.5f, 0.0f, 1.0f);
+            const LPARAM at = MAKELPARAM(static_cast<int>((s.a + (static_cast<float>(s.seconds) - s.a) * way) * Resolution::width()), static_cast<int>(s.b * Resolution::height()));
+            done = way >= 1.0f;
+            PostMessageW(Focus::window(), WM_MOUSEMOVE, 0, at);
+            if (first || done)
+            {
+                PostMessageW(Focus::window(), first ? WM_LBUTTONDOWN : WM_LBUTTONUP, 0, at);
+            }
+            ++g_times;
+        }
+        else if (is(s, "press") || is(s, "rpress"))
+        {
+            // press X Y SECONDS: the button held down there so long, as a hand holds it.
+            const int button = is(s, "rpress") ? VK_RBUTTON : VK_LBUTTON;
+            done = g_time > s.seconds;
+            g_pointX = s.a;
+            g_pointY = s.b;
+            Controller::pointAt(static_cast<int>(s.a * Resolution::width()), static_cast<int>(s.b * Resolution::height()), 250);
+            if (first || done)
+            {
+                Inject::button(button, first);
+            }
+            ++g_times;
+            g_rest = 0.2;
+        }
+        else if (is(s, "hold") || is(s, "free"))
+        {
+            // hold KEY, free KEY: a key of the keyboard by way of the window, where [Keys] and [Input] Walk look at it.
+            Inject::type(static_cast<int>(s.a), is(s, "hold"));
+            g_rest = 0.1;
+        }
         else if (is(s, "pad"))
         {
-            // Its buttons by their names, more than one with a +; LUp, LDown, LLeft, LRight: the left stick.
-            char names[32] = {};
-            double rest = 1.0;
-            std::sscanf(s.text.c_str(), "%*s %31s %lf", names, &rest);
-            uint32_t buttons = 0;
-            float x = 0.0f, y = 0.0f;
-            for (char *next = nullptr, *name = strtok_s(names, "+", &next); name; name = strtok_s(nullptr, "+", &next))
+            // pad NAMES REST HELD: its buttons by their names, more than one with a +; L or R and the degrees, clockwise from the top: a stick (LUp, LDown,
+            // LLeft, LRight: the left one). What a comma parts comes one after the other, HELD seconds each: LT,LT+LB,LT+L270 chooses from the wheel.
+            char names[96] = {};
+            double rest = 1.0, held = 0.15;
+            std::sscanf(s.text.c_str(), "%*s %95s %lf %lf", names, &rest, &held);
+            char* part = names;
+            for (int i = static_cast<int>(g_time / std::max(held, 0.01)); i > 0 && part; --i)
             {
-                buttons |= Gamepad::fromName(name);
-                x += !_stricmp(name, "LRight") ? 1.0f : !_stricmp(name, "LLeft") ? -1.0f : 0.0f;
-                y += !_stricmp(name, "LUp") ? 1.0f : !_stricmp(name, "LDown") ? -1.0f : 0.0f;
+                part = std::strchr(part, ',');
+                part = part ? part + 1 : nullptr;
             }
-            done = g_time > 0.15;
-            Gamepad::pretend(done ? 0u : buttons, done ? 0.0f : x, done ? 0.0f : y);
+            if (char* const comma = part ? std::strchr(part, ',') : nullptr)
+            {
+                *comma = 0;
+            }
+            uint32_t buttons = 0;
+            float x[2] = {}, y[2] = {};         // the left stick, the right one
+            for (char *next = nullptr, *name = part ? strtok_s(part, "+", &next) : nullptr; name; name = strtok_s(nullptr, "+", &next))
+            {
+                if ((*name == 'L' || *name == 'R') && std::isdigit(static_cast<unsigned char>(name[1])))
+                {
+                    const double turn = std::atof(name + 1) * 3.14159265 / 180.0;
+                    x[*name == 'R'] = static_cast<float>(std::sin(turn));
+                    y[*name == 'R'] = static_cast<float>(std::cos(turn));
+                    continue;
+                }
+                buttons |= Gamepad::fromName(name);
+                x[0] += !_stricmp(name, "LRight") ? 1.0f : !_stricmp(name, "LLeft") ? -1.0f : 0.0f;
+                y[0] += !_stricmp(name, "LUp") ? 1.0f : !_stricmp(name, "LDown") ? -1.0f : 0.0f;
+            }
+            done = !part;
+            if (part || rest >= 0.0)            // a REST below nought: what came last stays down, until the next
+            {
+                Gamepad::pretend(buttons, x[0], y[0], x[1], y[1]);
+            }
             g_rest = rest;
         }
         else if (is(s, "script"))
@@ -292,12 +494,26 @@ bool TourGuide::onFrame(bool world, double seconds)
             LOG("Guide: script line of {} bytes: {}", line.size(), GameScript::run(line) ? "done" : "refused");
             g_rest = 0.2;
         }
+        else if (is(s, "say"))
+        {
+            // say COLOUR TEXT [NUMBER] in hex: the game's own line that rises over a place, here over him (its message 6; ENG addresses, for trying pictures only).
+            unsigned colour = 0, text = 0, number = 0;
+            cObject* const hero = cObjectManager::instance() ? cObjectManager::instance()->hero() : nullptr;
+            if (hero && std::sscanf(s.text.c_str(), "%*s %x %x %x", &colour, &text, &number) >= 2)
+            {
+                uint32_t message[9] = {0x890B38, 6, colour, static_cast<uint32_t>(hero->x), static_cast<uint32_t>(hero->y), text, number};
+                Thiscall<void(void*, void*, uint32_t, uint32_t)> send{};
+                send.address = 0x8092F0;
+                send(reinterpret_cast<void*(__cdecl*)()>(0x808E50)(), message, 0, 0);
+            }
+            g_rest = 0.2;
+        }
         else if (is(s, "wheel"))
         {
             for (int i = 0; i < std::abs(static_cast<int>(s.a)); ++i)
             {
                 const int notch = s.a > 0.0 ? 120 : -120;
-                if (!WorldMap::wheel(notch))
+                if (!Panels::Arrange::wheel(notch) && !Panels::Codex::wheel(notch) && !Panels::Steed::wheel(notch) && !Panels::SmallMap::wheel(notch) && !WorldMap::wheel(notch))
                 {
                     Zoom::wheel(notch);
                 }
@@ -343,9 +559,11 @@ bool TourGuide::onFrame(bool world, double seconds)
         }
         else if (is(s, "series"))
         {
+            // series FRAMES SECONDS [X Y [WIDTH HEIGHT]]: goes on with the next line after so many seconds.
             double x = 0.5, y = 0.5;
-            std::sscanf(s.text.c_str(), "%*s %*lf %*lf %lf %lf", &x, &y);
-            Screenshot::series("series", static_cast<int>(s.a), true, x, y);
+            int w = 1280, h = 720;
+            std::sscanf(s.text.c_str(), "%*s %*lf %*lf %lf %lf %d %d", &x, &y, &w, &h);
+            Screenshot::series("series", static_cast<int>(s.a), true, x, y, w, h);
             g_rest = s.b;           // its first number is not the seconds
         }
         else if (is(s, "stall"))
@@ -366,6 +584,10 @@ bool TourGuide::onFrame(bool world, double seconds)
         else if (is(s, "idlers"))   // [Render] Idlers from here on: the same people with it and without
         {
             Config::render.idlers = s.a != 0.0;
+        }
+        else if (is(s, "hero"))     // hero 0 SECONDS: the hero is left out of the picture; hero 1 SECONDS: no more
+        {
+            WorldLight::alone(s.a == 0.0);
         }
         else if (is(s, "sky"))      // [Render] SkyShade from here on: the same spot with it and without
         {
@@ -401,6 +623,11 @@ bool TourGuide::onFrame(bool world, double seconds)
         {
             Config::debug.rain = std::clamp(static_cast<int>(s.a), -1, 100);
         }
+        else if (!is(s, "wait"))
+        {
+            LOG("Guide: {} is nothing it knows", g_number);
+            g_rest = 0.0;
+        }
         if (done)
         {
             g_at = At::Resting;
@@ -410,13 +637,14 @@ bool TourGuide::onFrame(bool world, double seconds)
     }
     if (g_at == At::Resting && g_time > g_rest)
     {
-        if (dxDriver7* driver = *Addr::g_pDxDriver)
+        const bool films = recording();         // a picture more would hold the film up
+        if (dxDriver7* driver = *Addr::g_pDxDriver; driver && !films)
         {
             driver->captureFramesTaken = 0;
             driver->captureFramesLeft = 1;
         }
         g_at = At::Picturing;
-        g_time = 0.0;
+        g_time = films ? 1.0 : 0.0;
     }
     else if (g_at == At::Picturing && g_time > 0.5)
     {

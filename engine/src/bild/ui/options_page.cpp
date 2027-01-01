@@ -1,15 +1,18 @@
 #include "ui/options_page.h"
 #include "ui/page_kit.h"
 #include "ddrawrhi/anc.h"
+#include "controller/key_play.h"
 #include "controller/keys.h"
 #include "display/monitor.h"
 #include "display/resolution.h"
 #include "display/window_mode.h"
 #include "game/autosave.h"
+#include "game/files.h"
 #include "game/film.h"
 #include "game/language.h"
 #include "log.h"
 #include "render/crowd.h"
+#include "ui/voices.h"
 #include "render/filter.h"
 #include "render/world_light.h"
 #include "rhi/rhi.h"
@@ -17,6 +20,7 @@
 #include "settings/config/ddraw.h"
 #include "settings/config/display.h"
 #include "settings/config/game.h"
+#include "settings/config/input.h"
 #include "settings/config/render.h"
 #include "settings/config/sound.h"
 #include "settings/config/ui.h"
@@ -47,7 +51,7 @@ namespace
 
     enum Text
     {
-        Light, LightTip, Night, NightTip, Hero, HeroTip, Snow, SnowTip, SnowGame, SnowSometimes, SnowAlways, Living, LivingTip, Crowds, CrowdsTip, WithLight, Sharp, SharpTip, Edges, EdgesTip, EdgesMost, EdgesMostTip, Look, LookKey, Off, Size, SizeTip, Large, Middle, Small, Windows, WindowsTip, WindowsNew, WindowsOld, Maps, MapsTip, MapsInk, MapsOld,
+        Light, LightTip, Night, NightTip, Hero, HeroTip, Snow, SnowTip, SnowGame, SnowSometimes, SnowAlways, Living, LivingTip, Crowds, CrowdsTip, WithLight, Sharp, SharpTip, Edges, EdgesTip, EdgesMost, EdgesMostTip, Look, LookKey, Off, Size, SizeTip, Large, Middle, Small, Windows, WindowsTip, WindowsNew, WindowsCards, WindowsOld, Maps, MapsTip, MapsInk, MapsOld,
         Screen, Screens, ScreensTip,
         Automatic, Primary, Mode, ModeFull, ModeBorderless, ModeWindow, ModeResizable, FullTip, BorderlessTip, WindowTip, ResizableTip, Picture, PictureTip, Frames, FramesTip, AsMonitor, NoLimit, Sync, SyncTip, Films, FilmsTip, NextStart, AnimTip, By, textCount
     };
@@ -102,7 +106,7 @@ namespace
             "Glättet die Umrisse von Figuren und Gegenständen.", "Adoucit les contours des personnages et des objets.",
             "Suaviza los contornos de personajes y objetos."},
         {"Maximum", "Massimo", "Maximal", "Maximum", "Máximo"},
-        {"The world is drawn larger than the screen and then brought back to size: the finest edges and details. For strong graphics cards; where it is too much, it goes back by itself.",
+        {"The world is drawn larger than the screen and then brought back to size: the finest edges and details. For strong graphics cards; if it is too much, it goes back by itself.",
             "Il mondo è disegnato più grande dello schermo e poi riportato a misura: bordi e dettagli più fini. Per schede video forti; se è troppo, torna indietro da solo.",
             "Die Welt wird größer als der Bildschirm gezeichnet und dann verkleinert: feinste Kanten und Details. Für starke Grafikkarten; ist es zu viel, geht es von selbst zurück.",
             "Le monde est dessiné plus grand que l'écran, puis ramené à sa taille : les contours et les détails les plus fins. Pour les cartes graphiques puissantes ; si c'est trop, il revient tout seul en arrière.",
@@ -121,12 +125,13 @@ namespace
         {"Medium", "Media", "Mittel", "Moyenne", "Mediana"},
         {"Small", "Piccola", "Klein", "Petite", "Pequeña"},
         {"Windows", "Finestre", "Fenster", "Fenêtres", "Ventanas"},
-        {"The backpack, the hero's sheet, the arts, the book, the merchant and the chest, drawn anew and with more to read; or the game's own, as they always were.",
-            "Zaino, scheda dell'eroe, arti, libro, mercante e baule ridisegnati, con più cose da leggere; oppure quelli del gioco, come sono sempre stati.",
-            "Rucksack, Heldenblatt, Künste, Buch, Händler und Truhe neu gezeichnet, mit mehr zu lesen; oder die des Spiels, wie sie immer waren.",
-            "Le sac, la fiche du héros, les arts, le livre, le marchand et le coffre redessinés, avec plus à lire ; ou ceux du jeu, comme toujours.",
-            "La mochila, la ficha del héroe, las artes, el libro, el mercader y el cofre dibujados de nuevo, con más que leer; o los del juego, como siempre."},
+        {"The backpack, the hero's sheet, the arts, the book, the merchant and the chest, drawn anew and with more to read; or the game's own. Shift over a thing: its card as it always was.",
+            "Zaino, scheda dell'eroe, arti, libro, mercante e baule ridisegnati, con più cose da leggere; oppure quelli del gioco. Con Maiusc su un oggetto: la sua scheda di sempre.",
+            "Rucksack, Heldenblatt, Künste, Buch, Händler und Truhe neu gezeichnet, mit mehr zu lesen; oder die des Spiels. Umschalt über einem Gegenstand: seine Karte wie immer.",
+            "Le sac, la fiche du héros, les arts, le livre, le marchand et le coffre redessinés, avec plus à lire ; ou ceux du jeu. Maj sur un objet : sa fiche de toujours.",
+            "La mochila, la ficha del héroe, las artes, el libro, el mercader y el cofre dibujados de nuevo, con más que leer; o los del juego. Mayús sobre un objeto: su ficha de siempre."},
         {"New", "Nuove", "Neu", "Nouvelles", "Nuevas"},
+        {"New, old cards", "Nuove, schede di sempre", "Neu, alte Karten", "Nouvelles, fiches de toujours", "Nuevas, fichas de siempre"},
         {"As ever", "Di sempre", "Wie immer", "Comme toujours", "Las de siempre"},
         {"Maps", "Mappe", "Karten", "Cartes", "Mapas"},
         {"The map of the world (M) and the one over the game (Tab), drawn by hand with ink and washes of colour; or the game's own, as they always were.",
@@ -147,7 +152,7 @@ namespace
         {"Borderless full screen", "Intero senza bordi", "Vollbild, randlos", "Plein écran sans bordure", "Completa sin bordes"},
         {"Window", "Finestra", "Fenster", "Fenêtre", "Ventana"},
         {"Resizable window", "Finestra ridimensionabile", "Fenster, Größe frei", "Fenêtre redimensionnable", "Ventana ajustable"},
-        {"The monitor goes over to the game's resolution. With Alt+Tab the game steps aside and the desktop is as it was.",
+        {"The monitor switches to the game's resolution. With Alt+Tab the game steps aside and the desktop is as it was.",
             "Il monitor passa alla risoluzione del gioco. Con Alt+Tab il gioco si mette da parte e il desktop torna com'era.",
             "Der Monitor wechselt zur Auflösung des Spiels. Mit Alt+Tab macht es Platz, und der Desktop ist wie zuvor.",
             "L'écran passe à la résolution du jeu. Avec Alt+Tab, le jeu s'efface et le bureau redevient comme avant.",
@@ -170,7 +175,7 @@ namespace
             "Automatique est la plus nette : celle de l'écran. Plus elle est haute, plus on voit le monde.",
             "Automática es la más nítida: la del monitor. Cuanto más alta, más mundo se ve."},
         {"Frames per second", "Fotogrammi", "Bilder pro Sekunde", "Images / seconde", "Imágenes / segundo"},
-        {"How many pictures a second. More of them are smoother; the game's own speed never changes. The original has 60.",
+        {"How many frames per second. More of them are smoother; the game's own speed never changes. The original has 60.",
             "Quanti al secondo: di più è più fluido, la velocità del gioco non cambia mai. L'originale ne ha 60.",
             "Mehr Bilder wirken flüssiger; die Geschwindigkeit des Spiels bleibt immer gleich. Das Original hat 60.",
             "Plus il y en a, plus c'est fluide ; la vitesse du jeu ne change jamais. L'original en a 60.",
@@ -178,10 +183,10 @@ namespace
         {"As the monitor", "Come il monitor", "Wie der Monitor", "Comme l'écran", "Como el monitor"},
         {"No limit", "Senza limite", "Ohne Grenze", "Sans limite", "Sin límite"},
         {"Vertical sync", "Sincronia verticale", "Vertikale Synchronisation", "Synchronisation verticale", "Sincronía vertical"},
-        {"No torn pictures when the view moves.", "Niente immagini spezzate quando la vista scorre.", "Keine zerrissenen Bilder, wenn sich die Sicht bewegt.",
+        {"No tearing when the view moves.", "Niente immagini spezzate quando la vista scorre.", "Keine zerrissenen Bilder, wenn sich die Sicht bewegt.",
             "Pas d'images coupées quand la vue bouge.", "Sin imágenes cortadas cuando la vista se mueve."},
         {"Remade films", "Filmati rifatti", "Neue Filme", "Films refaits", "Vídeos rehechos"},
-        {"The logos, the intro and the films between the acts in 4K, 60 pictures a second. Off: the originals.",
+        {"The logos, the intro and the films between the acts in 4K, 60 frames per second. Off: the originals.",
             "I marchi, l'introduzione e i filmati fra un atto e l'altro in 4K, 60 fotogrammi al secondo. Spento: gli originali.",
             "Die Logos, das Intro und die Filme zwischen den Akten in 4K, 60 Bilder pro Sekunde. Aus: die Originale.",
             "Les logos, l'introduction et les films entre les actes en 4K, 60 images par seconde. Sinon : les originaux.",
@@ -266,12 +271,13 @@ namespace
         {"Średni", "Közepes", "Средний", "Střední", "Média"},
         {"Mały", "Kicsi", "Мелкий", "Malé", "Pequena"},
         {"Okna", "Ablakok", "Окна", "Okna", "Janelas"},
-        {"Plecak, karta bohatera, sztuki walki, księga, kupiec i skrzynia narysowane na nowo, z większą liczbą informacji; albo te z gry, jak zawsze.",
-            "A hátizsák, a hős lapja, a harci fortélyok, a könyv, a kereskedő és a láda újrarajzolva, több olvasnivalóval; vagy a játékéi, ahogy mindig voltak.",
-            "Рюкзак, лист героя, боевые искусства, книга, торговец и сундук, нарисованные заново и с большим числом сведений; или те, что в игре, как всегда.",
-            "Batoh, list hrdiny, bojová umění, kniha, obchodník a truhla nakreslené znovu, s více údaji; nebo ty ze hry, jako vždy.",
-            "Mochila, ficha do herói, artes, livro, mercador e baú redesenhados, com mais para ler; ou os do jogo, como sempre foram."},
+        {"Plecak, karta bohatera, sztuki walki, księga, kupiec i skrzynia narysowane na nowo, z większą liczbą informacji; albo te z gry. Shift nad przedmiotem: jego dawny opis.",
+            "A hátizsák, a hős lapja, a harci fortélyok, a könyv, a kereskedő és a láda újrarajzolva, több olvasnivalóval; vagy a játékéi. Shift egy tárgy fölött: a régi leírása.",
+            "Рюкзак, лист героя, боевые искусства, книга, торговец и сундук, нарисованные заново и с большим числом сведений; или те, что в игре. Shift над предметом: его прежнее описание.",
+            "Batoh, list hrdiny, bojová umění, kniha, obchodník a truhla nakreslené znovu, s více údaji; nebo ty ze hry. Shift nad předmětem: jeho původní popis.",
+            "Mochila, ficha do herói, artes, livro, mercador e baú redesenhados, com mais para ler; ou os do jogo. Shift sobre um objeto: a ficha de sempre."},
         {"Nowe", "Újak", "Новые", "Nová", "Novas"},
+        {"Nowe, dawne opisy", "Újak, régi leírással", "Новые, прежние описания", "Nová, původní popisy", "Novas, fichas de sempre"},
         {"Jak zawsze", "Mint mindig", "Как всегда", "Jako vždy", "Como sempre"},
         {"Mapy", "Térképek", "Карты", "Mapy", "Mapas"},
         {"Mapa świata (M) i ta nad grą (Tab), narysowane ręcznie tuszem i akwarelą; albo te z gry, jak zawsze.",
@@ -386,8 +392,9 @@ namespace
         "中",
         "小",
         "ウィンドウ",
-        "バックパック、主人公の情報、戦闘技、本、商人、宝箱を描き直し、読める情報を増やしました。オリジナルを選ぶと、ゲーム本来の画面になります。",
+        "バックパック、主人公の情報、戦闘技、本、商人、宝箱を描き直し、読める情報を増やしました。オリジナルを選ぶと、ゲーム本来の画面になります。品物の上でShiftを押すと、元の説明が出ます。",
         "新しいもの",
+        "新しいもの、元の説明",
         "オリジナル",
         "地図",
         "世界地図（M）とゲームに重なる地図（Tab）を、インクと水彩で手描きした姿にします。オリジナルを選ぶと、ゲーム本来の地図になります。",
@@ -431,6 +438,9 @@ namespace
 #include "ui/options_sound.inc"
     const char* text(SoundText t) { return kSoundTexts[t][std::clamp(g_language, 0, 10)]; }
 
+#include "ui/options_news.inc"
+    const char* text(NewsText t) { return kNewsTexts[t][std::clamp(g_language, 0, 10)]; }
+
     std::string utf8(const std::wstring& w)
     {
         std::string s(static_cast<size_t>(std::max(WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr), 0)), '\0');
@@ -439,6 +449,28 @@ namespace
     }
 
     // ---- The remaster's settings ----
+
+    // What is new in Sacra Ancaria, each with a switch of its own on a page of its own, where the player chooses (GameFiles::adds). In Sacra Ancaria itself the page only says
+    // what there is, and in Vanilla there is none.
+    struct Novelty
+    {
+        NewsText name, tip;
+        const wchar_t *section, *key;
+        int& setting;
+        bool on() const { return GameFiles::adds(setting); }
+    };
+    const Novelty kWorldly[] = {{Raids, RaidsTip, L"Render", L"Invasions", Config::render.invasions}, {Guards, GuardsTip, L"Render", L"Guards", Config::render.guards},
+        {Lairs, LairsTip, L"Render", L"Returns", Config::render.returns}, {Pit, PitTip, L"Render", L"Arena", Config::render.arena},
+        {Trader, TraderTip, L"Render", L"Caravan", Config::render.caravan}, {Chests, ChestsTip, L"Render", L"Treasures", Config::render.treasures},
+        {Lost, LostTip, L"Render", L"Doors", Config::render.doors}, {Catch, CatchTip, L"Render", L"Fishing", Config::render.fishing},
+        {Songs, SongsTip, L"Render", L"Songs", Config::render.songs}};
+    const Novelty kHeroic[] = {{Maker, MakerTip, L"UI", L"HeroesPage", Config::ui.heroesPage}, {ArtsRow, ArtsTip, L"Game", L"Arts", Config::game.arts},
+        {Quick, QuickTip, L"Input", L"Ready", Config::input.ready},
+        {BeastBook, BeastBookTip, L"UI", L"Bestiary", Config::ui.bestiary}, {QuestList, QuestListTip, L"UI", L"Quests", Config::ui.quests},
+        {RoundMap, RoundMapTip, L"UI", L"SmallMap", Config::ui.smallMap}, {OwnLook, OwnLookTip, L"UI", L"Arrange", Config::ui.arrange},
+        {Mounts, MountsTip, L"Render", L"Steeds", Config::render.steeds}};
+    constexpr size_t kWorldlyOnes = std::size(kWorldly), kNovelties = kWorldlyOnes + std::size(kHeroic);
+    const Novelty& novelty(size_t i) { return i < kWorldlyOnes ? kWorldly[i] : kHeroic[i - kWorldlyOnes]; }
 
     struct Ours
     {
@@ -451,9 +483,12 @@ namespace
         WindowMode::Kind mode = WindowMode::Kind::Borderless;
         int width = 0, height = 0;      // 0: automatic
         int frames = 0;         // in g_frames
-        bool sync = false, films = false, windows = false, maps = false;
+        bool sync = false, films = false, maps = false;
+        int windows = 0;        // 0: the game's, 1: ours, 2: ours with the game's cards for things
         int autoSave = 0;       // minutes
         Keys::Map keys = Keys::same();
+        int walk = 0;           // KeyPlay
+        std::array<bool, kNovelties> news{};
         bool operator==(const Ours&) const = default;
     };
     Ours g_ours, g_before;
@@ -520,11 +555,16 @@ namespace
         o.light = WorldLight::ready() ? WorldLight::on() : Config::render.luce;
         o.snow = std::clamp(Config::render.snow, 0, 2);
         o.living = std::ranges::any_of(kLiving, [](const Alive& l) { return l.on; });
-        o.crowd = Crowd::on() ? 1 + (Config::ui.voices ? 1 : 0) : 0;
+        o.crowd = Crowd::on() ? 1 + (Voices::wanted() ? 1 : 0) : 0;
         o.echo = Config::sound.echo;
         o.space = g_spaceNext >= 0 ? g_spaceNext : Config::sound.space;
         o.autoSave = AutoSave::minutes();
         o.keys = Keys::now();
+        o.walk = Config::input.walk;
+        for (size_t i = 0; i < kNovelties; ++i)
+        {
+            o.news[i] = novelty(i).on();
+        }
         o.sharpness = Config::render.sharpness;
         o.night = Config::render.night;
         o.hero = Config::render.heroLight;
@@ -585,7 +625,7 @@ namespace
         o.films = Config::ui.films;
         static const bool s_windows = GetFileAttributesW(DDrawRhi::Anc::path(L"finestre.anc", L"ANCARIA_FINESTRE").c_str()) != INVALID_FILE_ATTRIBUTES;
         g_windows = s_windows;
-        o.windows = Config::ui.panels;
+        o.windows = Config::ui.panels ? Config::ui.oldCards ? 2 : 1 : 0;
         o.maps = Config::ui.worldMap && Config::ui.mapInk;
         g_ours = g_before = o;
     }
@@ -714,7 +754,13 @@ namespace
     int g_asks = -1;            // the row that waits for a key
     bool g_refused = false;     // the last key was one that stays as it is
     Keys::Map g_keysBefore;
-    int g_savesBefore = 0;
+    int g_savesBefore = 0, g_walkBefore = 0;
+
+    bool walksOn(uint8_t key)
+    {
+        const auto walks = KeyPlay::keys(g_ours.walk);
+        return key && std::find(walks.begin(), walks.end(), key) != walks.end();
+    }
 
     void keyRows(int side, float x, float y)
     {
@@ -744,7 +790,11 @@ namespace
             }
             else if (hot && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
             {
-                Keys::assign(g_ours.keys, d.key, d.key);
+                g_refused = walksOn(d.key);
+                if (!g_refused)
+                {
+                    Keys::assign(g_ours.keys, d.key, d.key);
+                }
                 g_asks = -1;
                 Keys::listen(false);
             }
@@ -757,7 +807,7 @@ namespace
         if (const int key = asked ? Keys::caught() : 0)
         {
             const int row = g_asks - 40;
-            g_refused = key != VK_ESCAPE && !Keys::allowed(static_cast<uint8_t>(key));
+            g_refused = key != VK_ESCAPE && (!Keys::allowed(static_cast<uint8_t>(key)) || walksOn(static_cast<uint8_t>(key)));
             if (key != VK_ESCAPE && !g_refused)
             {
                 Keys::assign(g_ours.keys, kDoes[row / 15][row % 15].key, static_cast<uint8_t>(key));
@@ -789,16 +839,39 @@ namespace
         {
             g_ours.autoSave = kMinutes[(step + turned + std::size(kMinutes)) % std::size(kMinutes)];
         }
-        paragraph(g_refused ? text(KeysNot) : g_tip.empty() ? text(KeysTip) : g_tip, kLeft + kIn, under + 8.0f, kBox - 2 * kIn + 10, g_refused ? 0.9f : 0.12f, 0.95f);
+        float below = under + 8.0f;
+        if (KeyPlay::possible())
+        {
+            std::string how = text(g_ours.walk == KeyPlay::Arrows ? MovesArrows : MovesMouse);
+            if (g_ours.walk == KeyPlay::Letters)
+            {
+                how.clear();
+                for (uint8_t key : KeyPlay::keys(KeyPlay::Letters))
+                {
+                    how += (how.empty() ? "" : " ") + Keys::label(key);
+                }
+            }
+            if (const int turned = choose(72, kLeft, box(kLeft, under, 1, text(Moves)), text(MovesRow), how, text(MovesTip)))
+            {
+                const int was = g_ours.walk;
+                turn(g_ours.walk, turned, 3);
+                KeyPlay::rearrange(g_ours.keys, was, g_ours.walk);
+                g_refused = false;
+            }
+            below += kHead + kRow + kFoot;
+        }
+        paragraph(g_refused ? text(KeysNot) : g_tip.empty() ? text(KeysTip) : g_tip, kLeft + kIn, below, kBox - 2 * kIn + 10, g_refused ? 0.9f : 0.12f, 0.95f);
         if (button(71, kLeft + kBox * 0.5f, kButtons, 270.0f, text(KeysBack)))
         {
             g_ours.keys = Keys::same();
+            g_ours.walk = KeyPlay::Mouse;
         }
         const bool cancel = button(20, kRight + kThird * 1.5f, kButtons, kThird - 4.0f, l.cancel) || (!asked && ImGui::IsKeyPressed(ImGuiKey_Escape, false));
         const bool ok = button(21, kRight + kThird * 2.5f, kButtons, kThird - 4.0f, l.ok) || (!asked && ImGui::IsKeyPressed(ImGuiKey_Enter, false));
         if (cancel)
         {
             g_ours.keys = g_keysBefore;
+            g_ours.walk = g_walkBefore;
             g_ours.autoSave = g_savesBefore;
         }
         if (cancel || ok)
@@ -807,6 +880,62 @@ namespace
             g_asks = -1;
             g_keyPage = g_refused = false;
         }
+    }
+
+    // ---- The third page: what is new, and whether one wants it ----
+
+    bool g_newsPage = false;
+    std::array<bool, kNovelties> g_newsBefore{};
+
+    int g_crowdBefore = 0;
+
+    void drawNews(const OptionsPage::Labels& l)
+    {
+        constexpr int kFirst = 73, kBack = kFirst + static_cast<int>(kNovelties), kPeople = kBack + 1;
+        constexpr int kRows = static_cast<int>(kWorldlyOnes), kOthers = static_cast<int>(kNovelties - kWorldlyOnes);      // and the people of the towns below the first
+        const bool chooses = GameFiles::chooses(), click = std::exchange(kit.click, kit.click && chooses);
+        const float left = box(kLeft, kTop, kRows + 1, text(NewsWorld)), right = box(kRight, kTop, kOthers, text(NewsHero));
+        for (int i = 0; i < static_cast<int>(kNovelties); ++i)
+        {
+            const bool worldly = i < kRows;
+            const Novelty& n = novelty(static_cast<size_t>(i));
+            bool is = g_ours.news[static_cast<size_t>(i)];
+            check(kFirst + i, worldly ? kLeft : kRight, worldly ? left + kRow * static_cast<float>(i) : right + kRow * static_cast<float>(i - kRows), text(n.name), is, text(n.tip));
+            g_ours.news[static_cast<size_t>(i)] = chooses ? is : n.on();
+        }
+        const float people = left + kRow * static_cast<float>(kRows);
+        if (const char* const dark = g_ours.light ? nullptr : text(WithLight); chooses)
+        {
+            const char* const crowds[] = {text(Off), text(CrowdSilent), text(CrowdTalks)};
+            turn(g_ours.crowd, choose(kPeople, kLeft, people, text(Crowds), crowds[g_ours.crowd], g_ours.crowd == 2 ? text(CrowdTalksTip) : text(CrowdsTip), dark), 3);
+        }
+        else
+        {
+            bool there = g_ours.crowd > 0;
+            check(kPeople, kLeft, people, text(Crowds), there, text(CrowdTalksTip), dark);
+        }
+        kit.click = click;
+        const float under = kTop + kHead + kRow * static_cast<float>(kRows + 1) + kFoot + kGap + 8.0f, room = kBox - 2 * kIn + 10;        // no wider than the first box: right of it the gate's light is too bright to read on
+        const float below = paragraph(g_tip.empty() ? text(chooses ? NewsTip : NewsFixed) : g_tip, kLeft + kIn, under, room, 0.12f, 0.95f) + kTip * 1.12f;
+        write(g_note, kLeft + kIn, below, kTip, 1.0f, 0.0f, room, 0.95f);
+        if (!chooses)
+        {
+            g_newsPage = !button(21, kRight + kThird * 2.5f, kButtons, kThird - 4.0f, l.ok) && !ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsKeyPressed(ImGuiKey_Enter, false);
+            return;
+        }
+        if (button(kBack, kLeft + kBox * 0.5f, kButtons, 270.0f, text(NewsBack)))
+        {
+            g_ours.news.fill(GameFiles::adds(-1));
+            g_ours.crowd = GameFiles::adds(-1) ? 2 : 0;
+        }
+        const bool cancel = button(20, kRight + kThird * 1.5f, kButtons, kThird - 4.0f, l.cancel) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+        const bool ok = button(21, kRight + kThird * 2.5f, kButtons, kThird - 4.0f, l.ok) || ImGui::IsKeyPressed(ImGuiKey_Enter, false);
+        if (cancel)
+        {
+            g_ours.news = g_newsBefore;
+            g_ours.crowd = g_crowdBefore;
+        }
+        g_newsPage = !cancel && !ok;
     }
 
 }
@@ -821,7 +950,7 @@ void OptionsPage::open(const std::string& language)
     g_language = Language::ofOurs(language);
     readOurs();
     PageKit::open(g_language == kJapanese);
-    g_keyPage = g_refused = false;
+    g_keyPage = g_refused = g_newsPage = false;
     g_asks = -1;
     g_tipShown = 0.0f;
     g_tipNow.clear();
@@ -840,6 +969,11 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     if (g_keyPage)
     {
         drawKeys(l);
+        return Answer::None;
+    }
+    if (g_newsPage)
+    {
+        drawNews(l);
         return Answer::None;
     }
     const auto after = [](float y, int rows) { return y + kHead + kRow * static_cast<float>(rows) + kFoot + kGap; };
@@ -923,14 +1057,15 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     }
     top = after(top, 6 + (placed ? 1 : 0));
     const bool maps = Config::ddraw.nvrhi;      // drawn by Direct3D 12 alone
-    const int others = 7 + (g_windows ? 1 : 0) + (maps ? 1 : 0) + (g_films ? 1 : 0) + (game.violenceShown ? 1 : 0);
+    const int others = 6 + (g_windows ? 1 : 0) + (maps ? 1 : 0) + (g_films ? 1 : 0) + (game.violenceShown ? 1 : 0);
     y = box(kRight, top, others, l.other);
     const char* sizes[] = {text(Large), text(Middle), text(Small)};
     turn(g_ours.size, choose(3, kRight, y, text(Size), sizes[g_ours.size], text(SizeTip)), 3);
     if (g_windows)
     {
         y += kRow;
-        g_ours.windows ^= choose(28, kRight, y, text(Windows), text(g_ours.windows ? WindowsNew : WindowsOld), text(WindowsTip)) != 0;
+        const char* windows[] = {text(WindowsOld), text(WindowsNew), text(WindowsCards)};
+        turn(g_ours.windows, choose(28, kRight, y, text(Windows), windows[g_ours.windows], text(WindowsTip)), 3);
     }
     if (maps)
     {
@@ -942,9 +1077,6 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
         y += kRow;
         check(22, kRight, y, text(Films), g_ours.films, text(FilmsTip));
     }
-    y += kRow;
-    const char* crowds[] = {text(Off), text(CrowdSilent), text(CrowdTalks)};
-    turn(g_ours.crowd, choose(27, kRight, y, text(Crowds), crowds[g_ours.crowd], g_ours.crowd == 2 ? text(CrowdTalksTip) : text(CrowdsTip), dark), 3);
     check(14, kRight, y + kRow, l.follow, game.autoTrack);
     check(15, kRight, y + 2 * kRow, l.autosave, game.autosave);
     check(16, kRight, y + 3 * kRow, l.explore, game.exploreMap);
@@ -978,14 +1110,23 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     }
 
     const float line = kButtons;
-    if (button(33, kRight + kThird * 0.5f, line, kThird - 4.0f, text(KeysButton)))
+    const bool news = GameFiles::adds(-1) || GameFiles::chooses();
+    const float part = kBox / (news ? 4.0f : 3.0f), end = kRight + kBox;      // each button's, from the right: OK, Cancel, the keys, and what is new
+    if (news && button(39, end - part * 3.5f, line, part - 4.0f, text(NewsButton)))
+    {
+        g_newsPage = true;
+        g_newsBefore = g_ours.news;
+        g_crowdBefore = g_ours.crowd;
+    }
+    if (button(33, end - part * 2.5f, line, part - 4.0f, text(KeysButton)))
     {
         g_keyPage = true;
         g_keysBefore = g_ours.keys;
+        g_walkBefore = g_ours.walk;
         g_savesBefore = g_ours.autoSave;
     }
-    const bool cancel = button(20, kRight + kThird * 1.5f, line, kThird - 4.0f, l.cancel) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-    const bool ok = button(21, kRight + kThird * 2.5f, line, kThird - 4.0f, l.ok) || ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+    const bool cancel = button(20, end - part * 1.5f, line, part - 4.0f, l.cancel) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+    const bool ok = button(21, end - part * 0.5f, line, part - 4.0f, l.ok) || ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
     if (cancel || ok)
     {
         LOG("Options page: {} clicks of the mouse, {} on something; it is at {:.0f},{:.0f} of the page, {:.0f}x{:.0f} pixels", kit.clicks, kit.hits, kit.mouse.x, kit.mouse.y,
@@ -1022,6 +1163,19 @@ void OptionsPage::apply()
         saved &= Keys::write(g_ours.keys);
         what += what.empty() ? "keys" : ", keys";
     }
+    if (g_ours.walk != g_before.walk)
+    {
+        put(L"Input", L"Walk", std::to_wstring(g_ours.walk));
+        Config::input.walk = g_ours.walk;
+    }
+    for (size_t i = 0; i < kNovelties; ++i)
+    {
+        if (const Novelty& n = novelty(i); g_ours.news[i] != g_before.news[i])
+        {
+            n.setting = GameFiles::chosen(n.setting, g_ours.news[i]);
+            put(n.section, n.key, std::to_wstring(n.setting));
+        }
+    }
     if (g_ours.autoSave != g_before.autoSave)
     {
         put(L"Game", L"AutoSave", std::to_wstring(g_ours.autoSave));
@@ -1052,8 +1206,8 @@ void OptionsPage::apply()
     }
     if (g_ours.crowd != g_before.crowd)
     {
-        put(L"Render", L"Crowd", g_ours.crowd ? L"1" : L"0");
-        Config::render.crowd = g_ours.crowd ? 1 : 0;
+        Config::render.crowd = GameFiles::chosen(Config::render.crowd, g_ours.crowd > 0);
+        put(L"Render", L"Crowd", std::to_wstring(Config::render.crowd));
         if (g_ours.crowd)
         {
             put(L"UI", L"Voices", g_ours.crowd == 2 ? L"1" : L"0");
@@ -1148,7 +1302,12 @@ void OptionsPage::apply()
     if (g_ours.windows != g_before.windows)
     {
         put(L"UI", L"Panels", g_ours.windows ? L"1" : L"0");
-        Config::ui.panels = g_ours.windows;
+        Config::ui.panels = g_ours.windows != 0;
+        if (g_ours.windows && Config::ui.oldCards != (g_ours.windows == 2))
+        {
+            put(L"UI", L"OldCards", g_ours.windows == 2 ? L"1" : L"0");
+            Config::ui.oldCards = g_ours.windows == 2;
+        }
     }
     if (g_ours.maps != g_before.maps)
     {

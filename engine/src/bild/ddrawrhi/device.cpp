@@ -4409,8 +4409,17 @@ namespace DDrawRhi
         }
         auto block = std::make_unique<StateBlock>();
         capture(*block, type);
-        m_stateBlocks.push_back(std::move(block));
-        *handle = static_cast<DWORD>(m_stateBlocks.size());
+        // In the place of one that is gone: somebody makes one for every frame.
+        const auto free = std::ranges::find(m_stateBlocks, nullptr);
+        *handle = static_cast<DWORD>(free - m_stateBlocks.begin()) + 1;
+        if (free != m_stateBlocks.end())
+        {
+            *free = std::move(block);
+        }
+        else
+        {
+            m_stateBlocks.push_back(std::move(block));
+        }
         return D3D_OK;
     }
 

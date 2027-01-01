@@ -31,9 +31,9 @@ namespace Config
         // The Alt labels (names of items, NPCs and objects, dialog texts) are drawn at their 1024x768 size: this scales
         // them. 0 = by the screen height (1 up to 1080p).
         float labelScale = 0.0f;
-        // On the NVRHI backend they are drawn over the light, in hundredths: how much of the game's band is left behind them, and how dark the soft
+        // On the NVRHI backend they are drawn over the light, in hundredths: how dark the box behind them is, and how dark the soft
         // edge round their letters is.
-        int labelBand = 40;
+        int labelBand = 75;
         int labelShadow = 80;
         bool linearFilter = true;   // bilinear filtering for the scaled UI instead of the game's point sampling
         // Backend=d3d9 or nvrhi: the game's text drawn at the UI's scale (render/font_shadow.h) instead of stretched.
@@ -50,12 +50,26 @@ namespace Config
         bool panels = true;
         // With them: beside the hero's portrait the arts of his that last, each with the seconds that are left of it.
         bool lasting = true;
+        // The windows of ours with the game's own cards for things. While Shift is held it is the other way round.
+        bool oldCards = false;
+        // And at the left of the screen the quests that are open (ui/panels/quests.h). For GameFiles::adds, which says where this counts at all.
+        int quests = -1;
+        bool questsFolded = false;  // to a disc with a book on it: written when it is clicked on
+        // The small map at the top right (ui/panels/small_map.h), where its pictures are (ancaria\\minimappa.anc), and which of five reaches it has: written when the
+        // wheel changes it. As `quests`.
+        int smallMap = -1, smallMapStep = 2;
+        // The player may put every piece of the interface where he likes (ui/panels/arrange.h). As `quests`.
+        int arrange = -1;
+        // The book of beasts (ui/panels/codex.h) and what the hero gains by knowing them (game/bestiary.h). As `quests`.
+        int bestiary = -1;
         // [UI] Voices, with the people of the towns ([Render] Crowd): what they say now and then, over their heads (ui/voices.h).
         bool voices = true;
         // Ancaria's options in the place of the game's (ui/options_page.h): needs menuPages.
         bool optionsPage = true;
         // Ancaria's page of the savegames in the place of the game's window (ui/saves_page.h): needs menuPages.
         bool savesPage = true;
+        // Ancaria's choice of the hero in the place of the game's window (ui/heroes_page.h): needs menuPages and ancaria\\eroi.anc. As `quests`.
+        int heroesPage = -1;
         // Ancaria's films (ancaria\\film, game/film.h) in the place of the game's.
         bool films = true;
         // The two logos the game opens with drawn live (ddrawrhi/apertura.h) over their films' sound, where their pictures are

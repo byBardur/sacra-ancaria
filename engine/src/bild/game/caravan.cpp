@@ -1,10 +1,14 @@
 // The merchant with the wagon (caravan.h). What is known of the game's side stands in docs/RE_NOTES.md, "Merchants".
 #include "game/caravan.h"
-#include "controller/ui_nav.h"
 #include "display/resolution.h"
 #include "engine/sacred_addr.h"
 #include "game/files.h"
+#include "game/happenings.h"
 #include "game/language.h"
+#include "game/left_out.h"
+#include "game/fishing.h"
+#include "game/texts.h"
+#include "game/things.h"
 #include "log.h"
 #include "patch.h"
 #include "render/crowd.h"
@@ -15,7 +19,7 @@
 #include "settings/config/debug.h"
 #include "settings/config/render.h"
 #include "sig.h"
-#include "ui/note.h"
+#include "ui/panels/words.h"
 #include "ui/ui_state.h"
 
 #include <windows.h>
@@ -39,7 +43,7 @@ namespace
     constexpr const char* kNames[kLanguages] = {"Travelling Merchant", "Mercante ambulante", "Fahrender Händler", "Marchand ambulant", "Mercader ambulante",
         "Wędrowny kupiec", "Vándorkereskedő", "Странствующий торговец", "Potulný obchodník", "Mercador ambulante", "行商人"};
     // The town's name follows.
-    constexpr const char* kCome[kLanguages] = {"The travelling merchant has come: ", "È arrivato il mercante col carro: ", "Der fahrende Händler ist da: ",
+    constexpr const char* kCome[kLanguages] = {"The travelling merchant has come to ", "È arrivato il mercante col carro: ", "Der fahrende Händler ist da: ",
         "Le marchand ambulant est arrivé : ", "Ha llegado el mercader ambulante: ", "Przybył wędrowny kupiec: ", "Megérkezett a vándorkereskedő: ",
         "Прибыл странствующий торговец: ", "Přijel potulný obchodník: ", "Chegou o mercador ambulante: ", "行商人がやって来た："};
     constexpr const char* kAsides[kLanguages] = {"Rare goods at a steep price. He won't stay long.", "Merce rara a caro prezzo. Non resterà a lungo.",
@@ -79,16 +83,10 @@ namespace
     };
 #pragma pack(pop)
     static_assert(sizeof(Spot) == 0x10);
-    struct Text                                 // the game's std::wstring
-    {
-        const wchar_t *begin, *end, *room;
-    };
 
     Thiscall<uint32_t(void* objects, uint32_t type, const Spot* at, int want, int tell, int more)> g_create{};
-    Thiscall<void(void* objects, uint32_t id, int a, int b, int c)> g_destroy{};
     Thiscall<void(void* creature, int a, int side)> g_side{};
     Thiscall<void(void* creature, float degrees)> g_turn{};
-    Thiscall<void(void* ui, uint32_t channel, uint32_t font, const Text* text, uint32_t color)> g_say{};
     Thiscall<uint32_t(void* page, uint32_t all)> g_clear{};
     Thiscall<void(void* page, uint32_t count)> g_restock{};
     struct Opens;
@@ -99,16 +97,12 @@ namespace
     Cdecl<void(uint32_t seed)> g_seed{};
     Global<uint8_t*> g_types{};
     Global<uint8_t> g_net{};
-    uintptr_t g_saves = 0;
 
     const Sig::Entry kSigs[] = {
         {"cObjectManager::create", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 81 EC 98 00 00 00 53 55 56 8B B4 24 B4 00 00 00 57 8B F9 8B 0D ?? ?? ?? ??",
             0, Sig::Take::Match, &g_create},                                                                                                    // 005FBA40
-        {"cObjectManager::destroy", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 A0 ?? ?? ?? ?? 64 89 25 00 00 00 00 81 EC 88 00 00 00 53 33 DB 55",
-            0, Sig::Take::Match, &g_destroy},                                                                                                   // 005FBDB0
         {"cCreature's side", "8B 44 24 04 56 85 C0 8B F1 75 19 8B 46 10", 0, Sig::Take::Match, &g_side},                                       // 0052E420
         {"cCreature's direction", "83 EC 18 D9 44 24 1C D8 0D ?? ?? ?? ??", 0, Sig::Take::Match, &g_turn},                                     // 0044DDC0
-        {"cUI_Manager's message", "8B 44 24 10 8B 54 24 0C 50 8B 44 24 0C 52 8B 54 24 0C 50 52 81 C1 4C 01 00 00", 0, Sig::Take::Match, &g_say},    // 0075A770
         {"cUI_Merchandise clears", "51 8A 44 24 08 53 55 56 33 F6 57 84 C0", 0, Sig::Take::Match, &g_clear},                                   // 006D9B90
         {"cUI_Merchandise stocks", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 83 EC 60 53", 0, Sig::Take::Match, &g_restock},  // 006DA320
         {"cUI_Merchandise::receiveEvent", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 64 89 25 00 00 00 00 81 EC FC 00 00 00 53 55 56 57 8B BC 24 1C 01 00 00 8B F1 57",
@@ -118,7 +112,6 @@ namespace
         {"cTypeManager's price", "83 EC 08 8B 44 24 0C 53 33 DB 89 44 24 04", 0, Sig::Take::Match, &g_price},                                  // 0043C350
         {"g_pTypeManager", "8B 0D ?? ?? ?? ?? 55 57 89 5C 24 28 89 6C 24 2C", 2, Sig::Take::Abs32, &g_types},                                  // 00AAB5E4
         {"g_pNetPlayers", "A1 ?? ?? ?? ?? 55 3B C3 56 75 47 68 D0 3A 00 00", 1, Sig::Take::Abs32, &g_net},                                     // 0182EBE8
-        {"cObjectManager::save's objects", "C7 44 24 38 00 00 00 00 8B 3C AA 85 FF", 8, Sig::Take::Match, &g_saves},                           // 0060236E
     };
     const Sig::Entry kSeedSigs[] = {
         {"srand", "E8 ?? ?? ?? ?? 8B 4C 24 04 89 48 14 C3", 0, Sig::Take::Match, &g_seed},                                                     // 00849B33
@@ -159,21 +152,8 @@ namespace
         return static_cast<double>(t.QuadPart) / static_cast<double>(f.QuadPart);
     }
 
-    std::wstring wide(const char* text)
-    {
-        const int n = MultiByteToWideChar(CP_UTF8, 0, text, -1, nullptr, 0);
-        std::wstring w(n > 0 ? static_cast<size_t>(n - 1) : 0, L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, text, -1, w.data(), n);
-        return w;
-    }
-
-    std::string narrow(const std::wstring& text)
-    {
-        const int n = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
-        std::string s(static_cast<size_t>(std::max(n, 0)), '\0');
-        WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), s.data(), n, nullptr, nullptr);
-        return s;
-    }
+    using Happenings::narrow;
+    using Happenings::wide;
 
     int language() { return std::clamp(Language::ofOurs(Language::code()), 0, kLanguages - 1); }
 
@@ -239,44 +219,8 @@ namespace
         return true;
     }
 
-    // Called for every object a savegame is about to keep: whether its place stays empty there. The game takes such a number for a free one.
-    int __stdcall leftOut(uint32_t id)
-    {
-        return id && id == g_id.load() && him() ? 1 : 0;
-    }
-
-    bool installSaves()
-    {
-        constexpr uint8_t kBlock[] = {0x8B, 0x3C, 0xAA, 0x85, 0xFF};        // mov edi, [edx+ebp*4]; test edi, edi
-        if (!Patch::verify(g_saves, {0x8B, 0x3C, 0xAA, 0x85, 0xFF}))
-        {
-            return false;
-        }
-        auto* const code = static_cast<uint8_t*>(VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
-        if (!code)
-        {
-            return false;
-        }
-        uint8_t* to = code;
-        const auto emit = [&to](std::initializer_list<uint8_t> bytes) { to = std::copy(bytes.begin(), bytes.end(), to); };
-        const auto away = [&to](uintptr_t target) {
-            const uint32_t rel = static_cast<uint32_t>(target - (reinterpret_cast<uintptr_t>(to) + 4));
-            std::memcpy(to, &rel, 4);
-            to += 4;
-        };
-        emit({0x8B, 0x3C, 0xAA});               // mov edi, [edx+ebp*4]
-        emit({0x60, 0x55, 0xE8});               // pushad; push ebp; call leftOut
-        away(reinterpret_cast<uintptr_t>(&leftOut));
-        emit({0x85, 0xC0, 0x61});               // test eax, eax; popad, which keeps the flags
-        emit({0x74, 0x02, 0x33, 0xFF});         // jz +2; xor edi, edi
-        emit({0x85, 0xFF, 0xE9});               // test edi, edi; jmp back
-        away(g_saves + sizeof(kBlock));
-        FlushInstructionCache(GetCurrentProcess(), code, 64);
-        uint8_t jump[sizeof(kBlock)] = {0xE9};
-        const uint32_t rel = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(code) - (g_saves + sizeof(kBlock)));
-        std::memcpy(jump + 1, &rel, 4);
-        return Patch::write(g_saves, jump, sizeof(jump));
-    }
+    // Not in a savegame: whether that is his number.
+    bool isHis(uint32_t id) { return id == g_id.load() && him(); }
 
     // ---- his wares
 
@@ -285,7 +229,6 @@ namespace
     decltype(g_receive)::Ptr g_origPage = nullptr;
     decltype(g_add)::Ptr g_origAdd = nullptr;
     decltype(g_price)::Ptr g_origPrice = nullptr;
-    decltype(Addr::textResources_get)::Ptr g_origText = nullptr;
     bool his(void* page) { return page && g_id.load() && at<uint32_t>(page, kPageMerchant) == g_id.load(); }
 
     // What the merchant's window tells its pages when it opens: whose they are now. The game has a page stocked when it was another merchant's before.
@@ -430,6 +373,7 @@ namespace
         }
         else if (all)
         {
+            Things::stock(page, true);
             for (int i = 0; i < 12; ++i)
             {
                 uint32_t which = static_cast<uint32_t>(rand()) % all;
@@ -459,6 +403,7 @@ namespace
     {
         if (!his(page))
         {
+            Things::stock(page);
             g_origRestock(page, edx, count);
         }
         else if (!(count & 0xFFFF))
@@ -476,26 +421,15 @@ namespace
 
     uint32_t __fastcall hookPrice(void* types, void* edx, uint32_t value, uint32_t level, uint32_t trade, float factor, uint32_t more, uint32_t buys)
     {
-        const uint32_t price = g_origPrice(types, edx, value, level, trade, factor, more, buys);
-        if (!(buys & 0xFF) || !his(g_page) || !UiState::shown(cUI_Manager::Window::merchant))
+        const uint32_t price = Things::price(value, (buys & 0xFF) != 0, g_origPrice(types, edx, value, level, trade, factor, more, buys));
+        if (!(buys & 0xFF) || Things::areBags(value) || !his(g_page) || !UiState::shown(cUI_Manager::Window::merchant))
         {
             return price;
         }
         return std::max(atLeast(level & 0xFFFF), static_cast<uint32_t>(std::min<uint64_t>(uint64_t{price} * kDearer, 999999999u)));
     }
 
-    const wchar_t* const* __fastcall hookText(cTextResources* self, void* edx, uint32_t id)
-    {
-        if (id == kName)
-        {
-            static const wchar_t* s_text[3];
-            const std::wstring& name = nameNow();
-            s_text[0] = name.data();
-            s_text[1] = s_text[2] = name.data() + name.size();
-            return s_text;
-        }
-        return g_origText(self, edx, id);
-    }
+    const std::wstring* ourText(uint32_t number) { return number == kName ? &nameNow() : nullptr; }
 
     // ---- where his wagon stands
 
@@ -564,7 +498,7 @@ namespace
     {
         if (cObject* const o = him())
         {
-            g_destroy(cObjectManager::instance(), o->id, 1, 0, 0);
+            LeftOut::take(o);
             LOG("Caravan: he is gone ({})", why);
         }
         giveBack();
@@ -573,6 +507,7 @@ namespace
         g.visit = -1;
         g.place = nullptr;
         g.told = false;
+        Happenings::clear(Happenings::Which::Caravan);
     }
 
     // Whether the hero has him or his wagon before the eyes. Without the light nobody knows what is on the screen: near enough, then.
@@ -642,12 +577,6 @@ namespace
         return best;
     }
 
-    // The news of him goes over the world: a dialogue, a question of the game's, the map would lie on it, and it would be over before they are closed.
-    bool heard()
-    {
-        return !UiState::exclusiveWindow() && !UiState::messageBox() && !UiNav::npcDialogOpen();
-    }
-
     void tell(const Place& place)
     {
         const int l = language();
@@ -657,19 +586,13 @@ namespace
         {
             text.pop_back();
         }
-        LOG("Caravan: {}", narrow(text));
-        const Text line = {text.data(), text.data() + text.size(), text.data() + text.size() + 1};
-        if (Addr::g_pUiManager.address && *Addr::g_pUiManager)
-        {
-            g_say(*Addr::g_pUiManager, 16, 3, &line, 0);
-        }
-        Note::show(kAsides[l]);
+        Happenings::announce(text, kAsides[l]);
     }
 }
 
 bool Caravan::wanted()
 {
-    return Config::render.caravan < 0 ? GameFiles::newAncaria() && Crowd::on() : Config::render.caravan != 0;
+    return GameFiles::adds(Config::render.caravan) && (Config::render.caravan > 0 || Crowd::on());
 }
 
 bool Caravan::on()
@@ -697,6 +620,66 @@ uint32_t Caravan::rare(const cCreature* hero, uint32_t& quality)
     return 0;
 }
 
+uint32_t Caravan::finest(const cCreature* hero, uint32_t& quality, uint32_t& level)
+{
+    constexpr uint32_t kUnique = 15, kNever = 0x00100040, kEveryClass = 0x00C0003F, kOneOfAKind = 0x000F0000;
+    constexpr uint32_t kFor[] = {Weapon, 6, Ring, 13, 17, 18, 19, Amulet, 21, 22, 23, 24, 25};
+    constexpr size_t kLists = 0x563014, kRecords = 0x563000, kRecord = 0x102;
+    if (!hero || !g_pick.address || !g_types.address || !*g_types)
+    {
+        return 0;
+    }
+    const uint8_t* const types = *g_types;
+    const uint32_t his = std::max<uint32_t>(at<uint16_t>(const_cast<cCreature*>(hero), kLevel), 1), kind = hero->type,
+        bit = kind >= 1 && kind <= 6 ? 1u << (kind - 1) : kind == 7 ? 0x20u : kind == 8 ? 0x400000u : kind == 9 ? 0x800000u : 0u;
+    struct Choice
+    {
+        uint32_t type, level;
+    };
+    std::vector<Choice> all;
+    uint32_t most = 0;
+    for (const uint32_t category : kFor)
+    {
+        // What the game may let fall at all, by category (0x5C7FA0): it writes the list down when it first looks for something of the kind.
+        const auto& list = *reinterpret_cast<const uint32_t* const (*)[2]>(types + kLists + category * 12);
+        if (list[0] == list[1])
+        {
+            pick(category, kUnique, hero, true);
+        }
+        for (const uint32_t* type = list[0]; type && type < list[1]; ++type)
+        {
+            const uint32_t number = *type < kTypes ? *reinterpret_cast<const uint16_t*>(types + *type * 0x80 + 0x18) : 0xFFFFFFFF;
+            const uint8_t* const records = *reinterpret_cast<const uint8_t* const*>(types + kRecords + 4);
+            if (!records || number >= *reinterpret_cast<const uint32_t*>(types + kRecords))
+            {
+                continue;
+            }
+            const uint8_t* const record = records + number * kRecord;
+            const uint32_t flags = *reinterpret_cast<const uint32_t*>(record + 0x84), least = record[0x99];
+            const bool unique = (flags & kOneOfAKind) == kOneOfAKind;
+            if ((!unique && !record[0x23]) || flags & kNever || (flags & kEveryClass && !(flags & bit)) || least > his)
+            {
+                continue;
+            }
+            // A unique thing goes up from its own level in steps, half of that or fifteen (0x5D5A03).
+            const float step = std::max(static_cast<float>(least) * 0.5f, 15.0f);
+            const uint32_t reaches = unique ? least + static_cast<uint32_t>(std::floor(static_cast<float>(his - least) / step) * step) : his;
+            all.push_back({*type, reaches});
+            most = std::max(most, reaches);
+        }
+    }
+    std::erase_if(all, [&](const Choice& c) { return c.level + 1 + his / 10 < most; });
+    if (all.empty())
+    {
+        return 0;
+    }
+    const Choice& chosen = all[static_cast<size_t>(rand()) % all.size()];
+    LOG("Caravan: {} unique things and pieces of sets near level {} for a hero of kind {}, level {}: {} of {}", all.size(), most, kind, his, chosen.type, chosen.level);
+    quality = kUnique;
+    level = chosen.level;
+    return chosen.type;
+}
+
 void Caravan::install()
 {
     if (Sig::resolve(kSigs) != 0)
@@ -705,27 +688,20 @@ void Caravan::install()
         return;
     }
     Sig::resolve(kSeedSigs);
-    if (!installSaves())
+    if (!LeftOut::install())
     {
         LOG("Caravan: the savegames would keep him, he stays away");
         return;
     }
+    LeftOut::ask(&isHis);
     bool ok = Patch::hook(g_origClear, g_clear.address, &hookClear, "cUI_Merchandise clears");
     ok = Patch::hook(g_origRestock, g_restock.address, &hookRestock, "cUI_Merchandise stocks") && ok;
     ok = Patch::hook(g_origPage, g_receive.address, &hookPage, "cUI_Merchandise::receiveEvent") && ok;
     ok = Patch::hook(g_origAdd, g_add.address, &hookAdd, "cUI_Merchandise adds") && ok;
     ok = Patch::hook(g_origPrice, g_price.address, &hookPrice, "cTypeManager's price") && ok;
+    ok = Texts::install() && ok;
+    Texts::add(&ourText);
     g.installed = ok;
-}
-
-void Caravan::installName()
-{
-    Patch::begin();
-    const bool hooked = Patch::hook(g_origText, Addr::textResources_get.address, &hookText, "textResources_get");
-    if (!Patch::commit() || !hooked)
-    {
-        LOG("Caravan: the game's texts were not found in this build, he has no name over his head");
-    }
 }
 
 void Caravan::frame()
@@ -784,6 +760,7 @@ void Caravan::frame()
     }
     if (g.visit < 0 || !g.place)
     {
+        Happenings::clear(Happenings::Which::Caravan);
         return;
     }
     if (!him())
@@ -804,11 +781,37 @@ void Caravan::frame()
     }
     take(*g.place);
     g.shown = std::min(1.0f, g.shown + static_cast<float>(passed) / kFades);
-    if (!g.told && heard() && (g.seen += passed) > 3.0)     // not while the screen still opens
+    if (!g.told && Happenings::heard() && (g.seen += passed) > 3.0)     // not while the screen still opens
     {
         g.told = true;
         tell(*g.place);
+        const int until = static_cast<int>(std::fmod(comes + kStays, 1440.0));
+        const std::wstring town = Language::text(g.place->name), minute = std::to_wstring(until % 60);
+        Panels::Words::use(Language::ofOurs(Language::ofTheWords()));
+        const std::wstring says = Panels::Words::with(Panels::Word::QuestUntil, std::to_wstring(until / 60) + (minute.size() < 2 ? L":0" : L":") + minute);
+        Happenings::set(Happenings::Which::Caravan, {nameNow(), town.empty() ? says : town + L", " + says, true, g.place->column, g.place->row});
     }
+}
+
+std::wstring Caravan::townNear(int column, int row)
+{
+    const Place* best = nullptr;
+    float least = 700.0f;       // tiles: farther away it says nothing of the place
+    for (const Place& p : kPlaces)
+    {
+        const float away = std::hypot(p.column - static_cast<float>(column), p.row - static_cast<float>(row));
+        if (p.name && away < least)
+        {
+            least = away;
+            best = &p;
+        }
+    }
+    return best ? Language::text(best->name) : std::wstring();
+}
+
+uint32_t Caravan::town()
+{
+    return g.visit >= 0 && g.place ? g.place->name : 0;
 }
 
 const std::wstring* Caravan::trades()

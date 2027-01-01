@@ -18,6 +18,7 @@ namespace Savegames
         uint32_t kind = 0, level = 0;       // 1 Seraphim, 2 Gladiator, 3 Battle Mage, 4 Dark Elf, 5 Wood Elf, 6 and 7 Vampiress, 8 Dwarf, 9 Daemon
         uint64_t saved = 0;                 // when: a FILETIME of local time
         int day = 0;                        // of his days in Ancaria, from 1 on; 0: unknown
+        int played = -1;                    // minutes at the game, by the world's clock: it stands while the game does; -1: unknown
         bool loads = true;                  // it is of this version of the game, and whole
         bool whole = true;                  // not cut off, as a full disk or a computer that went out leaves one
         bool automatic = false;             // one of AutoSave's: its number and its name are
@@ -32,6 +33,8 @@ namespace Savegames
     bool erase(uint32_t number);
     // The same on a thread of its own; `then`, on that thread, with what came of it.
     void eraseAside(uint32_t number, std::function<void(bool)> then);
+    // The same for a hero that was exported, HERO00.PAX to HERO07.PAX: no savegame goes with him.
+    void eraseHeroAside(int place, std::function<void(bool)> then);
     // How AutoSave calls its own, in a language (Language::ofOurs) and in the letters of Windows-1252: the game's list has no others.
     const char* automaticName(int language);
     // On a thread of its own. `newest` was just written by AutoSave: of the same hero's older ones two stay. Another hero's are never touched. `then`, on that

@@ -9,6 +9,7 @@
 #include "ddrawrhi/texture_stream.h"
 #include "display/resolution.h"
 #include "game/caravan.h"
+#include "game/invasions.h"
 #include "game/files.h"
 #include "render/crowd_models.h"
 #include "render/device_proxy.h"
@@ -447,6 +448,7 @@ namespace
         std::vector<uint32_t> monsters;         // who of them is one, asked now and then
         double asked = -1000.0;
         std::vector<Point> dangers;             // where they stand
+        bool raid = false;                      // orcs are in the town (invasions.h): nobody stays out, wherever they are
         size_t away = 0;                        // how many run from them, or come back
         Ways ways;
         Home home;
@@ -2426,7 +2428,7 @@ namespace
     // How near the nearest monster is.
     float danger(float x, float y)
     {
-        float least = 1e9f;
+        float least = g.raid ? 300.0f : 1e9f;
         for (const Point& d : g.dangers)
         {
             least = std::min(least, apart(x, y, d));
@@ -2436,6 +2438,7 @@ namespace
 
     void lookOut(double seconds)
     {
+        g.raid = Invasions::now().stage == Invasions::Stage::Fight;
         if (g.before.empty() && !Config::debug.fright)
         {
             g.monsters.clear();     // nobody of the game's about, so no monster (and Esplora has no creatures to ask for)
@@ -3588,7 +3591,7 @@ namespace
         s_there.clear();
         for (const Seen& s : g.seen)
         {
-            if (s.person >= kWagons || s.person == w.stranger || s.now.shown < 0.97f || !g.dangers.empty())
+            if (s.person >= kWagons || s.person == w.stranger || s.now.shown < 0.97f || !g.dangers.empty() || g.raid)
             {
                 continue;
             }
@@ -3893,7 +3896,7 @@ namespace
                     p.flight.reset();
                     continue;
                 }
-                if ((!p.flight || p.flight->why != Flight::Fear) && !g.dangers.empty() && w.bodies[p.body].flees && m.shown > 0.9f && !m.home &&
+                if ((!p.flight || p.flight->why != Flight::Fear) && (g.raid || !g.dangers.empty()) && w.bodies[p.body].flees && m.shown > 0.9f && !m.home &&
                     danger(m.x, m.y) < kSees + 130.0f * chance(i, 1))
                 {
                     p.flight = std::make_unique<Flight>();
@@ -3957,7 +3960,7 @@ float Crowd::lit(double x, double y)
 
 bool Crowd::on()
 {
-    return Config::render.crowd < 0 ? GameFiles::newAncaria() : Config::render.crowd != 0;
+    return GameFiles::adds(Config::render.crowd) && !Config::debug.original;
 }
 
 void Crowd::before(const void* view, const void* entry)

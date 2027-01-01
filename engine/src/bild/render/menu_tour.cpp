@@ -6,6 +6,7 @@
 #include "display/window_mode.h"
 #include "display/zoom.h"
 #include "game/screenshot.h"
+#include "render/film_clock.h"
 #include "render/tour_guide.h"
 #include "render/world_light.h"
 #include "sacred/render.h"
@@ -704,6 +705,7 @@ namespace
         static LARGE_INTEGER s_last = {};
         LARGE_INTEGER now;
         QueryPerformanceCounter(&now);
+        now.QuadPart = FilmClock::counter(now.QuadPart);
         const double seconds = s_last.QuadPart ? double(now.QuadPart - s_last.QuadPart) * s_tick : 0.0;
         s_last = now;
         return seconds;

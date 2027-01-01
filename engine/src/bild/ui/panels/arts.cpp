@@ -205,8 +205,8 @@ namespace Panels
 
     void drawArts(Source& source, const Scene& scene)
     {
-        // The game's picture of the page stays, darker, so that the names can be read. It reaches under the frame: that goes over it again.
-        Draw::fill(0.0f, 735.0f, 1200.0f, 480.0f, 0x89060706);
+        // The game's picture of the page stays, so faint that the names can be read. It reaches under the frame: that goes over it again.
+        drawPageLeather();
         drawPageFrame(source, scene, 1);
         const Hero* hero = source.hero();
         if (!hero)

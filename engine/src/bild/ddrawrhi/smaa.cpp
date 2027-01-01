@@ -296,7 +296,7 @@ namespace DDrawRhi::Smaa
         }
     }
 
-    bool apply(IDirect3DDevice7* device, int preset)
+    bool apply(IDirect3DDevice7* device, int preset, bool everywhere)
     {
         Device* d = Device::from(device);
         if (!d)
@@ -310,9 +310,9 @@ namespace DDrawRhi::Smaa
             return false;
         }
         const auto fits = [target](nvrhi::ITexture* t) { return t && t->getDesc().width == target->getDesc().width && t->getDesc().height == target->getDesc().height; };
-        nvrhi::ITexture* const moving = fits(Luce::moving()) ? Luce::moving() : nullptr;
+        nvrhi::ITexture* const moving = !everywhere && fits(Luce::moving()) ? Luce::moving() : nullptr;
         // Without the light: the characters are the ones that left a depth. What is painted has soft edges of its own.
-        nvrhi::ITexture* const depth = moving || !g.squaresPipeline || !fits(d->modelsDepth()) ? nullptr : d->modelsDepth();
+        nvrhi::ITexture* const depth = everywhere || moving || !g.squaresPipeline || !fits(d->modelsDepth()) ? nullptr : d->modelsDepth();
         if (!prepare(target, moving ? moving : depth ? depth : Context::whiteTexture()))
         {
             return false;

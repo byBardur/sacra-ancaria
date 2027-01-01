@@ -7,6 +7,7 @@
 #include "config/display.h"
 #include "config/launcher.h"
 #include "config/game.h"
+#include "config/input.h"
 #include "config/net.h"
 #include "config/render.h"
 #include "config/screenshot.h"
@@ -233,11 +234,19 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::ui.menuPages = readInt(ini, L"UI", L"MenuPages", Config::ui.menuPages) != 0;
     Config::ui.worldMap = readInt(ini, L"UI", L"WorldMap", Config::ui.worldMap) != 0;
     Config::ui.lasting = readInt(ini, L"UI", L"Lasting", Config::ui.lasting) != 0;
+    Config::ui.quests = std::clamp(readInt(ini, L"UI", L"Quests", Config::ui.quests), -1, 2);
+    Config::ui.questsFolded = readInt(ini, L"UI", L"QuestsFolded", Config::ui.questsFolded) != 0;
+    Config::ui.smallMap = std::clamp(readInt(ini, L"UI", L"SmallMap", Config::ui.smallMap), -1, 2);
+    Config::ui.arrange = std::clamp(readInt(ini, L"UI", L"Arrange", Config::ui.arrange), -1, 2);
+    Config::ui.smallMapStep = std::clamp(readInt(ini, L"UI", L"SmallMapStep", Config::ui.smallMapStep), 0, 4);
+    Config::ui.bestiary = std::clamp(readInt(ini, L"UI", L"Bestiary", Config::ui.bestiary), -1, 2);
     Config::ui.mapInk = readInt(ini, L"UI", L"MapInk", Config::ui.mapInk) != 0;
     Config::ui.panels = readInt(ini, L"UI", L"Panels", Config::ui.panels) != 0;
+    Config::ui.oldCards = readInt(ini, L"UI", L"OldCards", Config::ui.oldCards) != 0;
     Config::ui.voices = readInt(ini, L"UI", L"Voices", Config::ui.voices) != 0;
     Config::ui.optionsPage = readInt(ini, L"UI", L"OptionsPage", Config::ui.optionsPage) != 0;
     Config::ui.savesPage = readInt(ini, L"UI", L"SavesPage", Config::ui.savesPage) != 0;
+    Config::ui.heroesPage = std::clamp(readInt(ini, L"UI", L"HeroesPage", Config::ui.heroesPage), -1, 2);
     Config::ui.films = readInt(ini, L"UI", L"Films", Config::ui.films) != 0;
     Config::ui.openingLogos = readInt(ini, L"UI", L"OpeningLogos", Config::ui.openingLogos) != 0;
     Config::ui.hardwareCursor = readInt(ini, L"UI", L"HardwareCursor", Config::ui.hardwareCursor) != 0;
@@ -328,10 +337,17 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.idlers = readInt(ini, L"Render", L"Idlers", Config::render.idlers) != 0;
     Config::render.eyes = readInt(ini, L"Render", L"Eyes", Config::render.eyes) != 0;
     Config::render.variety = readInt(ini, L"Render", L"Variety", Config::render.variety) != 0;
-    Config::render.crowd = std::clamp(readInt(ini, L"Render", L"Crowd", Config::render.crowd), -1, 1);
-    Config::render.caravan = std::clamp(readInt(ini, L"Render", L"Caravan", Config::render.caravan), -1, 1);
-    Config::render.doors = std::clamp(readInt(ini, L"Render", L"Doors", Config::render.doors), -1, 1);
-    Config::render.treasures = std::clamp(readInt(ini, L"Render", L"Treasures", Config::render.treasures), -1, 1);
+    Config::render.crowd = std::clamp(readInt(ini, L"Render", L"Crowd", Config::render.crowd), -1, 2);
+    Config::render.caravan = std::clamp(readInt(ini, L"Render", L"Caravan", Config::render.caravan), -1, 2);
+    Config::render.returns = std::clamp(readInt(ini, L"Render", L"Returns", Config::render.returns), -1, 2);
+    Config::render.invasions = std::clamp(readInt(ini, L"Render", L"Invasions", Config::render.invasions), -1, 2);
+    Config::render.arena = std::clamp(readInt(ini, L"Render", L"Arena", Config::render.arena), -1, 2);
+    Config::render.guards = std::clamp(readInt(ini, L"Render", L"Guards", Config::render.guards), -1, 2);
+    Config::render.doors = std::clamp(readInt(ini, L"Render", L"Doors", Config::render.doors), -1, 2);
+    Config::render.treasures = std::clamp(readInt(ini, L"Render", L"Treasures", Config::render.treasures), -1, 2);
+    Config::render.fishing = std::clamp(readInt(ini, L"Render", L"Fishing", Config::render.fishing), -1, 2);
+    Config::render.steeds = std::clamp(readInt(ini, L"Render", L"Steeds", Config::render.steeds), -1, 2);
+    Config::render.songs = std::clamp(readInt(ini, L"Render", L"Songs", Config::render.songs), -1, 2);
     Config::render.aura = readInt(ini, L"Render", L"Aura", Config::render.aura) != 0;
     Config::render.spellColors = readInt(ini, L"Render", L"SpellColors", Config::render.spellColors) != 0;
     Config::render.sharpness = std::clamp(readInt(ini, L"Render", L"Sharpness", Config::render.sharpness), 0, 100);
@@ -345,6 +361,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.groundHeights = readInt(ini, L"Render", L"GroundHeights", Config::render.groundHeights) != 0;
     Config::render.groundGloss = readInt(ini, L"Render", L"GroundGloss", Config::render.groundGloss) != 0;
     Config::render.smoothPictures = readInt(ini, L"Render", L"SmoothPictures", Config::render.smoothPictures) != 0;
+    Config::render.treesOnSlopes = readInt(ini, L"Render", L"TreesOnSlopes", Config::render.treesOnSlopes) != 0;
     Config::render.smoothFlights = readInt(ini, L"Render", L"SmoothFlights", Config::render.smoothFlights) != 0;
     Config::render.figures = std::clamp(readInt(ini, L"Render", L"Figures", Config::render.figures), 0, 200);
     // The held pieces' depth bands use the vertex constants the light needs.
@@ -412,6 +429,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::sound.echo = readInt(ini, L"Sound", L"Echo", Config::sound.echo) != 0;
     Config::sound.space = std::clamp(readInt(ini, L"Sound", L"Space", Config::sound.space), 0, 2);
     Config::game.autoSave = std::clamp(readInt(ini, L"Game", L"AutoSave", Config::game.autoSave), -1, 240);
+    Config::game.arts = std::clamp(readInt(ini, L"Game", L"Arts", Config::game.arts), -1, 2);
     Config::net.relay = readInt(ini, L"Net", L"Relay", Config::net.relay) != 0;
     Config::net.port = readInt(ini, L"Net", L"Port", Config::net.port);
     Config::net.hosts = ascii(readString(ini, L"Net", L"Hosts", L""));
@@ -421,6 +439,8 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::net.matchmaker = ascii(readString(ini, L"Net", L"Matchmaker", L""));
     Config::net.publish = readInt(ini, L"Net", L"Publish", Config::net.publish) != 0;
     Config::net.preferIpv6 = _wcsicmp(readString(ini, L"Net", L"Prefer", L"IPv6").c_str(), L"IPv4") != 0;
+    Config::input.walk = std::clamp(readInt(ini, L"Input", L"Walk", Config::input.walk), 0, 2);
+    Config::input.ready = std::clamp(readInt(ini, L"Input", L"Ready", Config::input.ready), -1, 2);
     Config::controller.enabled = readBool(ini, L"Controller", L"Enabled", Config::controller.enabled);
     Config::controller.deadzone = std::clamp(readInt(ini, L"Controller", L"Deadzone", Config::controller.deadzone), 0, 90);
     Config::controller.cursorSpeed = std::clamp(readInt(ini, L"Controller", L"CursorSpeed", Config::controller.cursorSpeed), 50, 5000);
@@ -450,6 +470,10 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::debug.voices = std::clamp(static_cast<float>(_wtof(readString(ini, L"Debug", L"Voices", L"0").c_str())), 0.0f, 600.0f);
     Config::debug.voicesIn = readInt(ini, L"Debug", L"VoicesIn", Config::debug.voicesIn);
     Config::debug.sheets = readInt(ini, L"Debug", L"Sheets", Config::debug.sheets);
+    Config::debug.known = readInt(ini, L"Debug", L"Known", Config::debug.known);
+    Config::debug.fish = readInt(ini, L"Debug", L"Fish", Config::debug.fish);
+    Config::debug.steeds = readInt(ini, L"Debug", L"Steeds", Config::debug.steeds);
+    Config::debug.bags = readInt(ini, L"Debug", L"Bags", Config::debug.bags);
     Config::debug.lightBlink = std::max(readInt(ini, L"Debug", L"LightBlink", Config::debug.lightBlink), 0);
     Config::debug.weatherRound = std::max(readInt(ini, L"Debug", L"WeatherRound", Config::debug.weatherRound), 0);
     Config::debug.fright = std::clamp(readInt(ini, L"Debug", L"Fright", Config::debug.fright), 0, 60);
@@ -484,6 +508,18 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::debug.storm = std::max(readInt(ini, L"Debug", L"Storm", Config::debug.storm), 0);
     Config::debug.day = readInt(ini, L"Debug", L"Day", Config::debug.day);
     Config::debug.caravan = readInt(ini, L"Debug", L"Caravan", Config::debug.caravan);
+    Config::debug.returns = static_cast<float>(_wtof(readString(ini, L"Debug", L"Returns", L"0").c_str()));
+    Config::debug.invasion = readInt(ini, L"Debug", L"Invasion", Config::debug.invasion);
+    Config::debug.choose = readInt(ini, L"Debug", L"Choose", Config::debug.choose) != 0;
+    Config::debug.guardsTime = readInt(ini, L"Debug", L"GuardsTime", Config::debug.guardsTime);
+    Config::debug.invasionWhole = readInt(ini, L"Debug", L"InvasionWhole", Config::debug.invasionWhole) != 0;
+    Config::debug.invasionOrcs = readInt(ini, L"Debug", L"InvasionOrcs", Config::debug.invasionOrcs);
+    Config::debug.invasionTime = readInt(ini, L"Debug", L"InvasionTime", Config::debug.invasionTime);
+    Config::debug.arena = readInt(ini, L"Debug", L"Arena", Config::debug.arena);
+    Config::debug.arenaTime = readInt(ini, L"Debug", L"ArenaTime", Config::debug.arenaTime);
+    Config::debug.feet = readInt(ini, L"Debug", L"Feet", Config::debug.feet) != 0;
+    Config::debug.arenaFalls = readInt(ini, L"Debug", L"ArenaFalls", Config::debug.arenaFalls);
+    Config::debug.arenaHealth = std::clamp(readInt(ini, L"Debug", L"ArenaHealth", Config::debug.arenaHealth), 1, 1000);
     Config::debug.awake = readInt(ini, L"Debug", L"Awake", Config::debug.awake);
     Config::debug.look = readInt(ini, L"Debug", L"Look", Config::debug.look);
     Config::debug.grannyLock = readInt(ini, L"Debug", L"GrannyLock", Config::debug.grannyLock) != 0;

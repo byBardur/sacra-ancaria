@@ -14,7 +14,8 @@ namespace Panels
         // The veil: the leather itself, nearly whole, over what does not go with the filter.
         constexpr Color kVeil = 0xD1FFFFFF;
 
-        // As the game tints them, only fainter: red what isn't for this hero, yellow what costs more than he has.
+        // As the game tints them, only fainter: red what isn't for this hero, yellow what costs more than he has. Whatever else lies there has a little shade
+        // of its own on the leather: a bow is as brown as that.
         void cellTints(Source& source, const Scene& scene, bool above)
         {
             const Hero* const hero = source.hero();
@@ -24,19 +25,21 @@ namespace Panels
                 if ((c.where != Word::InPack) == above)
                 {
                     const Thing* thing = source.thing(c.id);
-                    const Color tint = thing && !thing->usable ? 0x57962218 : thing && c.where == Word::OnSale && thing->price > gold ? 0x34A08420 : 0x1A968C6E;
+                    const Color tint = thing && !thing->usable ? 0x57962218 : thing && c.where == Word::OnSale && thing->price > gold ? 0x34A08420 : 0x480E0A07;
                     Draw::fill(c.x + 1.0f, c.y + 1.0f, c.w - 2.0f, c.h - 2.0f, tint);
                 }
             }
         }
 
         // What lies below the things of a window over the backpack.
-        void upperGround(Scene::Above above, Color tint = Ink::None)
+        void upperGround(const Scene& scene, Color tint = Ink::None)
         {
-            if (above == Scene::Above::Chest)
+            if (scene.above == Scene::Above::Chest)
             {
-                drawUpperLeather(kChestCells - 13.0f, kPackWide, 642.0f, tint);
-                drawStone(true, 0.0f, kChestCells, 20, 10);
+                // Saddlebags have fewer rows, and above those the line that says whose they are.
+                const float top = scene.chestTop() - (scene.bags >= 0 ? kBagsHead : 0.0f);
+                drawUpperLeather(top - 13.0f, kPackWide, 666.0f - (top - 13.0f), tint);
+                drawStone(true, 0.0f, scene.chestTop(), 20, scene.chestRows);
             }
             else
             {
@@ -72,7 +75,7 @@ namespace Panels
         const PieceAt& all = kPieces[static_cast<size_t>(piece)];
         const float left = x - 29.0f, top = y - 27.0f, wide = all.w + static_cast<float>(columns - 20) * kCell, high = all.h + static_cast<float>(rows - 8) * kCell;
         const auto cut = [](float from, float about) { return about - std::fmod(from + about, 4.0f); };
-        const float w = columns == 20 ? wide : cut(left, 509.0f), h = rows == 8 ? high : cut(top, 267.0f);
+        const float w = columns == 20 ? wide : cut(left, 509.0f), h = rows == 8 ? high : cut(top, 27.0f + kCell * static_cast<float>(std::min(rows / 2, 4)));
         const float ws[2] = {w, wide - w}, hs[2] = {h, high - h};
         for (int i = 0; i < 2; ++i)
         {
@@ -103,6 +106,12 @@ namespace Panels
     void drawTabs(Source& source, const Scene& scene, int open)
     {
         drawTabRow(scene.packTabs, {&source.word(Game::Backpack), &source.word(Game::CombatArts), &source.word(Game::Combo)}, 654.0f, open);
+    }
+
+    void drawPageLeather()
+    {
+        constexpr Color kThrough = 0xB4FFFFFF;
+        Draw::part(Piece::Pack, 0.0f, 0.0f, kPackWide, 520.0f, 0.0f, kPackTop, kPackWide, 520.0f, kThrough);
     }
 
     void drawPageFrame(Source& source, const Scene& scene, int open)
@@ -150,7 +159,7 @@ namespace Panels
             }
             else
             {
-                upperGround(scene.above, kVeil);
+                upperGround(scene, kVeil);
             }
             Draw::clip();
         }
@@ -251,7 +260,7 @@ namespace Panels
     void drawMerchant(Source& source, const Scene& scene)
     {
         Zones::add(Spot::Wall, 0, 0.0f, 0.0f, kPackWide, 664.0f);
-        upperGround(scene.above);
+        upperGround(scene);
         cellTints(source, scene, true);
         drawTopBar(kStallCells - 13.0f, 1000.0f);
         drawUpperTabs(scene, {&source.word(Game::Weapons), &source.word(Game::Armor), &source.word(Game::Miscellaneous)}, 24.0f);
@@ -319,9 +328,16 @@ namespace Panels
 
     void drawChest(Source& source, const Scene& scene)
     {
-        Zones::add(Spot::Wall, 0, 0.0f, 0.0f, kPackWide, 664.0f);
-        upperGround(scene.above);
+        const bool bags = scene.bags >= 0;
+        const float top = scene.chestTop() - (bags ? kBagsHead : 0.0f) - 13.0f;
+        Zones::add(Spot::Wall, 0, 0.0f, bags ? top : 0.0f, kPackWide, 664.0f - (bags ? top : 0.0f));
+        upperGround(scene);
         cellTints(source, scene, true);
-        drawTopBar(kChestCells - 13.0f, kPackWide);
+        drawTopBar(top, kPackWide);
+        if (bags)
+        {
+            constexpr Style style = kTitle.at(32.0f, 34.0f);
+            Draw::textCenter(scene.bagsOf, 0.0f, top + 21.0f, kPackWide, Draw::fit(scene.bagsOf, style, kPackWide - 420.0f));
+        }
     }
 }

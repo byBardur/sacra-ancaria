@@ -47,7 +47,7 @@
 #undef WEAPON
 #undef ART
 
-    enum KeyText { KeysButton, KeysFight, KeysGame, KeysTip, KeysPress, KeysNot, KeysBack, Saves, SavesRow, SavesNever, SavesEvery, SavesTip, keyTextCount };
+    enum KeyText { KeysButton, KeysFight, KeysGame, KeysTip, KeysPress, KeysNot, KeysBack, Saves, SavesRow, SavesNever, SavesEvery, SavesTip, Moves, MovesRow, MovesMouse, MovesArrows, MovesTip, keyTextCount };
     constexpr const char* kKeyTexts[keyTextCount][11] = {
         {"Keys", "Tasti", "Tasten", "Touches", "Teclas", "Klawisze", "Billentyűk", "Клавиши", "Klávesy", "Teclas", "キー"},
         {"Weapons, arts and potions", "Armi, arti e pozioni", "Waffen, Künste und Tränke", "Armes, arts et potions", "Armas, artes y pociones", "Broń, sztuki i mikstury", "Fegyverek, harcművészet, italok",
@@ -85,4 +85,19 @@
             "Jakmile je klid: žádný nepřítel v dohledu a hrdina stojí. Tři vlastní uložené hry střídavě, nikdy přes tvou. Ne v síťové hře.",
             "Assim que há calma: nenhum inimigo à vista e o herói parado. Três gravações próprias, à vez, nunca por cima de uma sua. Não em jogos em rede.",
             "敵がいなく、主人公が立ち止まっているときに、専用の三つのセーブに順番に記録します。あなたのセーブは上書きしません。ネットワークでは働きません。"},
+        {"Movement", "Movimento", "Bewegung", "Déplacement", "Movimiento", "Ruch", "Mozgás", "Движение", "Pohyb", "Movimento", "移動"},
+        {"The hero walks", "L'eroe cammina", "Der Held läuft", "Le héros marche", "El héroe camina", "Bohater chodzi", "A hős jár", "Герой ходит", "Hrdina chodí", "O herói anda", "主人公の歩き方"},
+        {"with the mouse", "col mouse", "mit der Maus", "à la souris", "con el ratón", "myszą", "egérrel", "мышью", "myší", "com o rato", "マウス"},
+        {"with the arrows", "con le frecce", "mit den Pfeilen", "aux flèches", "con las flechas", "strzałkami", "nyilakkal", "стрелками", "šipkami", "com as setas", "矢印キー"},
+        {"With keys the hero walks and the mouse fights: held down, the left button strikes again and again toward the pointer, the right one does it with the art. What was on those keys moves to others.",
+            "Coi tasti l'eroe cammina e il mouse combatte: tenuto premuto, il sinistro colpisce di continuo verso il puntatore, il destro lo fa con l'arte. Ciò che stava su quei tasti passa su altri.",
+            "Mit Tasten läuft der Held, und die Maus kämpft: Links gehalten schlägt er immer wieder zum Zeiger hin, rechts ebenso mit der Kunst. Was auf diesen Tasten lag, zieht auf andere um.",
+            "Au clavier, le héros marche et la souris combat : maintenu, le bouton gauche frappe sans cesse vers le pointeur, le droit fait de même avec l'art. Ce qui était sur ces touches passe sur d'autres.",
+            "Con teclas el héroe camina y el ratón combate: mantenido, el botón izquierdo golpea sin parar hacia el puntero y el derecho hace lo mismo con el arte. Lo que había en esas teclas pasa a otras.",
+            "Na klawiszach bohater chodzi, a mysz walczy: przytrzymany lewy przycisk uderza raz po raz w stronę kursora, prawy robi to samo sztuką. To, co było na tych klawiszach, przechodzi na inne.",
+            "Billentyűkkel a hős jár, az egér harcol: nyomva tartva a bal gomb újra meg újra a mutató felé üt, a jobb ugyanezt teszi a harcművészettel. Ami azokon a billentyűkön volt, másikra kerül.",
+            "С клавиш герой ходит, а мышь сражается: удерживайте левую кнопку, и он бьёт снова и снова в сторону указателя, правую — то же приёмом. Что было на этих клавишах, переходит на другие.",
+            "Na klávesách hrdina chodí a myš bojuje: podržené levé tlačítko bije znovu a znovu směrem k ukazateli, pravé totéž s uměním. Co bylo na těch klávesách, přejde na jiné.",
+            "Com teclas o herói anda e o rato combate: mantido, o botão esquerdo golpeia sem parar na direção do ponteiro e o direito faz o mesmo com a arte. O que estava nessas teclas passa para outras.",
+            "キーで歩き、マウスで戦います。左ボタンを押し続けると攻撃を、右ボタンなら戦技をくり返します。元の機能は別のキーに移ります。"},
     };

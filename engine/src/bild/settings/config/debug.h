@@ -41,11 +41,27 @@ namespace Config
         // Voices: so many seconds from one line of the people's to the next, instead of as many as [UI] Voices takes; 0: as ever.
         float voices = 0.0f;
         int voicesIn = -1;             // ... and in which language, in the order of Language::ofOurs, whatever the game's is; -1 = that
+        int fish = 0;                  // 1: what is in the water bites after two seconds, and the hero has a rod; 2 and on: it is always that of Things::Kind; 90: he has one of each (game/fishing.h)
+        int steeds = 0;                // so many times as fast a mount learns (game/steeds.h)
+        int bags = 0;                  // 1 to 5: the hero has a pair of saddlebags of that grade; 6: one of each (game/saddlebags.h)
         int sheets = 0;                // these drawings of buried chests lie beside the map without the hero having found them, a bit for each (game/treasures.h); below 0: everybody he beats has one
+        int known = 0;                  // the book of a seasoned hero: every creature slain up to so many times (pictures and films)
         int lightBlink = 0;            // the light goes off and on by itself, as by its key, every so many ms
         int weatherRound = 0;          // the weather goes on to the next by itself, as by its key with Shift, every so many seconds
         int fright = 0;                // [Render] Crowd runs from the hero as from a monster: 1 whenever it is near, more: so many seconds of every minute
         int caravan = 0;               // [Render] Caravan: he is there all the time, at this place of game/caravan_places.inc, 1 the first
+        float returns = 0.0f;          // [Render] Returns: so many minutes instead of ninety; 0: ninety
+        int invasion = 0;              // [Render] Invasions: 1: at once, in the town nearest to the hero, once in every run of the game; more: after so many seconds
+        bool choose = false;            // what Ancaria adds goes by the ini in Sacra Ancaria and in Vanilla, too, where the player has no say (GameFiles::adds)
+        int guardsTime = 0;            // [Render] Guards: so many of the game's minutes until somebody new comes instead of 240; 0: 240
+        bool invasionWhole = false;    // [Render] Invasions: nothing hurts the hero, to look at the others
+        int invasionOrcs = 0;          // ... so many orcs instead of a hundred; 0: a hundred
+        int invasionTime = 0;          // ... and so many of the game's minutes for the fight instead of 240; 0: 240
+        int arena = 0;                 // [Render] Arena: the number of the challenge whatever was won, and no waiting for the next; -1: only that; 0: as it is
+        int arenaTime = 0;             // ... and so many seconds for it instead of 600
+        bool feet = false;             // [Debug] Feet: where everybody is and where its feet are, frame by frame, in Capture\feet.bin (footprints.cpp)
+        int arenaFalls = 0;            // ... and each of its fighters falls by itself so many seconds after it came; 0: none does
+        int arenaHealth = 100;         // ... and so many hundredths of the health its fighters have
         int driverFalls = 0;           // the graphics driver falls as the card is first used, unless that happens carefully: 1 from step 1 on, 2 from step 2 on
         bool gentleStart = false;      // the lit world starts with few frames a second after a pause, as with [DDraw] Careful
         int groundTrouble = 0;         // trouble for the ground on purpose, by bits: 1 odd states at its draws, 2 no buffers, 4 textures not to be had, 8 draws refused

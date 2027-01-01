@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 
 namespace Sacred
 {
@@ -14,6 +15,10 @@ namespace Resolution
     int width();
     int height();
     bool active();      // false when running at the native 1024x768, unpatched
+
+    // How often the game has read a savegame, or begun anew. Whoever keeps something of the world forgets it once this is another number: the world is another one
+    // then, whatever the hero and the variables in it look like.
+    uint32_t loads();
 
     // What lies between these is drawn of the world's models, in their units along the camera's view; it stands kCamera of them from the middle of the screen.
     constexpr float kCamera = 1341.6408f;

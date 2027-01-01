@@ -5,6 +5,7 @@
 #include "log.h"
 #include "patch.h"
 #include "render/world_map.h"
+#include "ui/panels/arrange.h"
 #include "ui/panels/panels.h"
 
 #include <windows.h>
@@ -109,6 +110,10 @@ namespace
 
     uint32_t __fastcall thunkInside(cUI_Control2* self, void* edx, int x, int y)
     {
+        if (Panels::Arrange::open())
+        {
+            return 0;       // it is on that page: nothing of the game's lights up under it or explains itself
+        }
         const auto orig = original(self).isInside;
         const Owner owner = UiWindows::identify(self);
         OwnerScope scope{owner};

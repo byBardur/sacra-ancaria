@@ -5,6 +5,8 @@
 #include "sacred/object.h"
 #include "sig.h"
 
+#include <windows.h>
+
 #include <cstring>
 
 namespace
@@ -76,6 +78,48 @@ bool GameScript::marked(const char* name, int32_t bit)
 bool GameScript::mark(const char* name, int32_t bit)
 {
     return Line(SetVarBit).text(Name, name).number(Number, bit).run() && marked(name, bit);
+}
+
+bool GameScript::value(const char* name, int32_t& out)
+{
+    struct Variable                             // cScripts keeps them in a vector (0049B2B0, SetVar)
+    {
+        char name[32];
+        int32_t value;
+    };
+    static_assert(sizeof(Variable) == 0x24);
+    constexpr size_t kVariables = 0x7550;
+    if (!there())
+    {
+        return false;
+    }
+    __try
+    {
+        const auto* const* const all = reinterpret_cast<const Variable* const*>(g_scripts + kVariables);
+        const Variable *first = all[0], *const last = all[1];
+        if (!first || last < first || last - first > 0x10000)
+        {
+            return false;
+        }
+        for (; first != last; ++first)
+        {
+            if (std::strncmp(first->name, name, sizeof(first->name)) == 0)
+            {
+                out = first->value;
+                return true;
+            }
+        }
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+    }
+    return false;
+}
+
+bool GameScript::keep(const char* name, int32_t number)
+{
+    int32_t now = 0;
+    return Line(SetVar).text(Name, name).number(Number, number).run() && value(name, now) && now == number;
 }
 
 GameScript::Line::Line(uint16_t command)

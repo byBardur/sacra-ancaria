@@ -1,7 +1,7 @@
 Sacra Ancaria - the artwork
 (C) 2026 Bardur
 
-The textures, the start page and the other menu screens, the restored films, the mouse pointers, the 3D models and the look of
+The textures, the start page and the other menu screens, the restored films, the jester's songs, the mouse pointers, the 3D models and the look of
 the settings panel and of the launcher are licensed, for Bardur's part of them, under the
 Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International license (CC BY-NC-ND 4.0).
 

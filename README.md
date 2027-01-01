@@ -9,14 +9,16 @@ Free, for anyone who owns the game. &nbsp; [Download](../../releases/latest) · 
 
 ## What it does
 
+- **Things to do that were never there**, in Sacra Ancaria: orcs that invade the towns, an arena, fishing, a book of beasts, a jester who sings, a mount that grows with you. [More below](#four-ways-to-play).
 - **The world repainted** at twice the resolution: terrain, buildings, trees, objects, always starting from the original art.
-- **A new light**, on DirectX 12: sun and moon with shadows, a real day and night, street lamps, lit windows, open doors that light the ground in front of the house, water that reflects, rain, fog and snow that settles.
+- **A new light**, on DirectX 12: sun and moon with shadows, a real day and night, street lamps, lit windows, open doors that light the ground in front of the house, fire that looks like fire, water that reflects, rain, fog and snow that settles.
 - **A living world**: wind in the trees, falling leaves, smoking chimneys, footprints in snow and sand, sunbeams through the windows, bushes that give way as you pass, butterflies, a thunderstorm now and then, eyes that shine in the dark, and no two beasts alike. Whoever stands about breathes, looks around and says something now and then. One tick in the options turns it all off.
 - **A sharp and steady picture**, with a smooth zoom, and a world that glides by as you walk or ride, at any resolution, up to 4K and ultrawide.
 - **The world map** painted again, as large as your screen, with a zoom.
 - **Characters, monsters, armour and weapons** repainted at twice the resolution, and the game's own windows made sharper.
 - **New menus**: start page, hero selection, loading screens, options and mouse pointers, made for 4K and ultrawide too.
 - **New windows**, which you can turn off: backpack, hero's sheet, combat arts, combos, merchant, chest, smith, stable and book. A thing is shown beside the one you wear, with the differences in green and red; every skill and every art of the eight heroes is explained; the backpack can be sorted, filtered and searched.
+- **Move with the keys**, if you like: W A S D or the arrows, and hold the button to keep striking.
 - **All your savegames on one page**, each with its picture, hero, level, day and time, and an automatic save.
 - **Sound with a place**: caves ring, rooms answer a little, and with speakers or headphones you can hear where every sound comes from (off until you turn it on).
 - **Six looks for the world**, if you want one: Nostalgia, Original 2004, Fairy tale, Epic, Grim and Parchment.
@@ -24,7 +26,7 @@ Free, for anyone who owns the game. &nbsp; [Download](../../releases/latest) · 
 - **The logos, the intro and the films** in 4K at 60 frames per second, with their original sound.
 - **A new 3D model for the wood elf** (optional, off unless you choose it: see the known problems).
 - **Nine languages**: English, Italian, German, French, Spanish, Polish, Czech, Japanese and Portuguese. One button in the launcher, *Language*, changes the whole game, our options and the launcher together.
-- **The same game underneath**: rules and balance are untouched, and no original file is lost.
+- **The same game underneath**: in Vanilla the rules and the balance are untouched, and in every way of playing no original file is lost.
 
 ## Four ways to play
 
@@ -38,9 +40,34 @@ Choose in the launcher, every time you play:
 - The games you already have are in **Vanilla**. Each way keeps its saved games in a place of its own; you can bring a copy of yours from one to another, and the originals stay where they are.
 - **Sacra Ancaria** begins with five beasts of our own to ride, besides the horses: five stable keepers sell them, each in a land that suits the beast and far from where you start, for 40,000 to 50,000 gold. 28 towns and villages have more people: they sell at the market, draw water, talk, go home in the evening, and run when a monster gets in. 23 of them have more soldiers too, 133 in all: soldiers of the game's own, who fight. They are there in games already begun as well.
 - Since 0.9.8 **Sacra Ancaria** also has a mysterious merchant whose wagon stops in one of the towns now and then, six places that have been in the game since 2004 and that no door led to, drawings of buried treasure to find and dig for, *The sovereign's gold*, a quest of Underworld that was written and never began, and towns that follow the hours: a lamplighter, flocks, people who run from the rain.
+- Since 0.9.8.5 there is far more to do in **Sacra Ancaria**:
+  - **A page to choose your hero**: the eight you have always known, full length, with a story and what each is good at. A hero you bring in is there in the clothes and with the weapons they wear.
+  - **Orcs that invade a town**, once for every hour you play, from level 8 on. The people run home, the soldiers fight beside you, and whoever saves the town is paid.
+  - **The arena of Bellevue**: three rounds, 5,000 gold to enter, 20,000 if you win. Each victory makes the next one harder.
+  - **Fishing**: ten kinds of fish, old junk, and nuggets of gold.
+  - **A jester who sings** to his harp about a hero like yours, in your language.
+  - **A mount that is yours for good**: it has a page of its own, a name, and a level that rises as you ride, up to 200. If it falls, it gets up again.
+  - **Saddlebags**, from merchants and from buried treasure, and **a stable of your own** at eighteen horse dealers, with room for two mounts each.
+  - **A round map that is always in sight**, in the vaults too.
+  - **A screen you arrange yourself**: every piece of it can be moved, made larger or smaller, or put away.
+  - **The Book of Beasts**: 254 creatures, each a painted page once you have beaten one. The better you know a kind, the harder you hit it.
+  - **Your quests at the left of the screen**, with how far they are and which way.
+  - **Dragons and other great beasts that come back** to their lairs, and guards, people and merchants who are replaced when they fall.
+  - **Combat arts that are ready sooner**, however many runes you have read.
+- What we add is always on in **Sacra Ancaria**. In **Sacra Ancaria MOD** it is on and in **Vanilla Modded** it is off, and you choose piece by piece: *Options*, *What's new*. **Vanilla** has none of it.
 - In the two ways without mods the files of other mods stay where they are, but the game does not see them.
 
 Up to version 0.9.4.1 there were two ways, and Sacra Ancaria was called *Nuova Ancaria*: your games in it are where they were.
+
+![Orcs come out of a portal and fall upon Bellevue](docs/images/invasion.jpg)
+
+| | |
+|---|---|
+| ![The page to choose the hero](docs/images/heroes.jpg) | ![The arena of Bellevue at night](docs/images/arena.jpg) |
+| ![The Book of Beasts](docs/images/beastbook.jpg) | ![The jester sings to a wood elf](docs/images/jester.jpg) |
+| ![A dragon breathes fire in the night](docs/images/dragon.jpg) | ![A gladiator fishes by the river](docs/images/fishing.jpg) |
+| ![The page of your mount](docs/images/mount.jpg) | ![A stable with room for two mounts](docs/images/stable.jpg) |
+| ![Every piece of the screen can be moved](docs/images/arrange.jpg) | ![Riding between rivers of lava](docs/images/riding.jpg) |
 
 ![The five beasts of Sacra Ancaria](docs/images/beasts.jpg)
 
@@ -53,7 +80,7 @@ Up to version 0.9.4.1 there were two ways, and Sacra Ancaria was called *Nuova A
 | ![The world map](docs/images/map.jpg) | ![The log book](docs/images/book.jpg) |
 | ![The new windows: backpack, skills, merchant, book](docs/images/windows.jpg) | ![The same place with the six looks](docs/images/looks.jpg) |
 
-The pictures are taken in the game, at 2560x1440.
+The pictures are taken in the game.
 
 ## What you need
 
@@ -86,6 +113,10 @@ Open the launcher, press **Help**, then **Remove**: the game goes back to exactl
 | Alt+Enter | full screen or window |
 | Ctrl+B | a clean picture, in the folder `Capture` |
 | M | the world map: drag it with the right mouse button, zoom with the wheel, hold the left button on a place to see it from close |
+| J | the Book of Beasts, in Sacra Ancaria |
+| U | the page of your mount, in Sacra Ancaria |
+| K | arrange the screen, in Sacra Ancaria: drag a piece, the wheel makes it larger or smaller, the right button hides it |
+| Shift | over a thing in the new windows: its card as the game of 2004 has it |
 
 Everything else is in the options of the game, in the main menu or while playing: resolution, full screen, borderless or window, monitor, sharpness, light, how light the nights are, snow, look, frame rate, films, windows. Resolution, monitor and interface size change when the game starts again, the rest at once. Over the whole screen the world waits while you are in another program (not in network games). The launcher keeps your choices when you repair, update or install again.
 
@@ -98,6 +129,18 @@ Everything else is in the options of the game, in the main menu or while playing
 **The antivirus took a file away.** It can happen with new programs that have no signature. Tell it to trust the folder of the game, open the launcher and press **Repair**.
 
 **Do my savegames still work?** Yes. The mod does not touch them, nor `Settings.cfg`.
+
+**How do I fish?** In Sacra Ancaria every merchant who has weapons sells a fishing rod. Take it in your hand, stand near a river, a lake or the sea and click on the water. When the float goes down, click again.
+
+**Where is the arena?** West of Bellevue. Its master stands at the small market behind the tower. Once you have passed near him, the world map shows two crossed swords there.
+
+**When do the orcs come?** About once for every hour you play, from level 8 on, to a town near you. A line at the top of the screen tells you which one, eight minutes ahead. You have ten minutes to save it.
+
+**What happens when my mount falls?** In Sacra Ancaria it gets up again after 45 seconds. It is never lost, and it keeps its name, level, barding and saddlebags, on the next difficulty too.
+
+**Where do I get saddlebags?** Merchants sell them, and there are some in the chests of buried treasure. Right-click them to put them on your mount. They open from its page (U) while you ride or stand beside it.
+
+**What is a stable for?** Two mounts wait in it, safe and healed, until you come back for them. Every horse dealer has one to sell, from 4,000 gold in Bellevue up to 26,000 in the farthest places.
 
 **Where do I buy the beasts?** In Sacra Ancaria, from five stable keepers of the game. You can look for them yourself, or open this:
 
@@ -131,7 +174,7 @@ Each of them is sold once in a game, so take care of it. The skill Trading lower
 
 **Steam repaired or updated the game and the mod is gone.** Open the launcher: it notices, and one press puts the files back.
 
-**Is AI involved?** Yes. The textures are repainted by AI models on my own PC, always starting from the original art, and the code is written with an AI assistant (Claude), under my direction.
+**Is AI involved?** Yes. The textures are repainted by AI models on my own PC, always starting from the original art. So are the creatures of the Book of Beasts, from the game's own models; the room behind the eight heroes, the jester's voice and his music are made by AI models too, and are nobody's likeness or recording. The code is written with an AI assistant (Claude), under my direction.
 
 ## Known problems
 
@@ -141,7 +184,7 @@ Each of them is sold once in a game, so take care of it. The skill Trading lower
 - **Editions other than the English one** have a program file of their own. The German one is accepted, and since 0.9.5 the launcher recognises the others by their code: the French and the Russian ones from GOG should work. I do not have any of them, so I have not tried them; tell me how it goes. Old disc editions whose program is protected are still refused. This has nothing to do with the language you play in.
 - **Polish, Czech, Japanese and Portuguese:** I wrote the words that are ours (options, messages, the launcher) with an AI, and no native speaker has read them yet. If something sounds wrong, please tell me.
 - **The settings panel** (a small program, next to the game) is only in Italian for now, and is installed only if you choose Italian. The options inside the game are in all nine languages.
-- **Online play** has been tried by one player only, on the PC that hosts the game. Nobody has joined from another PC yet. Everyone needs the same version of the mod and the same way to play. The merchant's wagon, the hidden places, the treasures, the sovereign's gold and the automatic save are off in network games.
+- **Online play** has been tried by one player only, on the PC that hosts the game. Nobody has joined from another PC yet. Everyone needs the same version of the mod and the same way to play. What Sacra Ancaria adds to the game (invasions, arena, fishing, the merchant's wagon, hidden places, treasures, the new combat arts and the rest) and the automatic save are off in network games.
 
 Found something else? Open an [issue](../../issues), if you can with a picture (Ctrl+B) and the file that the launcher prepares for you (**Help**, *Do you want to ask us for a hand?*): it never contains your game keys. Please never attach `Settings.cfg` yourself: they are in there.
 
@@ -168,7 +211,7 @@ Sacred was created by Ascaron. This is an unofficial fan project; all rights to 
 
 **Installare:** scarica **`SacraAncaria.exe`** dall'[ultima versione](../../releases/latest), aprilo e premi **Installa**. È l'unico file che ti serve: trova il gioco da solo, scarica il resto (circa 12 GB) e lo mette al suo posto. Poi premi **Gioca**. Sul desktop resta l'icona «Sacra Ancaria», per giocare, leggere le novità e aggiornare.
 
-**Quattro modi di giocare**, si sceglie nel launcher: **Vanilla** è il gioco di sempre con la grafica nuova; **Sacra Ancaria** ha in più le nostre aggiunte: cinque bestie da cavalcare, in vendita da cinque stallieri lontani dall'inizio (40-50 mila monete; dove, è scritto più su, in *Where do I buy the beasts?*), 28 fra città e villaggi pieni di gente, e 133 soldati in più, di quelli del gioco, che la difendono dai mostri. Dalla 0.9.8 ci sono anche un mercante misterioso che ogni tanto si ferma col carro in una città, sei posti che stanno nel gioco dal 2004 senza una porta per entrarci, i disegni dei tesori sepolti da trovare e scavare, *L'oro del sovrano*, una missione di Underworld scritta e mai partita, e città che seguono le ore: il lampionaio, i greggi, la gente che scappa dalla pioggia. **Vanilla Modded** e **Sacra Ancaria MOD** sono le stesse due con le mod che aggiungi tu. Ogni modo tiene le sue partite. Fino alla 0.9.4.1 Sacra Ancaria si chiamava *Nuova Ancaria*: le partite sono dov'erano.
+**Quattro modi di giocare**, si sceglie nel launcher: **Vanilla** è il gioco di sempre con la grafica nuova; **Sacra Ancaria** ha in più le nostre aggiunte: cinque bestie da cavalcare, in vendita da cinque stallieri lontani dall'inizio (40-50 mila monete; dove, è scritto più su, in *Where do I buy the beasts?*), 28 fra città e villaggi pieni di gente, e 133 soldati in più, di quelli del gioco, che la difendono dai mostri. Dalla 0.9.8 ci sono anche un mercante misterioso che ogni tanto si ferma col carro in una città, sei posti che stanno nel gioco dal 2004 senza una porta per entrarci, i disegni dei tesori sepolti da trovare e scavare, *L'oro del sovrano*, una missione di Underworld scritta e mai partita, e città che seguono le ore: il lampionaio, i greggi, la gente che scappa dalla pioggia. Dalla 0.9.8.5 c'è molto di più da fare: la pagina nuova per scegliere l'eroe, gli orchi che invadono una città per ogni ora che giochi, l'arena di Bellevue, la pesca, il giullare che canta, il Libro dei Mostri (tasto J), le missioni a sinistra dello schermo, i draghi e le guardie che tornano, le arti di combattimento pronte prima, la cavalcatura che cresce con te (tasto U), le borse da sella, le stalle in diciotto posti, la mappa tonda sempre in vista e lo schermo sistemato come vuoi tu (tasto K). **Vanilla Modded** e **Sacra Ancaria MOD** sono le stesse due con le mod che aggiungi tu, e lì le nostre novità si accendono e si spengono una per una nelle Opzioni, pagina *Novità*. Ogni modo tiene le sue partite. Fino alla 0.9.4.1 Sacra Ancaria si chiamava *Nuova Ancaria*: le partite sono dov'erano.
 
 **Togliere:** nel launcher, **Aiuto** e poi **Togli**: il gioco torna esattamente com'era.
 
@@ -178,7 +221,7 @@ Sacred was created by Ascaron. This is an unofficial fan project; all rights to 
 
 **La lingua:** nel launcher premi **Lingua** e scegli: gioco, opzioni e launcher cambiano insieme. Sono nove: inglese, italiano, tedesco, francese, spagnolo, polacco, ceco, giapponese e portoghese; le voci sono tradotte in italiano, tedesco e spagnolo. I testi sono del gioco e non li distribuiamo noi: se al tuo manca la lingua che vuoi, il launcher ti apre la pagina del pacchetto lingue su ModDB (1,4 GB) e poi prende da lì solo quella.
 
-**Tasti:** F10 luce prima e dopo, Maiusc+F10 cambia il tempo (neve, pioggia, temporale, tormenta, nebbia, sereno), Ctrl+F10 cambia filtro, Alt+Invio schermo intero o finestra, Ctrl+B foto, M mappa del mondo (si trascina col tasto destro, la rotella avvicina). Il resto è nelle opzioni del gioco.
+**Tasti:** F10 luce prima e dopo, Maiusc+F10 cambia il tempo (neve, pioggia, temporale, tormenta, nebbia, sereno), Ctrl+F10 cambia filtro, Alt+Invio schermo intero o finestra, Ctrl+B foto, M mappa del mondo (si trascina col tasto destro, la rotella avvicina), J Libro dei Mostri, U la tua cavalcatura, K lo schermo a piacere. Se vuoi, ti muovi con W A S D o con le frecce: si sceglie nelle opzioni. Il resto è nelle opzioni del gioco.
 
 **È una beta:** sul mio PC funziona tutto, adesso serve provarla sui vostri. Se qualcosa non va, in **Aiuto** il launcher prepara il file da mandarmi, e **Togli** rimette sempre il gioco com'era. La 1.0 arriverà da sola, col bottone *Aggiorna*.
 

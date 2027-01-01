@@ -20,12 +20,16 @@ namespace Caravan
     bool on();          // and the game has all he needs
 
     void install();     // the game's functions; in the caller's Patch transaction
-    void installName(); // the game's texts, for the name over his head: in a transaction of its own, after the one with Beasts::install. It asks the same function, and
-                        // of two detours of one function made in one transaction only the first is ever reached: he had no name (0.9.8, 0.9.8.1)
     void frame();       // once a frame of the world, as soon as the game has drawn it, on its thread
 
     // His name, while the window of a merchant shows his wares; null: another's.
     const std::wstring* trades();
+
+    // The town he is in, by the number of its name; 0: none.
+    uint32_t town();
+
+    // The name of the town that is nearest to a tile, in the game's language; empty: none is.
+    std::wstring townNear(int column, int row);
 
     // His wagon, for who draws it: where it stands (the world's pixels, crowd.h) and how much of it is to be seen. False: there is none.
     struct Wagon
@@ -50,6 +54,9 @@ namespace Caravan
 
     // A piece as he sells them, for that hero's kind and level: rare (`quality`), never unique nor of a set. 0: the game found none.
     uint32_t rare(const Sacred::cCreature* hero, uint32_t& quality);
+    // One of the best there are for him: a unique thing or a piece of a set, of his own level or as near below it as such things come. 0: the game has none for
+    // him. `quality` and `level`: what the game is to make it with.
+    uint32_t finest(const Sacred::cCreature* hero, uint32_t& quality, uint32_t& level);
 
     // For the explorer: the wagon is there from now on, and he before it, nothing else of him.
     void only(double column, double row, int kind);

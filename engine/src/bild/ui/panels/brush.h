@@ -86,6 +86,8 @@ namespace Panels
         void start(Recording& to);
         // Where (0, 0) lies on the screen, in pixels, and how many of them one line of the 1440 has.
         void place(float left, float top, float scale);
+        // The corner goes on by so many pixels.
+        void move(float across, float down);
         float scale();
         // Everything after it lies over everything before.
         void layer();
@@ -94,6 +96,16 @@ namespace Panels
         void clip();
 
         void fill(float x, float y, float w, float h, Color color);
+        // The four corners each in a colour of their own, from the top left on clockwise.
+        void shade(float x, float y, float w, float h, Color topLeft, Color topRight, Color bottomRight, Color bottomLeft);
+        // What lies between these corners, with smooth edges: an arrow, a disc, a mark. Its lines may cross back into it.
+        struct Point
+        {
+            float x, y;
+        };
+        void shape(std::initializer_list<Point> corners, Color color);
+        void shape(const std::vector<Point>& corners, Color color);
+        void disc(float x, float y, float radius, Color color);     // around x, y
         // A thin line, never less than a pixel.
         void rule(float x, float y, float w, Color color = Ink::Line, float thick = 1.0f);
         void ruleDown(float x, float y, float h, Color color = Ink::Line);
@@ -108,6 +120,11 @@ namespace Panels
         bool art(int hero, int art, bool lit, float x, float y, float size = 120.0f, Color tint = Ink::None);
         // Any picture; u, v: 0..1. The recording keeps it.
         void picture(nvrhi::ITexture* texture, float x, float y, float w, float h, float u0, float v0, float u1, float v1, Color tint = Ink::None);
+        // What of it lies in the disc around (cx, cy), nothing on whole pixels; its rim is a line of many corners and not smooth: a frame has to lie on it. Without a
+        // texture the colour alone.
+        void inDisc(nvrhi::ITexture* texture, float x, float y, float w, float h, float u0, float v0, float u1, float v1, float cx, float cy, float radius, Color tint = Ink::None);
+        // A square picture around (x, y), `half` to each side, turned: its right points to (toX, toY), of the length 1.
+        void turned(nvrhi::ITexture* texture, float x, float y, float half, float toX, float toY, float u0, float v0, float u1, float v1, Color tint = Ink::None);
         // A tab of the game's, `w` wide; `laced`: with the straps it hangs on the frame by.
         void tab(float x, float y, float w, bool laced = true);
         // The leather of a card within w x h, never repeated.

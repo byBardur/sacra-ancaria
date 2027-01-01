@@ -107,6 +107,8 @@ namespace DDrawRhi::Luce
                                             // 7 and how much of its face it shows a leaf (foglia): leans is its angle, seed its color (0xRRGGBB);
                                             // 9 the light through a window (render/sunbeams.h, fascio): x, row the foot of its wall (y), half its width (row),
                                             // how far it may go (width), the sill and the top over the ground (dense, leans), how much of it (seed)
+                                            // 10 the orcs' portal (portale): its middle (x) and its row (y too), half its width, how open it is (dense), the
+                                            // flash of its opening and closing (leans)
     };
     static_assert(sizeof(Puff) == 32);
 

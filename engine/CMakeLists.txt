@@ -99,9 +99,30 @@ set(DDRAWRHI_SOURCES
   src/bild/game/files.cpp
   src/bild/game/beasts.cpp
   src/bild/game/caravan.cpp
+  src/bild/game/garrison.cpp
+  src/bild/game/houses.cpp
+  src/bild/game/invasions.cpp
+  src/bild/game/refuge.cpp
+  src/bild/game/creatures.cpp
+  src/bild/game/talk.cpp
+  src/bild/game/texts.cpp
+  src/bild/game/arena.cpp
+  src/bild/game/arts.cpp
+  src/bild/game/left_out.cpp
+  src/bild/game/returns.cpp
+  src/bild/game/happenings.cpp
   src/bild/game/doors.cpp
+  src/bild/game/fishing.cpp
+  src/bild/game/saddlebags.cpp
+  src/bild/game/carryover.cpp
+  src/bild/game/stables.cpp
+  src/bild/game/steeds.cpp
+  src/bild/game/things.cpp
   src/bild/game/treasures.cpp
+  src/bild/game/lasting_arts.cpp
+  src/bild/game/bestiary.cpp
   src/bild/game/lost_quest.cpp
+  src/bild/game/quest_log.cpp
   src/bild/game/script.cpp
   src/bild/game/saving.cpp
   src/bild/game/savegames.cpp
@@ -131,6 +152,7 @@ set(DDRAWRHI_SOURCES
   src/bild/ddrawrhi/names.cpp
   src/bild/ddrawrhi/pagine.cpp
   src/bild/ddrawrhi/titolo.cpp
+  src/bild/ddrawrhi/recorder.cpp
   src/bild/ddrawrhi/skin.cpp
   src/bild/ddrawrhi/smaa.cpp
   src/bild/ddrawrhi/filtri.cpp
@@ -182,6 +204,7 @@ set(DDRAW_SOURCES
   src/bild/settings/settings_window.cpp
   src/bild/system_ddraw.cpp
   src/bild/engine/build.cpp
+  src/bild/engine/thread_flags.cpp
   src/bild/display/focus.cpp
   src/bild/display/window_fit.cpp
   src/bild/display/window_mode.cpp
@@ -196,6 +219,7 @@ set(DDRAW_SOURCES
   src/bild/render/granny_parallel.cpp
   src/bild/game/language.cpp
   src/bild/perf/map_cache.cpp
+  src/bild/perf/sector_list.cpp
   src/bild/perf/sound_lock.cpp
   src/bild/perf/fast_math.cpp
   src/bild/diag/file_io_stats.cpp
@@ -220,7 +244,10 @@ set(DDRAW_SOURCES
   src/bild/render/sounds.cpp
   src/bild/render/mounts.cpp
   src/bild/render/saddle.cpp
+  src/bild/render/angler.cpp
+  src/bild/render/steed_figure.cpp
   src/bild/render/idlers.cpp
+  src/bild/render/thing_pictures.cpp
   src/bild/ui/note.cpp
   src/bild/render/shoal.cpp
   src/bild/render/roofs.cpp
@@ -229,10 +256,12 @@ set(DDRAW_SOURCES
   src/bild/render/panes.cpp
   src/bild/render/cliffs.cpp
   src/bild/render/far_tiles.cpp
+  src/bild/render/slopes.cpp
   src/bild/render/glints.cpp
   src/bild/render/world_light.cpp
   src/bild/render/menu_pages.cpp
   src/bild/render/world_map.cpp
+  src/bild/render/film_clock.cpp
   src/bild/render/menu_tour.cpp
   src/bild/render/tour_guide.cpp
   src/bild/render/title_page.cpp
@@ -252,8 +281,11 @@ set(DDRAW_SOURCES
   src/bild/controller/controller.cpp
   src/bild/controller/hero_move.cpp
   src/bild/controller/click_walk.cpp
+  src/bild/controller/key_play.cpp
+  src/bild/controller/ready.cpp
   src/bild/display/zoom.cpp
   src/bild/controller/options_screen.cpp
+  src/bild/controller/heroes_screen.cpp
   src/bild/controller/saves_screen.cpp
   src/bild/controller/layout_screen.cpp
   src/bild/controller/ui_nav.cpp
@@ -272,6 +304,7 @@ set(DDRAW_SOURCES
   src/bild/ui/pointer.cpp
   src/bild/ui/options_page.cpp
   src/bild/ui/page_kit.cpp
+  src/bild/ui/heroes_page.cpp
   src/bild/ui/saves_page.cpp
   src/bild/ui/panels/letters.cpp
   src/bild/ui/panels/brush.cpp
@@ -289,6 +322,15 @@ set(DDRAW_SOURCES
   src/bild/ui/panels/sheet.cpp
   src/bild/ui/panels/book.cpp
   src/bild/ui/panels/panels.cpp
+  src/bild/ui/panels/quests.cpp
+  src/bild/ui/panels/codex.cpp
+  src/bild/ui/panels/stable.cpp
+  src/bild/ui/panels/steed.cpp
+  src/bild/ui/panels/map_marks.cpp
+  src/bild/ui/panels/arrange.cpp
+  src/bild/ui/panels/small_map.cpp
+  src/bild/ui/panels/views.cpp
+  src/bild/ui/panels/event_bar.cpp
   src/bild/controller/bindings.cpp
   src/bild/controller/gamepad.cpp
   src/bild/controller/inject.cpp

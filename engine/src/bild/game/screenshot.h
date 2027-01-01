@@ -13,10 +13,10 @@ namespace Screenshot
     // Hooks the game's capture function; call inside a Patch transaction.
     void install();
 
-    // For tests: 1280 x 720 of the next `frames` frames, as near around (x, y) as they lie in the picture (0..1; the middle), as fast as they come, one after the other in Capture\NAME.raw (BGRA),
+    // For tests: W x H of the next `frames` frames, as near around (x, y) as they lie in the picture (0..1; the middle), as fast as they come, one after the other in Capture\NAME.raw (BGRA),
     // and in NAME.txt where each looks: X Y (the middle, the world's pixels) ZOOM SECONDS, as tools/esplora's --serie reads it, then
     // WorldLight::stroll. Without `pictures` only that, and the frames keep their pace.
-    void series(const char* name, int frames, bool pictures = true, double x = 0.5, double y = 0.5);
+    void series(const char* name, int frames, bool pictures = true, double x = 0.5, double y = 0.5, int w = 1280, int h = 720);
     int seriesLeft();
     // Before each flip.
     void beforeFlip();

@@ -15,6 +15,9 @@ namespace Config
         std::string language;
         // Every so many minutes of play the game is saved by itself, when it is quiet (game/autosave.h). 0: never; -1: ten in Sacra Ancaria, never in Vanilla.
         int autoSave = -1;
+        // The arts recharge sooner with their levels, what hurts grows less in strength, and only what strengthens the hero goes into a combo (game/arts.h).
+        // For GameFiles::adds.
+        int arts = -1;
     };
     inline Game game;
 }

@@ -1,6 +1,7 @@
 // The player's own keys (keys.h).
 #include "controller/keys.h"
 #include "controller/inject.h"
+#include "controller/key_play.h"
 #include "log.h"
 #include "overlay/overlay.h"
 #include "settings/config.h"
@@ -250,6 +251,11 @@ bool Keys::message(HWND window, UINT message, WPARAM& wParam, LPARAM& lParam)
     {
         g_dropped = true;
         return true;        // held on
+    }
+    if (message == (down ? WM_KEYDOWN : WM_KEYUP) && KeyPlay::key(key, down))
+    {
+        g_dropped = down;
+        return true;
     }
     uint8_t means = key;
     if (up)

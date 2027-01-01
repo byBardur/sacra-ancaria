@@ -52,6 +52,13 @@ namespace Panels
     // A label of the game's as its lines, the colours and images out of its codes: \cAARRGGBB, \lAARRGGBB (for the line), \wAARRGGBB (for the word), \r (white
     // again), \gAARRGGBBnnnnnnnn (an image), \n.
     std::vector<Line> lines(std::wstring_view label);
+    // The same as the game shows it, each line in as many colours as it has there; an image with the colour the game gives it.
+    struct Run
+    {
+        std::wstring text;
+        Color color = Ink::White;
+    };
+    std::vector<std::vector<Run>> runs(std::wstring_view label);
 
     // What lies in one of the sockets of a thing: only its kind is left of it, and what it adds.
     struct Inside
@@ -71,6 +78,7 @@ namespace Panels
         Color color = Ink::White;               // of the name: how rare it is
         std::wstring sort;                      // the line below it: the lore a weapon belongs to, whom an armour is made for
         std::vector<Line> lines;                // the others
+        std::wstring label;                     // all of it as the game has it, codes and all
         std::array<uint8_t, 8> sockets = {};    // 1 bronze, 2 silver, 3 gold; 0: none
         int socketsTaken = 0;
         std::vector<Inside> inside;             // of the first of them, one after the other

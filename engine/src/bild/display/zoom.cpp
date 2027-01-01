@@ -34,6 +34,10 @@ namespace
     bool g_known = false;
     float g_target = 1.0f;
     float g_shown = 1.0f;       // what we last gave the view
+    struct
+    {
+        float from = 1.0f, to = 1.0f, time = 0.0f, seconds = 0.0f;
+    } g_film;                   // glide()
     float g_speed = 0.0f;       // how fast its logarithm changes now, per second
     bool g_keyIn = false, g_keyOut = false;
     float g_keyTime = 0.0f;
@@ -190,6 +194,14 @@ namespace
             next = g_target;
             g_speed = 0.0f;
         }
+        if (g_film.seconds > 0.0f)
+        {
+            g_film.time += dt;
+            const float t = std::clamp(g_film.time / g_film.seconds, 0.0f, 1.0f), way = t * t * t * (10.0f + t * (6.0f * t - 15.0f));
+            next = g_target = g_film.from * std::pow(g_film.to / g_film.from, way);
+            g_speed = 0.0f;
+            g_film.seconds = t < 1.0f ? g_film.seconds : 0.0f;
+        }
         if (next != view->zoom)
         {
             Addr::cWorldView_setZoom(view, next);
@@ -213,6 +225,11 @@ void Zoom::install()
     g_orig = Addr::cEngine_handleZoomInput.ptr();
     const bool ok = Patch::redirectCall(Addr::zoomInputCall, reinterpret_cast<const void*>(&hookHandleZoom));
     LOG("Zoom: {} mode, {:.2f} .. {:.2f}, call site {}", stepsMode() ? (scaledOriginal() ? "original (scaled)" : "steps") : "smooth", limitMin(), limitMax(), ok ? "retargeted" : "not found");
+}
+
+void Zoom::glide(float to, float seconds)
+{
+    g_film = {g_shown, std::clamp(to, limitMin(), limitMax()), 0.0f, std::max(seconds, 0.01f)};
 }
 
 bool Zoom::wheel(int delta)

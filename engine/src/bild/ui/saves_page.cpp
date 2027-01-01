@@ -34,7 +34,7 @@ namespace
     using SavesPage::Answer;
 
     enum Text { Heroes, AllOfThem, Games, Level, Day, Today, Yesterday, Quick, Auto, NewOne, LoadIt, SaveIt, EraseIt, BackTo, CancelIt, Overwrite, EraseSure, LoadSure, NameOf,
-        NoneYet, OtherVersion, Damaged, OthersStay, OverwriteIt, SaveAsNew, OldGoes, Texts };
+        NoneYet, OtherVersion, Damaged, OthersStay, OverwriteIt, SaveAsNew, OldGoes, Played, Hours, Minutes, Texts };
     constexpr int kLanguages = 11;
 #include "ui/saves_texts.inc"
 
@@ -168,6 +168,11 @@ namespace
         if (s.day > 0)
         {
             add(with(Day, s.day));
+        }
+        if (s.played > 0)
+        {
+            const std::string minutes = with(Minutes, s.played % 60), took = s.played < 60 ? minutes : with(Hours, s.played / 60) + (g.language == 10 ? "" : " ") + minutes;
+            add(std::vformat(text(Played), std::make_format_args(took)));
         }
         return out;
     }

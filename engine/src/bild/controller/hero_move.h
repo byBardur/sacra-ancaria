@@ -6,7 +6,8 @@
 // hold-to-walk gives (the hero heads straight at the cursor, recomputed each step); it goes out again only once the
 // hero stands still, since each order restarts the walk. That walk lasts only while the cursor's left button is held,
 // so the cMouse's held bit is set with it (without a button press, whose click would start the path-finding walk)
-// and cleared on stop. Orders go out on the window's thread, where the game's mouse handler sends its own.
+// and cleared on stop. Orders go out on the thread that presents, where the game's
+// mouse handler sends its own.
 namespace HeroMove
 {
     // Walk toward the cursor, here (x, y) in client pixels (the walk follows the game's cursor from then on).

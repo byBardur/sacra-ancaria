@@ -35,6 +35,7 @@ namespace Sacred
     struct cUI_NetworkInfo;
     struct cNetPlayers;
     struct cUI_Popup;
+    struct cUI_Character;
     struct cUI_Savegame;
     struct cUI_Slider;
     struct cUI_Window2;
@@ -404,6 +405,7 @@ namespace Sacred::Addr
     inline Global<uint32_t> g_portalTexts{};            // ENG 017EA420
     // A byte per slot of the character screens: set, the slot can't be chosen.
     inline Global<uint8_t> g_characterSlotLocked{};     // ENG 017EA3D0
+    inline Global<uint16_t> g_campaign{};               // ENG 0182EE48: 1 Underworld, which takes a saved hero from level 25 on (0070CA63)
     // ENG 006F7130; (out rect, row, column)
     inline Thiscall<void(cUI_NetworkInfo* self, UiRect* out, uint32_t row, int column)> cUI_NetworkInfo_cellRect{};
     // The players of a network game (sacred/net.h).
@@ -417,6 +419,10 @@ namespace Sacred::Addr
     inline Thiscall<void(cEngine* self, cCreature* creature, cOrder* order)> cEngine_sendOrder{}; // ENG 00617030
     inline uintptr_t cOrder_vtable{};                   // ENG 0089095C
     inline uintptr_t cUI_Savegame_vtable{};             // ENG 008970E4
+    inline uintptr_t cUI_Character_vtable{};            // ENG 00896FA8
+    inline Thiscall<void(cUI_Character* self, int slot)> cUI_Character_select{};    // ENG 0070CA30: that slot's hero is chosen (-1: none)
+    inline Thiscall<void(cUI_Character* self, uint32_t mode)> cUI_Character_setMode{}; // ENG 0070CD50
+    inline Thiscall<void(cUI_Character* self)> cUI_Character_fill{};                // ENG 0070C710: the eight classes on the slots
     // The savegame window's commands (controller/saves_screen.cpp): 6 loads what is selected, 10 reads the folder again, 12 goes back.
     inline Thiscall<void(cUI_Savegame* self, uint32_t what)> cUI_Savegame_command{}; // ENG 0071CC90
     inline uintptr_t cSaveEvent_vtable{};               // ENG 00890B38: the savegame window's request (diag/rescue.cpp)

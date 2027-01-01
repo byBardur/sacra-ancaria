@@ -17,8 +17,17 @@
 #include "game/autosave.h"
 #include "game/caravan.h"
 #include "game/doors.h"
+#include "game/fishing.h"
 #include "game/treasures.h"
+#include "game/bestiary.h"
+#include "game/arena.h"
+#include "game/arts.h"
+#include "game/garrison.h"
+#include "game/invasions.h"
+#include "game/returns.h"
 #include "render/crowd.h"
+#include "ui/voices.h"
+#include "game/files.h"
 
 #include <algorithm>
 #include <array>
@@ -378,19 +387,46 @@ namespace
         living(L"Sunbeams in the houses", L"Sunbeams", Config::render.sunbeams, L"With Ancaria's light: the sun, or the moon, comes in through the windows of the house you are in, and the dust shows in it.");
         living(L"Lightning in heavy rain", L"Storms", Config::render.storms, L"With Ancaria's light: in some heavy rains lightning lights the land for a moment, and the game's own thunder follows.");
         living(L"Eyes that shine in the dark", L"Eyes", Config::render.eyes, L"With Ancaria's light: wolves, goblins, the undead and demons have eyes that glow at night, as they are painted.");
-        living(L"Crowded towns", L"Crowd", Crowd::on(), L"With Ancaria's light: more people in the towns and villages, at the market, at the well, on the benches, on their way home. Only the picture: nobody can talk to them, hit them or be stopped by them.");
-        ui.check(L"The people of the towns talk", {L"UI", L"Voices"}, Config::ui.voices)
-            .enabledIf([](const Form& f) { return f.on(L"Render", L"Luce") && f.on(L"Render", L"Crowd"); })
-            .tip(L"With crowded towns: now and then somebody near you says something, written over the head: about the weather, the hour, the neighbours, or you.");
-        ui.check(L"A merchant with a wagon", {L"Render", L"Caravan"}, Caravan::wanted())
-            .tip(L"Every now and then a merchant comes to one of the towns near you with a wagon, for eight hours of the game: runes, rare weapons, jewels and potions, never "
-                 L"unique ones, at four times the price. He trades like the game's own merchants, and no savegame has him. Not in network games.");
-        ui.check(L"Forgotten doors", {L"Render", L"Doors"}, Doors::wanted())
-            .tip(L"Six caves that led nowhere lead to rooms the game's makers finished and never gave a way in, and a quest of Underworld that nobody could begin waits "
-                 L"for whoever finds its ghost. Off: the caves lead nowhere again; the way out stays open. Not in network games.");
-        ui.check(L"Drawings of buried chests", {L"Render", L"Treasures"}, Treasures::wanted())
-            .tip(L"Now and then somebody you beat had a drawing with him: a place in Ancaria, with a cross in it. The drawings lie beside the world map; put the pointer "
-                 L"on one. Whoever stands where the cross is finds a chest. With the map as one parchment. Not in network games.");
+        if (GameFiles::chooses())       // elsewhere all of it is there, or none
+        {
+            living(L"Crowded towns", L"Crowd", Crowd::on(), L"With Ancaria's light: more people in the towns and villages, at the market, at the well, on the benches, on their way home. Only the picture: nobody can talk to them, hit them or be stopped by them.");
+            ui.check(L"The people of the towns talk", {L"UI", L"Voices"}, Voices::wanted())
+                .enabledIf([](const Form& f) { return f.on(L"Render", L"Luce") && f.on(L"Render", L"Crowd"); })
+                .tip(L"With crowded towns: now and then somebody near you says something, written over the head: about the weather, the hour, the neighbours, or you.");
+            ui.check(L"A merchant with a wagon", {L"Render", L"Caravan"}, Caravan::wanted())
+                .tip(L"Every now and then a merchant comes to one of the towns near you with a wagon, for eight hours of the game: runes, rare weapons, jewels and potions, never "
+                     L"unique ones, at four times the price. He trades like the game's own merchants, and no savegame has him. Not in network games.");
+            ui.check(L"Orcs attack the towns", {L"Render", L"Invasions"}, Invasions::wanted())
+                .tip(L"About once in an hour of play a hundred orcs come out of five portals in one of the towns near you, a few at a time. A line at the top of the picture tells eight "
+                     L"minutes before. Whoever has 85 of them slain within ten minutes has saved the town: 25,000 gold and a fifth of what the next level takes. Merchants and whoever "
+                     L"has something to say are not attacked. From level 8 on; not in network games.");
+            ui.check(L"Town guards return", {L"Render", L"Guards"}, Garrison::wanted())
+                .tip(L"Soldiers, townspeople, merchants and smiths who fell are replaced after ten minutes of play, never before your eyes: no town stays empty, and those "
+                     L"that were emptied long ago fill again. Not in network games.");
+            ui.check(L"The arena of Bellevue", {L"Render", L"Arena"}, Arena::wanted())
+                .tip(L"Its master stands at the small market behind the tower, west of Bellevue. Whoever pays him 5,000 gold fights in the pit: three rounds in ten minutes, against "
+                     L"creatures above his own level. 20,000 gold for whoever wins, nothing for the others; each one that is won makes the next harder. No savegame has him. Not in "
+                     L"network games.");
+            ui.check(L"Dragons and their like return", {L"Render", L"Returns"}, Returns::wanted())
+                .tip(L"A dragon, or another of the great creatures, is in its lair again when you have played on for an hour and a half: as strong as you are by then, and with "
+                     L"less that is unique on it. The world map shows where, and how long it will be. Those of the story do not return. Not in network games.");
+            ui.check(L"Forgotten doors", {L"Render", L"Doors"}, Doors::wanted())
+                .tip(L"Six caves that led nowhere lead to rooms the game's makers finished and never gave a way in, and a quest of Underworld that nobody could begin waits "
+                     L"for whoever finds its ghost. Off: the caves lead nowhere again; the way out stays open. Not in network games.");
+            ui.check(L"Drawings of buried chests", {L"Render", L"Treasures"}, Treasures::wanted())
+                .tip(L"Now and then somebody you beat had a drawing with him: a place in Ancaria, with a cross in it. The drawings lie beside the world map; put the pointer "
+                     L"on one. Whoever stands where the cross is finds a chest. With the map as one parchment. Not in network games.");
+            ui.check(L"Fishing", {L"Render", L"Fishing"}, Fishing::wanted())
+                .tip(L"Every merchant with weapons has a fishing rod. With it in your hand, click on water close by, and again when the float goes down. A fish that is eaten does "
+                     L"you good for three minutes; gold is rarer. The more you catch, the more often they bite. Not in network games.");
+            ui.check(L"The jesters sing", {L"Render", L"Songs"}, Voices::sings())
+                .tip(L"Stop beside a jester with his harp, and he sings of heroes like yours, in your language. Off: his songs are only read.");
+            ui.check(L"Hero creation on one page", {L"UI", L"HeroesPage"}, GameFiles::adds(Config::ui.heroesPage))
+                .tip(L"A new game asks for its hero on one page at the screen's resolution instead of the eight statues of 2004.");
+            ui.check(L"Book of beasts", {L"UI", L"Bestiary"}, Bestiary::wanted())
+                .tip(L"A disc at the left of the screen, or the key J: every creature of Ancaria painted on a page of its own, once you have beaten one. Whoever has beaten many "
+                     L"of a kind does a little more damage to it, up to 5%. The drawings of buried chests are in it, too. Needs Ancaria's windows. Not in network games.");
+        }
         living(L"People at their ease", L"Idlers", Config::render.idlers, L"With Ancaria's light: citizens, merchants and guards who stand about shift their weight, look around and use their hands, each in its own time. Only the picture.");
         living(L"No two beasts alike", L"Variety", Config::render.variety, L"With Ancaria's light: every creature has a size and a shade of its own. Only the picture.");
         living(L"Spells light in their own color", L"SpellColors", Config::render.spellColors, L"With Ancaria's light: frost lights the land blue, poison green, a flame orange. Off: every spell like a fire.");
@@ -690,6 +726,13 @@ namespace
             .tip(L"Area combat arts (Multi-Hit, area attacks) always search the eight sectors around the spot. The game "
                  L"only does when the spot is within 80 units of them, so areas next to a sector border missed "
                  L"creatures next door.");
+        if (GameFiles::chooses())
+        {
+            ui.check(L"Combat arts recharge sooner", {L"Game", L"Arts"}, Arts::wanted())
+                .tip(L"What a level more of an art adds to its recharge: a sixth of what it was for blows and attack spells, a third for everything else. Blows and attack spells "
+                     L"grow less in strength in return: over time they do about twice as much. At level 1 all is as it was. Only arts that strengthen the hero go into a new combo. "
+                     L"Not in network games.");
+        }
         ui.column();
         ui.group(L"DirectDraw");
         ui.edit(L"Chain ddraw:", {L"DDraw", L"Chain"}, Config::ddraw.chain)

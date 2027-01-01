@@ -33,6 +33,16 @@ namespace Smoke
     };
     void kicks(const Kick& kick);
 
+    // A portal of ours (game/creatures.h), asked for anew for every frame: where it stands on the ground, how far it is open (0..1) and the flash of its opening and
+    // closing. Not smoke, but drawn where that is; whatever [Render] Smoke says.
+    struct Gate
+    {
+        double x = 0.0, row = 0.0;
+        float open = 1.0f, flash = 0.0f, seed = 0.0f;
+        float half = 62.0f;                             // half its width
+    };
+    void gate(const Gate& gate);
+
     // [Render] Leaves: whether that drawing is a tree that loses its leaves, one now and then.
     bool sheds(uint32_t number);
     // One of those: its top left corner, how large it is and the row it stands on.

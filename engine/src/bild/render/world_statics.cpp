@@ -23,6 +23,7 @@
 #include "render/sunbeams.h"
 #include "render/panes.h"
 #include "render/shoal.h"
+#include "render/slopes.h"
 #include "engine/sacred_addr.h"
 #include "sacred/render.h"
 #include "sacred/world.h"
@@ -128,7 +129,8 @@ namespace
 
     float zoom(const uint8_t* view) { return *reinterpret_cast<const float*>(view + 0xB60); }
     Circle* circles(uint8_t* view) { return reinterpret_cast<Circle*>(view + 0x96B3C); }
-    int32_t circleCount(const uint8_t* view) { return *reinterpret_cast<const int32_t*>(view + 0x96FEC); }
+    // None for a film of the world without the hero: nothing opens about somebody who isn't there.
+    int32_t circleCount(const uint8_t* view) { return WorldLight::isAlone() ? 0 : *reinterpret_cast<const int32_t*>(view + 0x96FEC); }
 
     struct Vertex
     {
@@ -831,7 +833,7 @@ namespace
         }
         void* light = *reinterpret_cast<void* const*>(frame + at.light);
         const bool luce = WorldLight::active();     // drawn for Ancaria's light (world_light.h)
-        const float row = luce ? WorldLight::rowOf(view, entry) : 0.0f;
+        float row = luce ? WorldLight::rowOf(view, entry) : 0.0f;
         const uint16_t mask = storeys(record);
         const bool indoors = luce && roomOnly(mask);
         if (descFlags & 0x20000)
@@ -925,8 +927,13 @@ namespace
 
         const float z = zoom(view);
         const float halfW = **g.halfW, halfH = **g.halfH, w = **g.width, h = **g.height, zero = *g.zero;
+        const int32_t placeX = *reinterpret_cast<const int32_t*>(record + 0xE), placeY = *reinterpret_cast<const int32_t*>(record + 0x12);
+        // A tree on a slope goes where the ground took its foot.
+        Slopes::Shift slope;
+        const bool slopes = Config::render.treesOnSlopes && Slopes::of(firstPicture, placeX, placeY, slope);
         const float cx = (entry->x - halfW) / z + halfW;
-        const float cy = (entry->y - halfH) / z + halfH;
+        const float cy = (entry->y + slope.down - halfH) / z + halfH;
+        row += luce ? slope.down / z : 0.0f;
         const WorldLight::Edges& edges = WorldLight::edges();       // for the light, more than the screen
         const float x0 = zero - edges.left, y0 = zero - edges.top, x1 = w + edges.right, y1 = h + edges.bottom;
         const bool lit = frame[at.lit] != 0;
@@ -944,7 +951,6 @@ namespace
         const bool shines = what && (what->what & Drawing::Shines) != 0;
         // Castles, gates and bridges are buildings too; the game's flag only says what opens when the hero walks in.
         const bool house = what ? (what->what & Drawing::Building) != 0 : (record[8] & 8) != 0;
-        const int32_t placeX = *reinterpret_cast<const int32_t*>(record + 0xE), placeY = *reinterpret_cast<const int32_t*>(record + 0x12);
         const bool inside = !luce ? false : (record[8] & 8) != 0 && mask != 0
             ? (mask & 1) == 0 && !(what && what->what & Drawing::Shell && Opened::staysInView(index, placeX, placeY)) && !Opened::roofless(index, placeX, placeY)
             : Opened::guest(index, placeX, placeY);
@@ -1220,6 +1226,13 @@ namespace
                     const float whole = std::floor(top + kTouch);
                     v[0].v = v[2].v = v[0].v + (v[1].v - v[0].v) * (whole - top) / (bottom - top);
                     v[0].y = v[2].y = whole;
+                }
+            }
+            if (slopes && luce)
+            {
+                for (Vertex& p : v)
+                {
+                    p.y += slope.lean * (p.x - cx - slope.middle / z);
                 }
             }
             // The batcher's own test: some of the quad on the screen.
@@ -2468,12 +2481,14 @@ void WorldStatics::reach(const void* view, uint32_t first, int32_t x, int32_t y,
             grow(shade, foot[0] - side, foot[1] - kLong / 8 - side, foot[0] + kLong + side, foot[1] + kLong * 3 / 10 + side);
         }
         const uint32_t picture = *reinterpret_cast<const uint32_t*>(desc + 0x10);
+        Slopes::Shift slope;
+        const int32_t down = Config::render.treesOnSlopes && Slopes::of(picture, px + x, py + y, slope) ? static_cast<int32_t>(slope.down) : 0;
         const uint32_t* count = flags & 0x20 || !picture ? nullptr : g.frame(frames, picture);      // 0x20: a miniature, never bigger than a tile
         const float* quads = count ? g.frameQuads(frames, picture) : nullptr;
         for (uint32_t i = 0; quads && i < *count; ++i)
         {
             const float* q = quads + i * 9;     // texture, right, bottom, left, top
-            take(px + static_cast<int32_t>(std::floor(q[3])), py + static_cast<int32_t>(std::floor(q[4])), px + static_cast<int32_t>(std::ceil(q[1])), py + static_cast<int32_t>(std::ceil(q[2])));
+            take(px + static_cast<int32_t>(std::floor(q[3])), py + down + static_cast<int32_t>(std::floor(q[4])), px + static_cast<int32_t>(std::ceil(q[1])), py + down + static_cast<int32_t>(std::ceil(q[2])));
         }
     }
 }

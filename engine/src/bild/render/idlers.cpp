@@ -4,6 +4,7 @@
 #include "log.h"
 #include "mem.h"
 #include "patch.h"
+#include "render/angler.h"
 #include "render/granny_mesh.h"
 #include "render/variety.h"
 #include "sacred/object.h"
@@ -79,6 +80,7 @@ namespace
     SampleFn g_origSample = nullptr;
 
     constexpr float kComes = 1.1f, kGoes = 0.28f;       // seconds: until it moves, and until it no longer does
+    constexpr float kTakes = 0.4f;                      // ... until the hero has the rod in both hands
     constexpr double kForgotten = 3.0;                  // seconds since it was drawn
     constexpr double kOutOfSight = 0.3;                 // ... after which nobody knows any more whether it stands
     constexpr double kStill = 0.35;                     // seconds it has not gone anywhere, whatever it says it does
@@ -95,6 +97,8 @@ namespace
         double moved = -100.0;                          // when that last was somewhere else
         float much = 0.0f;                              // 0..1, how much of what it does is seen
         float free = 0.0f;                              // ... and of what its hands do
+        bool fishes = false;                            // the hero with his rod (angler.h), or he did until just now
+        Pose holds;                                     // ... and how he holds it
         std::atomic<double> held{-100.0};               // when something hung on it last
         // Its bones.
         bool asked = false, fits = false;
@@ -109,6 +113,9 @@ namespace
         uint32_t breathes = 0;                          // the animation
         double breath = 0.0, stretch = 0.0;             // where in it, and how far ahead of itself it still has to get
         double breathed = 0.0;
+        // He who fishes stands still in the animation it was, and catches up with the game afterwards.
+        uint32_t stays = 0;
+        double stayed = 0.0, behind = 0.0;
     };
 
     struct Seen
@@ -233,31 +240,67 @@ namespace
         p.body.size = (apart(kThigh, kCalf) + apart(kCalf, kFoot) + apart(kPelvis, kNeck) + apart(kNeck, kHead)) / 58.2f;
         for (const uint8_t* on = field<const uint8_t*>(bone(kBip), OneBone::parent); on && on != bones; on = field<const uint8_t*>(on, OneBone::parent))
         {
-            p.body.above = unit(field<Local>(on, OneBone::local).q * p.body.above);
+            p.body.above = unit(mirrored(field<Local>(on, OneBone::local).q) * p.body.above);
         }
-        p.body.hands = in(kAtEase, p.type);
+        p.body.hands = in(kAtEase, p.type) || p.fishes;
         for (int s = 0; s < 2 && p.body.hands; ++s)
         {
-            Vec at[4];
+            // The game's people have four fingers beside the thumb, some of the heroes fewer.
+            Vec at[4], sum;
+            int there = 0;
             for (int f = 0; f < 4; ++f)
             {
                 const uint8_t* own = fingers[s][f] < 0 ? nullptr : bones + fingers[s][f] * OneBone::size;
-                if (!own || field<const uint8_t*>(own, OneBone::parent) != bone(kHand + 4 * s))
+                if (own && field<const uint8_t*>(own, OneBone::parent) == bone(kHand + 4 * s))
                 {
-                    p.body.hands = false;
-                    break;
+                    at[there] = mirrored(field<Local>(own, OneBone::local).t);
+                    sum = sum + at[there++];
                 }
-                at[f] = field<Local>(own, OneBone::local).t;
             }
+            p.body.hands = there >= (p.fishes ? 2 : 4);
             if (p.body.hands)
             {
-                p.body.fingers[s] = (at[0] + at[1] + at[2] + at[3]) * 0.25f;
-                const Vec along = unit(p.body.fingers[s]), side = at[0] - at[3];
+                p.body.fingers[s] = sum * (1.0f / static_cast<float>(there));
+                const Vec along = unit(p.body.fingers[s]), side = at[0] - at[there - 1];
                 p.body.palm[s] = cross(along, unit(side - along * dot(side, along))) * (s == 0 ? 1.0f : -1.0f);
             }
         }
         p.who = {p.id, in(kChildren, p.type) ? Kind::Child : in(kWomen, p.type) ? Kind::Woman : Kind::Man};
         p.fits = p.body.size > 0.3f && p.body.size < 2.0f;
+    }
+
+    // With a long weapon in hand the heroes of the game look about them all the time, and turn hips and all. Who fishes stays where he is in that, and what
+    // is seen of him is his own (game/fishing_moves.h).
+    double still(Person& p, uint8_t* control, double at)
+    {
+        const uint32_t animation = field<uint32_t>(control, Control::animation);
+        if (p.fishes && p.stays != animation && p.alone == animation && g.now - p.since > 0.3)
+        {
+            p.stays = animation;
+            p.stayed = at;
+        }
+        if (p.stays != animation)
+        {
+            return at;
+        }
+        if (p.fishes)
+        {
+            p.behind = at - p.stayed;
+            return p.stayed;
+        }
+        const double lasts = std::max((*reinterpret_cast<const DurationFn* const*>(control))[Control::durationSlot](control), 0.01);
+        if (p.breathed != g.now)
+        {
+            p.breathed = g.now;
+            p.behind = std::remainder(p.behind, lasts) * std::exp(-5.0 * g.step);
+        }
+        if (std::abs(p.behind) < 0.004)
+        {
+            p.stays = 0;
+            return at;
+        }
+        const double there = std::fmod(at - p.behind, lasts);
+        return there < 0.0 ? there + lasts : there;
     }
 
     // Where in its breath somebody is, instead of where the game has it (`at`); `step`: how far the game's goes on.
@@ -268,6 +311,10 @@ namespace
         {
             p.alone = animation;
             p.since = g.now;
+        }
+        if (p.fishes || p.stays)
+        {
+            return still(p, control, at);
         }
         // What it does is known from when it was drawn last, so whoever sets off still stands for a frame, and out of sight for as long as it
         // stays there. Its run must not be taken for the way it stands: it would run as slowly as it breathes, for good (a player's companion slid
@@ -355,11 +402,18 @@ Idlers::Posing::Posing(uint8_t* skeleton)
         {
             return;     // another skeleton, where that one was
         }
-        now[b] = m_were[b] = field<Local>(bone, OneBone::local);
+        m_were[b] = field<Local>(bone, OneBone::local);
+        now[b] = mirrored(m_were[b]);
         now[b].q = unit(now[b].q);
         ptrs[b] = &now[b];
     }
-    Pose pose = p->who.at(g.now);
+    Pose pose = p->fishes ? p->holds : p->who.at(g.now);
+    if (pose.ahead)
+    {
+        // From the world to the axes of the model, which the first of its bones has put where it stands.
+        const Vec there = mirrored(unit(field<Quat>(bones, OneBone::world)).back() * (about(Vec{0.0f, 0.0f, 1.0f}, pose.front) * Vec{1.0f, 0.0f, 0.0f}));
+        pose.front = 57.2957795f * std::atan2(there.y, there.x);
+    }
     pose.hand[0].much *= p->free;
     pose.hand[1].much *= p->free;
     Local* const(&all)[kBones] = ptrs;
@@ -369,7 +423,8 @@ Idlers::Posing::Posing(uint8_t* skeleton)
     {
         if (p->which[b] >= 0)
         {
-            std::memcpy(bones + p->which[b] * OneBone::size + OneBone::local, &now[b], sizeof(Local));
+            const Local as = mirrored(now[b]);
+            std::memcpy(bones + p->which[b] * OneBone::size + OneBone::local, &as, sizeof(Local));
         }
     }
 }
@@ -408,10 +463,28 @@ void Idlers::install()
     g.on = sample && Patch::hook(g_origSample, sample, &hookSample, "granny animation control sampling");
 }
 
+bool Idlers::grip(Vec& at)
+{
+    const auto it = std::ranges::find_if(g.people, [](const auto& p) { return p->fishes && p->fits && p->body.hands; });
+    if (it == g.people.end())
+    {
+        return false;
+    }
+    const Person& p = **it;
+    const auto* bones = field<const uint8_t*>(p.skeleton, Skeleton::bones);
+    if (p.much <= 0.0f || !bones || field<uint32_t>(p.skeleton, Skeleton::boneCount) != p.count)
+    {
+        return false;
+    }
+    const uint8_t* const hand = bones + p.which[kHandR] * OneBone::size;
+    at = field<Vec>(hand, OneBone::world + 16) + unit(field<Quat>(hand, OneBone::world)) * mirrored(p.body.fingers[1] * 0.75f + p.body.palm[1] * (0.7f * p.body.size));
+    return true;
+}
+
 void Idlers::drawn(const Sacred::cObject* object)
 {
     g.drawing.id = 0;
-    if (g.on && object && object->type <= Variety::kLastCreature && in(kMoves, object->type))
+    if (g.on && object && object->type <= Variety::kLastCreature && (in(kMoves, object->type) || Angler::who() == object->id))
     {
         g.drawing = {object->id, object->type, field<uint32_t>(object, 0x64), object->x, object->y, nullptr};
     }
@@ -470,12 +543,21 @@ void Idlers::before(double seconds)
     for (const auto& own : g.people)
     {
         Person& p = *own;
-        const bool stands = p.does <= 1 && g.now - p.seen < kOutOfSight && g.now - p.moved > kStill && Config::render.idlers;   // 0: nothing yet
+        const bool fishes = Angler::who() == p.id;
+        if (fishes)
+        {
+            p.asked = p.asked && p.fishes;      // his hands are asked for now
+            p.fishes = true;
+            p.holds = Angler::pose();
+        }
+        const bool stands = p.fishes ? fishes && g.now - p.seen < kOutOfSight
+            : p.does <= 1 && g.now - p.seen < kOutOfSight && g.now - p.moved > kStill && Config::render.idlers;                 // 0: nothing yet
         p.stood = stands ? p.stood + step : 0.0;
         p.went = stands ? 0.0 : p.went + step;
-        p.much = std::clamp(p.much + (stands ? step / kComes : -step / kGoes), 0.0f, 1.0f);
-        const bool empty = g.now - p.held.load(std::memory_order_relaxed) > 1.0;
-        p.free = std::clamp(p.free + (stands && empty ? step / kComes : -step / kGoes), 0.0f, 1.0f);
+        p.much = std::clamp(p.much + (stands ? step / (p.fishes ? kTakes : kComes) : -step / kGoes), 0.0f, 1.0f);
+        const bool empty = p.fishes || g.now - p.held.load(std::memory_order_relaxed) > 1.0;
+        p.free = p.fishes ? 1.0f : std::clamp(p.free + (stands && empty ? step / kComes : -step / kGoes), 0.0f, 1.0f);
+        p.fishes = p.fishes && (fishes || p.much > 0.0f);
         if (g.used < g.kSlots / 2)
         {
             uint32_t i = slotOf(p.skeleton);

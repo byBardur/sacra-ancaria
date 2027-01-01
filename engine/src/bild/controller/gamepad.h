@@ -62,7 +62,7 @@ namespace Gamepad
     void letGo();
 
     // For the guide of the game (render/tour_guide.h): a pad that isn't there, with these buttons down and its left stick there.
-    void pretend(uint32_t buttons, float lx, float ly);
+    void pretend(uint32_t buttons, float lx, float ly, float rx = 0.0f, float ry = 0.0f);
 
     // Rumbles the pads for `milliseconds` at `strength` (0..1), replacing a rumble still running.
     void rumble(float strength, uint32_t milliseconds);

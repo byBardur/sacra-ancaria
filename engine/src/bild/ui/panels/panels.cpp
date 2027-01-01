@@ -6,6 +6,8 @@
 #include "display/resolution.h"
 #include "engine/build.h"
 #include "game/beasts.h"
+#include "game/saddlebags.h"
+#include "game/steeds.h"
 #include "log.h"
 #include "patch.h"
 #include "render/device_proxy.h"
@@ -16,6 +18,14 @@
 #include "settings/config/debug.h"
 #include "settings/config/ui.h"
 #include "ui/panels/facts_game.h"
+#include "ui/panels/arrange.h"
+#include "ui/panels/codex.h"
+#include "ui/panels/stable.h"
+#include "ui/panels/steed.h"
+#include "ui/panels/event_bar.h"
+#include "ui/panels/map_marks.h"
+#include "ui/panels/quests.h"
+#include "ui/panels/small_map.h"
 #include "ui/panels/windows.h"
 #include "ui/ui_anchor.h"
 #include "ui/ui_canvas.h"
@@ -48,7 +58,6 @@ namespace Panels
         constexpr float kUnit = 1.875f;                 // lines of ours for one of the game's 768
         constexpr int kLift = 56;                       // of those: kTightUp
         constexpr float kListEnd = 240.0f;              // of those too: where the list in the hero's sheet ends
-        constexpr int kChest = 17;                      // a container (Live::Held)
 
         // --- Something goes wrong: the game's own windows come back, and stay.
 
@@ -217,7 +226,7 @@ namespace Panels
         {
             int x, y;
             float left, right;          // of its letters, while what a window draws is looked through; right < left: none was seen
-            wchar_t text[64];
+            wchar_t text[400];          // the longest is what a dealer says
         };
         std::array<Spoken, 80> g_spoken;
         size_t g_spokenCount = 0;
@@ -227,7 +236,7 @@ namespace Panels
         std::array<uint32_t, 24> g_tints;
         size_t g_tintCount = 0;
 
-        // --- Clicks handed on. The window's thread.
+        // --- Clicks handed on. The thread the game handles its events on.
 
         // The first left click there was, as the game made it: the pattern of those of ours.
         alignas(8) uint8_t g_pattern[0x20];
@@ -597,6 +606,7 @@ namespace Panels
             float x, y, w, h;
         };
         constexpr float kBenchX = 16.0f, kBenchY = 64.0f, kBenchW = 96.0f, kBenchH = 160.0f;
+        constexpr int kGoldX = 770, kGoldY = 378;       // the row of the gold in the window of his numbers
         constexpr float kSlotY = 92.0f, kSlotW = 89.0f, kSlotH = 88.0f, kRingY = 212.0f, kForgeY = 232.0f, kRing = 64.0f;
         constexpr std::array<float, 4> kRuneX = {16.0f, 121.0f, 226.0f, 331.0f}, kRingX = {16.0f, 104.0f, 192.0f, 280.0f};
         constexpr Box4 kSymbol = {27.0f, 103.0f, 64.0f, 64.0f}, kMade = {168.0f, 200.0f, 89.0f, 88.0f}, kMake = {432.0f, 212.0f, 61.0f, 60.0f};
@@ -870,16 +880,16 @@ namespace Panels
             const std::wstring* const level = horse ? horse->value(source.word(Game::Level)) : nullptr;
             const Spoken *const name = horse ? spokenLike(horse->name) : nullptr, *const price = spokenLike(source.word(Game::StablePrice));
             bool all = name && price && level && alike(besideOf(source.word(Game::Level)), *level);
-            constexpr std::array<std::array<uint32_t, 2>, 3> kSays = {{{Game::Heal, Game::Heal}, {Game::Buy, Game::Sell}, {Game::Leave, Game::Leave}}};
+            constexpr std::array<std::array<uint32_t, 2>, 3> kSays = {{{Game::Heal, Game::Heal}, {Game::Buy, Game::Sell}, {Game::Leave, Game::GoOn}}};       // the last: beside a horse for sale, beside his own
             for (size_t i = 0; all && i < g_spokenCount; ++i)
             {
                 const Spoken& s = g_spoken[i];
-                // Over the box stands whose it is, over nobody's nothing; below it are the words to click on.
-                now.his = now.his || s.y < name->y - 12;
+                // Below it are the words to click on, and one of them tells whose it is. (The game writes "your horse" over one that is for sale too, for who has none.)
                 if (s.y > price->y + 12)
                 {
                     const auto which = std::find_if(kSays.begin(), kSays.end(), [&](const std::array<uint32_t, 2>& w) { return alike(s.text, source.word(w[0])) || alike(s.text, source.word(w[1])); });
                     all = which != kSays.end() && s.right > s.left;
+                    now.his = now.his || alike(s.text, source.word(Game::Sell)) || alike(s.text, source.word(Game::Heal));
                     now.words[all ? static_cast<size_t>(which - kSays.begin()) : 0] = all ? std::pair{static_cast<int>(s.left), static_cast<int>(s.right)} : std::pair{0, 0};
                 }
             }
@@ -888,13 +898,31 @@ namespace Panels
             now.price = count(Game::StablePrice);
             now.healing = count(Game::HealingCosts);
             now.riding = besideOf(source.word(Game::Riding));
+            for (const Steeds::Steed& s : Steeds::all())
+            {
+                now.called = s.id == id ? s.name : now.called;
+                now.besideCalled = now.beside && s.id == now.beside ? s.name : now.besideCalled;
+                now.gear = s.id == id ? s.gear != 0 : now.gear;
+                now.bags = s.id == id ? s.bags != 0 : now.bags;
+            }
             now.horse = all && now.price >= 0 && now.words[2].second ? id : 0;
+            if (!now.horse && g_spokenCount == 2)
+            {
+                // It is of no horse: what he says, and far below it the word to go on with.
+                const Spoken &first = g_spoken[0], &second = g_spoken[1], &says = first.y < second.y ? first : second, &word = first.y < second.y ? second : first;
+                if (word.y > says.y + 200 && word.right > word.left && (alike(word.text, source.word(Game::Leave)) || alike(word.text, source.word(Game::GoOn))))
+                {
+                    now = {};
+                    now.told = says.text;
+                    now.words[2] = {static_cast<int>(word.left), static_cast<int>(word.right)};
+                }
+            }
             static bool s_told = false;
-            if (!now.horse && g_tick - g_stableSince + 1 >= kStableWaits && !std::exchange(s_told, true))
+            if (!now.there() && g_tick - g_stableSince + 1 >= kStableWaits && !std::exchange(s_told, true))
             {
                 LOG("Panels: what the stable's window says isn't understood, it stays the game's (horse {}, {}):{}", id, horse ? readable(horse->name, 60) : std::string("unknown"), spokenNow());
             }
-            g_stable = now.horse ? std::move(now) : Scene::Stable();
+            g_stable = now.there() ? std::move(now) : Scene::Stable();
         }
 
         void tellSpots(const std::vector<Zone>& all)
@@ -932,10 +960,29 @@ namespace Panels
             }
         }
 
+        // The window of the chest: the chest itself, or a mount's saddlebags.
+        void bagsNow(const Saddlebags::Shown& chest)
+        {
+            Scene& s = g_scene;
+            s.chestRows = chest.rows;
+            s.bags = -1;
+            s.bagsOf.clear();
+            for (const Steeds::Steed& steed : chest.place >= 0 ? Steeds::all() : std::vector<Steeds::Steed>())
+            {
+                if (steed.place == chest.place)
+                {
+                    s.bags = steed.bags;
+                    s.bagsOf = Words::with(Word::BagsOf, steed.name.empty() ? steed.kind : steed.name);
+                }
+            }
+        }
+
         // What the mouse is on. A card that leads into the book stays open on the way to it.
         void look(bool away)
         {
+            away = away || Arrange::open();
             Scene& s = g_scene;
+            s.plain = Config::ui.oldCards != (Focus::keyDown(VK_SHIFT) || Inject::held(VK_SHIFT));
             float x = 0.0f, y = 0.0f;
             UiCanvas::cursor(x, y);
             const Zone* const zone = away ? nullptr : at(x, y, g_cards);
@@ -1087,7 +1134,8 @@ namespace Panels
             Source& source = Live::source();
             const uint32_t hovered = s.over == Spot::Thing ? static_cast<uint32_t>(s.overId) : s.over == Spot::Worn ? source.wornAt(static_cast<Place>(s.overId)) :
                 s.over == Spot::Bay && static_cast<size_t>(s.overId) < s.bays.size() ? s.bays[static_cast<size_t>(s.overId)].id : 0;
-            const int one = s.above == Scene::Above::Merchant ? g_stallAt : kChest;
+            const Saddlebags::Shown chest = Saddlebags::shown();
+            const int one = s.above == Scene::Above::Merchant ? g_stallAt : chest.container;
             const bool stands = s.above == Scene::Above::Merchant || s.above == Scene::Above::Chest;
             Live::refresh(s.above == Scene::Above::Smith ? std::span<const int>(g_benches) : std::span(&one, stands ? 1u : 0u), lying.things, hovered);
             const Hero* const hero = source.hero();
@@ -1130,9 +1178,11 @@ namespace Panels
             s.bookX = book.x - 320.0f * k;
             s.bookY = book.y;
             s.screenHigh = static_cast<float>(Resolution::height());
+            const bool moved = Arrange::of(Arrange::Piece::Pack).own || Arrange::of(Arrange::Piece::Stall).own || Arrange::of(Arrange::Piece::Sheet).own;
+            s.screenWide = moved ? static_cast<float>(Resolution::width()) : 0.0f;
 
             // The bar's places: those for weapons end at its middle, those for arts begin there.
-            float first = 1e9f, last = -1e9f;
+            float first = 1e9f, arts = 1e9f, last = -1e9f;
             if (Sacred::cUI_Taskbar2* const taskbar = manager->taskbar())
             {
                 for (int i = 0; i < Sacred::cUI_Taskbar2::slotCount; ++i)
@@ -1144,12 +1194,17 @@ namespace Panels
                     if (cUI_Control2* const slot = taskbar->artSlots[i]; slot && slot->visible())
                     {
                         const UiRect r = slot->absoluteRect();
+                        arts = std::min(arts, static_cast<float>(r.x));
                         last = std::max(last, static_cast<float>(r.x + r.width));
                     }
                 }
             }
-            s.shelfRoom = first < 1e8f ? (bar.x - s.leftX) / k + first * kUnit : 798.0f;
-            s.tight = last > -1e8f && bar.x + last * kUnit * k > s.rightX + 1863.0f * k && (s.screenHigh - s.rightY) / k - 142.0f < 1425.0f;
+            // The player may have put the bar somewhere else (arrange.h): one makes room for the other only where they meet.
+            const auto across = [&](float x) { return bar.x + x * kUnit * bar.k; };
+            const float upper = bar.y + 1298.0f * bar.k, lower = bar.y + 1440.0f * bar.k;
+            const bool meets = first < 1e8f && upper < s.leftY + 1440.0f * k && lower > s.leftY + 1206.0f * k && across(last > first ? last : first) > s.leftX;
+            s.shelfRoom = meets ? (across(first) - s.leftX) / k : 798.0f;
+            s.tight = last > -1e8f && across(last) > s.rightX + 1863.0f * k && across(arts) < s.rightX + 2350.0f * k && upper < s.rightY + 1425.0f * k && upper > s.rightY + 1280.0f * k;
             g_lift = s.sheet && s.tight;
 
             placesOf(s, lying);
@@ -1160,7 +1215,8 @@ namespace Panels
             }
             else if (s.above == Scene::Above::Chest)
             {
-                cellsOf(kChest, Word::InChest, kChestCells);
+                bagsNow(chest);
+                cellsOf(chest.container, chest.place >= 0 ? Word::InBags : Word::InChest, s.chestTop());
             }
             if (s.left == Scene::Left::Backpack)
             {
@@ -1205,7 +1261,7 @@ namespace Panels
             const bool stable = UiState::shown(W::horse);
             g_stableSince = stable && !g_stableSince ? std::max(g_tick, 1u) : g_stableSince;
             s.stable = g_stable;
-            if (s.stable.horse)
+            if (s.stable.there())
             {
                 const Corner box = cornerOf(W::horse);
                 s.stable.x = box.x;
@@ -1213,7 +1269,7 @@ namespace Panels
                 s.stable.k = box.k;
                 float x = 0.0f, y = 0.0f;
                 UiCanvas::cursor(x, y);
-                if (const Zone* const word = UiState::messageBox() || UiState::escapeMenu() ? nullptr : at(x, y, false); word && word->spot == Spot::Horse)
+                if (const Zone* const word = UiState::messageBox() || UiState::escapeMenu() || Arrange::open() ? nullptr : at(x, y, false); word && word->spot == Spot::Horse)
                 {
                     s.over = Spot::Horse;
                     s.overId = word->id;
@@ -1266,20 +1322,21 @@ namespace Panels
             }
         }
 
-        // --- What still lasts of the hero's arts, beside his portrait: the disc of each with the seconds that are left. The portrait is part of the game's minimap.
+        // --- What still lasts of the hero's arts, beside his portrait: the disc of each with the seconds that are left.
 
         void drawLasting()
         {
             struct Shown
             {
-                int art, image, seconds;
+                int art, image, thing, seconds;
                 bool operator==(const Shown&) const = default;
             };
             struct Laid
             {
                 std::vector<Shown> all;
                 int kind = 0;
-                float x = 0.0f, y = 0.0f, k = 0.0f, right = 0.0f;
+                float x = 0.0f, y = 0.0f, k = 0.0f;
+                float first = 0.0f, step = 0.0f;        // the left edge of the first disc, and how far it is to the next
                 bool operator==(const Laid&) const = default;
             };
             static Laid s_laid;
@@ -1287,33 +1344,46 @@ namespace Panels
             Laid now;
             for (const Live::Lasting& l : Live::lasting(now.kind))
             {
-                now.all.push_back({l.art, l.image, static_cast<int>(std::ceil(l.left))});
+                now.all.push_back({l.art, l.image, l.thing, static_cast<int>(std::ceil(l.left))});
             }
             DeviceProxy* const proxy = DeviceProxy::instance();
-            if (now.all.empty() || !proxy)
+            const Arrange::Place mine = Arrange::of(Arrange::Piece::Lasting);
+            if (now.all.empty() || !proxy || !mine.shown)
             {
                 return;
             }
-            const UiCanvas::Placement at = UiCanvas::placement();       // the minimap's own: this is drawn in its frame
-            now.x = at.originX;
-            now.y = at.originY;
-            now.k = at.scale / kUnit;
+            constexpr float kDisc = 56.0f, kStep = 70.0f, kTop = 92.0f;
+            const float line = Arrange::line(), row = static_cast<float>(now.all.size() - 1) * kStep + kDisc;
+            float wide = mine.wide / line;
             // The hero's sheet ends at the portrait: then they stand on its other side.
-            now.right = UiState::shown(W::stats) || UiState::shown(W::equipment) ? 1210.0f : 1734.0f;
-            if (!g_painted[static_cast<size_t>(Pass::Under)])
+            if (!mine.own && !Arrange::of(Arrange::Piece::Sheet).own && (UiState::shown(W::stats) || UiState::shown(W::equipment)))
             {
-                Draw::frame();
+                wide = std::min(wide, (static_cast<float>(Resolution::width()) - mine.left) / line - 710.0f);
             }
+            now.x = mine.x + mine.left * mine.by;
+            now.y = mine.y;
+            now.k = line * mine.by;
+            // At the right of the screen one more comes in at the left of the others.
+            now.first = mine.side == 1.0f ? wide - kDisc : mine.side * (wide - row);
+            now.step = mine.side == 1.0f ? -kStep : kStep;
             if (!(now == s_laid) || !Draw::good(s_drawn))
             {
-                constexpr float kDisc = 56.0f, kStep = 70.0f, kTop = 92.0f;
                 constexpr Style kSeconds = kText.at(27.0f, 32.0f);
                 Draw::start(s_drawn);
                 Draw::place(now.x, now.y, now.k);
                 for (size_t i = 0; i < now.all.size(); ++i)
                 {
-                    const float x = now.right - kDisc - static_cast<float>(i) * kStep;
-                    if (!now.all[i].image)
+                    const float x = now.first + static_cast<float>(i) * now.step;
+                    if (now.all[i].thing >= 0)
+                    {
+                        Draw::disc(x + kDisc * 0.5f, kTop + kDisc * 0.5f, kDisc * 0.46f, 0xE60E0F12);
+                        if (nvrhi::ITexture* const painted = Live::painted(now.all[i].thing))
+                        {
+                            constexpr float kIn = 7.0f;
+                            Draw::picture(painted, x + kIn, kTop + kIn, kDisc - 2.0f * kIn, kDisc - 2.0f * kIn, 0.0f, 0.0f, 1.0f, 1.0f);
+                        }
+                    }
+                    else if (!now.all[i].image)
                     {
                         Draw::art(now.kind, now.all[i].art, true, x, kTop, kDisc);
                     }
@@ -1324,7 +1394,7 @@ namespace Panels
                 }
                 for (size_t i = 0; i < now.all.size(); ++i)
                 {
-                    const float x = now.right - kDisc - static_cast<float>(i) * kStep;
+                    const float x = now.first + static_cast<float>(i) * now.step;
                     const int s = now.all[i].seconds;
                     Draw::piece(Piece::DiscRing, x, kTop, kDisc, kDisc);
                     const std::wstring says = s < 100 ? std::to_wstring(s) : std::to_wstring(s / 60) + (s % 60 < 10 ? L":0" : L":") + std::to_wstring(s % 60);
@@ -1914,6 +1984,7 @@ namespace Panels
             close();
             return;
         }
+        g_device = device;                      // figureAt() is asked without any of the game's windows, too
         // The pictures are read as a game begins, so that they are there when a window opens.
         g_ready = g_ready || Draw::ready();
         const bool stable = UiState::shown(W::horse);
@@ -1930,7 +2001,6 @@ namespace Panels
             return;
         }
         ++g_tick;
-        g_device = device;
         listenToFonts();
         safely("looking at the game's windows", [] {
             g_on = sceneNow();
@@ -1951,6 +2021,22 @@ namespace Panels
 
     void end()
     {
+        // Over all of it, and with none of it.
+        const auto book = [] {
+            if (Config::ui.panels && g_installed && g_ready && !g_broken && UiState::mode() == UiState::Mode::Game)
+            {
+                safely("marking the world map", [] { MapMarks::frame(); });
+                safely("showing the book of beasts", [] { Codex::frame(); });
+                safely("showing the hero's mount", [] { Steed::frame(); });
+                safely("showing a stable", [] { Stall::frame(); });
+                safely("arranging the interface", [] { Arrange::frame(); });
+            }
+        };
+        struct Last
+        {
+            decltype(book)& show;
+            ~Last() { show(); }
+        } last{book};
         if (!g_on)
         {
             return;
@@ -2059,7 +2145,7 @@ namespace Panels
             {
                 return;
             }
-            g_mute = g_scene.stable.horse ? Mute::Stable : g_tick - g_stableSince < kStableWaits ? Mute::All : Mute::Nothing;
+            g_mute = g_scene.stable.there() ? Mute::Stable : g_tick - g_stableSince < kStableWaits ? Mute::All : Mute::Nothing;
             g_hearing = true;
             g_spokenCount = 0;
             if (g_scene.over == Spot::Horse)
@@ -2085,9 +2171,21 @@ namespace Panels
 
     void after(const Owner& owner)
     {
-        if (owner.is(W::minimap) && Config::ui.lasting && Config::ui.panels && g_installed && g_ready && !g_broken && UiState::mode() == UiState::Mode::Game)
+        if (owner.is(W::minimap) && Config::ui.panels && g_installed && g_ready && !g_broken && UiState::mode() == UiState::Mode::Game)
         {
-            safely("telling what lasts", [] { drawLasting(); });
+            if (!g_painted[static_cast<size_t>(Pass::Under)])
+            {
+                Draw::frame();
+            }
+            safely("showing the small map", [] { SmallMap::frame(); });
+            if (Config::ui.lasting)
+            {
+                safely("telling what lasts", [] { drawLasting(); });
+            }
+            safely("telling the quests", [] { Quests::frame(); });
+            safely("telling how the fight goes", [] { EventBar::frame(); });
+            safely("showing the book's disc", [] { Codex::mark(); });
+            safely("showing the mount's disc", [] { Steed::mark(); });
         }
         if (std::exchange(g_hearing, false))
         {
@@ -2283,6 +2381,14 @@ namespace Panels
         {
             g_artDown = false;
         }
+        if (Arrange::button(bit, down, UiCanvas::toPhysicalX(mouse->x), UiCanvas::toPhysicalY(mouse->y)) ||
+            Codex::button(bit, down, UiCanvas::toPhysicalX(mouse->x), UiCanvas::toPhysicalY(mouse->y)) ||
+            Steed::button(bit, down, UiCanvas::toPhysicalX(mouse->x), UiCanvas::toPhysicalY(mouse->y)) ||
+            Stall::button(bit, down, UiCanvas::toPhysicalX(mouse->x), UiCanvas::toPhysicalY(mouse->y)))
+        {
+            result = 1;
+            return true;
+        }
         // The words of the stable's window stand on plates a little larger than what the game takes for them.
         if (g_live && !g_broken && owner.kind == Of::Window && owner.is(W::horse) && !UiState::messageBox() && !UiState::escapeMenu())
         {
@@ -2331,8 +2437,16 @@ namespace Panels
                 disc = *place;
             }
         }
+        // A click on the gold drops a tenth of it, or all when there is less than a thousand: the game's own row of it does that.
+        if (zone.spot == Spot::Gold && bit == 1)
+        {
+            uint32_t said = 0;
+            send(W::stats, mouse, kGoldX, kGoldY, said);
+            result = 1;
+            return true;
+        }
         // What he wears stands higher in the short sheet, over the lowest rows of the window the game has there. That one is asked first, and a click on its row of the
-        // gold drops all of it: the click goes on to the window of what he wears.
+        // gold drops of it: the click goes on to the window of what he wears.
         if (owner.is(W::stats))
         {
             const bool past = down ? zone.spot == Spot::Worn : (g_passed & bit) != 0;
@@ -2483,6 +2597,34 @@ namespace Panels
     std::vector<Stop> stops()
     {
         std::vector<Stop> out;
+        for (const std::array<float, 4>& s : Arrange::stops())
+        {
+            out.push_back({s[0], s[1], s[2], s[3]});
+        }
+        if (Arrange::open())
+        {
+            return out;
+        }
+        for (const std::array<float, 4>& s : Codex::stops())
+        {
+            out.push_back({s[0], s[1], s[2], s[3]});
+        }
+        if (Codex::open())
+        {
+            return out;
+        }
+        for (const std::array<float, 4>& s : Steed::stops())
+        {
+            out.push_back({s[0], s[1], s[2], s[3]});
+        }
+        if (Steed::open())
+        {
+            return out;
+        }
+        for (const std::array<float, 4>& s : Stall::stops())
+        {
+            out.push_back({s[0], s[1], s[2], s[3]});
+        }
         if (!g_live)
         {
             return out;
@@ -2575,8 +2717,22 @@ namespace Panels
     InBook bookLeaf(float& x, float& y) { return inBook(Spot::BookNext, false, x, y); }
     InBook bookPlus(float& x, float& y) { return inBook(Spot::SkillPoint, true, x, y); }
 
+    bool windowAt(int x, int y)
+    {
+        if (Stall::covers(x, y))
+        {
+            return true;
+        }
+        std::scoped_lock lock(g_lock);
+        return g_live && zoneAt(x, y) != nullptr;
+    }
+
     bool covers(int x, int y)
     {
+        if (Arrange::open() || Quests::covers(x, y) || SmallMap::covers(x, y) || Codex::covers(x, y) || Steed::covers(x, y) || Stall::covers(x, y))
+        {
+            return true;
+        }
         if (!g_live)
         {
             return false;
@@ -2588,9 +2744,14 @@ namespace Panels
     bool blocks(const cEventMouse* mouse, bool down, int x, int y)
     {
         const uint32_t bit = bitOf(mouse);
+        if (Arrange::button(bit, down, x, y) || Codex::button(bit, down, x, y) || Steed::button(bit, down, x, y) || Stall::button(bit, down, x, y) || SmallMap::button(bit, down, x, y))
+        {
+            return true;
+        }
         if (down)
         {
             const bool ours = covers(x, y);
+            Quests::click(x, y, bit == 1);
             g_blocked = ours ? g_blocked | bit : g_blocked & ~bit;
             return ours;
         }
@@ -2600,9 +2761,20 @@ namespace Panels
         return was;
     }
 
+    void figureAt(const Thing& thing, float x, float y, float w, float h)
+    {
+        if (!g_device)
+        {
+            return;
+        }
+        UiCanvas::FrameScope unconfined{{0.0f, 0.0f, false}};
+        const UiCanvas::Placement p = UiCanvas::placement();
+        Live::figure(g_device, thing, (x - p.originX) / p.scale, (y - p.originY) / p.scale, w / p.scale, h / p.scale);
+    }
+
     bool typing(int key)
     {
-        return g_typing || g_taken[key & 0xFF];
+        return g_typing || g_taken[key & 0xFF] || Steed::typing(key) || Arrange::typing(key);
     }
 
     bool message(UINT message, WPARAM wParam, LPARAM lParam)

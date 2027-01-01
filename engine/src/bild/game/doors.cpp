@@ -1,16 +1,14 @@
 // The rooms nobody could enter (doors.h). Where they are and how they were found: docs/RE_NOTES.md, "Rooms without a door".
 #include "game/doors.h"
 #include "engine/sacred_addr.h"
+#include "game/creatures.h"
 #include "game/files.h"
 #include "game/language.h"
 #include "game/script.h"
 #include "game/treasures.h"
 #include "log.h"
-#include "render/frame_hooks.h"
-#include "sacred/engine.h"
 #include "sacred/object.h"
 #include "settings/config/render.h"
-#include "sig.h"
 #include "ui/note.h"
 
 #include <windows.h>
@@ -115,14 +113,6 @@ namespace
         double peopled[kCount] = {-1.0e9, -1.0e9, -1.0e9, -1.0e9, -1.0e9, -1.0e9};
     } g;
 
-    // Off his mount at once, which stays where it stands: so the game does it itself before it puts a hero back at the stone of his resurrection
-    // (ENG 00541381). No mount goes under the ground with him: the game's Teleport leaves both where they are then, and says that it was done.
-    Thiscall<void(cCreature* self)> g_getOff{};     // ENG 00552050
-    const Sig::Entry kSigs[] = {
-        {"cCreature gets off", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 64 89 25 00 00 00 00 83 EC 24 53 56 8B F1 57 33 DB 8B BE EC 01 00 00 3B FB 75 06 8B BE 70 05 00 00",
-            0, Sig::Take::Match, &g_getOff},
-    };
-
     double seconds()
     {
         LARGE_INTEGER t, f;
@@ -195,25 +185,19 @@ namespace
         Treasures::chest(lid, at.column, at.row, hero, i == kArmoury ? "fillchest_chestR1_19" : nullptr);
     }
 
-    bool rides(const cCreature* hero)
-    {
-        const cEngine* const engine = FrameHooks::engine();
-        return engine && engine->controlled && engine->controlled != hero->id;
-    }
-
     bool go(cCreature* hero)
     {
         const End& to = g.inward ? g.door->room : g.door->mouth;
-        if (rides(hero))
+        if (Creatures::rides(hero))
         {
-            if (!g_getOff.address)
+            if (!Creatures::install())
             {
                 LOG("Doors: the hero stays outside: he rides, and what gets him off was not found in this build");
                 return false;
             }
             // Both a few steps aside first: on the steps it would stand in his way later, and he'd be inside again before he reached it.
             GameScript::Line(GameScript::Teleport).tile(GameScript::Position, g.door->waits.column, g.door->waits.row).run();
-            g_getOff(hero);
+            Creatures::getOff(hero);
             LOG("Doors: the hero gets off, his mount waits at {:.0f} {:.0f}", hero->x / kTile, hero->y / kTile);
         }
         const bool went = GameScript::Line(GameScript::Teleport).tile(GameScript::Position, to.arrives.column, to.arrives.row).half(GameScript::Direction, to.looks).run();
@@ -235,16 +219,17 @@ namespace
 
 bool Doors::wanted()
 {
-    return Config::render.doors < 0 ? GameFiles::newAncaria() : Config::render.doors != 0;
+    return GameFiles::adds(Config::render.doors);
+}
+
+bool Doors::endsAt(int column, int row)
+{
+    return std::any_of(std::begin(kDoors), std::end(kDoors), [&](const Door& d) { return std::abs(d.chest.column - column) <= 1 && std::abs(d.chest.row - row) <= 1; });
 }
 
 void Doors::install()
 {
     g.installed = GameScript::there();
-    if (Sig::resolve(kSigs) != 0)
-    {
-        g_getOff.address = 0;
-    }
 }
 
 void Doors::frame()
@@ -311,7 +296,7 @@ void Doors::frame()
     }
     const float column = hero->x / kTile, row = hero->y / kTile;
     const Spot at = {static_cast<int16_t>(std::floor(column)), static_cast<int16_t>(std::floor(row))};
-    const bool riding = rides(hero);
+    const bool riding = Creatures::rides(hero);
     if (std::hypot(column - g.column, row - g.row) > kJump || riding != g.rides)
     {
         g.free = false;             // a savegame was loaded, or he came another way; or his mount stood on the steps

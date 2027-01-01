@@ -101,6 +101,12 @@ namespace IdleMoves
         Vec t;
         Quat q;
     };
+    // The game's pictures are left-handed, and so it turns round the y of every model it loads: what lies in its memory is a body as in a mirror, whose
+    // elbows bend the other way too. The poses here are for the body as it was made, and it goes there and back through these. (Until 31/12/2026 it did
+    // not: who was to have his hands before him had them behind his back, and who was to touch his chin his neck.)
+    inline Vec mirrored(const Vec& v) { return {v.x, -v.y, v.z}; }
+    inline Quat mirrored(const Quat& q) { return {-q.x, q.y, -q.z, q.w}; }
+    inline Local mirrored(const Local& l) { return {mirrored(l.t), mirrored(l.q)}; }
 
     // Left before right, a hand's things one after the other. The thighs hang on the spine, the shoulders on the neck.
     enum Bone : uint8_t
@@ -115,6 +121,8 @@ namespace IdleMoves
         "Bip01 Head", "Bip01 L Clavicle", "Bip01 L UpperArm", "Bip01 L Forearm", "Bip01 L Hand", "Bip01 R Clavicle", "Bip01 R UpperArm", "Bip01 R Forearm",
         "Bip01 R Hand", "Bip01 L Thigh", "Bip01 L Calf", "Bip01 L Foot", "Bip01 R Thigh", "Bip01 R Calf", "Bip01 R Foot",
         "Bip01 Neck1"};
+    // The way a head looks, in its own axes.
+    inline constexpr Vec kFace{0.0f, 1.0f, 0.0f};
     // Only these may be missing.
     inline constexpr bool optional(int bone) { return bone == kSpine2 || bone == kSpine3 || bone == kNeck1; }
 
@@ -128,7 +136,7 @@ namespace IdleMoves
         Quat above;                             // how what "Bip01" hangs on is turned
     };
 
-    enum class Hand : uint8_t { Rests, Hip, Hair, Behind, Front, Chin };
+    enum class Hand : uint8_t { Rests, Hip, Hair, Behind, Front, Chin, Holds };
 
     struct Pose
     {
@@ -139,7 +147,12 @@ namespace IdleMoves
         {
             Hand does = Hand::Rests;
             float much = 0.0f, stirs = 0.0f;
+            Vec at, along, elbow;               // Holds: the palm, from the hips; where the fingers point; on which side the elbow is
         } hand[2];
+        // He holds something before him: the trunk, the face and the hands go by `front`, where he is to look (degrees, in the axes of the model), and no
+        // longer by how his hips happen to stand. With a long weapon they stand aslant, each hero's in a way of its own.
+        bool ahead = false;
+        float front = 0.0f;
     };
 
     inline float smooth(float x)
@@ -269,12 +282,32 @@ namespace IdleMoves
         // Turns a bone, and all that hangs on it, about the axes of the world.
         const auto turn = [](Local& l, const Quat& parent, const Quat& by) { l.q = unit(parent.back() * by * parent * l.q); };
         // The axes are those of the hips, not of the model: some stand at an angle.
+        const auto nearest = [](float degrees) { return degrees - 360.0f * std::round(degrees / 360.0f); };
+        float front = 0.0f;                     // where he is to look, from there
         Place bip{{}, unit(body.above * bone[kBip]->q)};
         {
             const Place spine = bip.then(*bone[kPelvis]).then(*bone[kSpine]);
             const Vec left = spine.q * (bone[kThigh]->t - bone[kThighR]->t);
-            bip.q = unit(about(kZ, -57.2957795f * std::atan2(-left.x, left.y)) * bip.q);
+            const float stands = 57.2957795f * std::atan2(-left.x, left.y);
+            bip.q = unit(about(kZ, -stands) * bip.q);
+            front = pose.ahead ? nearest(pose.front - stands) : 0.0f;
         }
+        // How far the trunk and the face are turned already.
+        float chestIs = 0.0f, faceIs = 0.0f;
+        if (pose.ahead)
+        {
+            Place on = bip.then(*bone[kPelvis]);
+            for (int b = kSpine; b <= kSpine3; ++b)
+            {
+                on = bone[b] ? on.then(*bone[b]) : on;
+            }
+            on = on.then(*bone[kNeck]);
+            const Vec across = on.then(*bone[kShoulder]).then(*bone[kUpperArm]).at - on.then(*bone[kShoulderR]).then(*bone[kUpperArmR]).at;
+            chestIs = 57.2957795f * std::atan2(-across.x, across.y);
+            const Vec looks = (bone[kNeck1] ? on.then(*bone[kNeck1]) : on).then(*bone[kHead]).q * kFace;
+            faceIs = 57.2957795f * std::atan2(looks.y, looks.x);
+        }
+        const Quat fronts = about(kZ, front);
 
         // Where the feet are.
         Place foot[2];
@@ -300,7 +333,8 @@ namespace IdleMoves
             }
         }
 
-        const float sway = pose.sway * much, look = pose.look * head, bend = pose.bend * much;
+        const float sway = pose.sway * much, look = (pose.look + (pose.ahead ? nearest(chestIs - faceIs) : 0.0f)) * head, bend = pose.bend * much;
+        const float twist = (pose.turn + (pose.ahead ? std::clamp(nearest(front - chestIs), -75.0f, 75.0f) : 0.0f)) * much;
         bone[kPelvis]->t = bone[kPelvis]->t + bip.q.back() * (Vec{0.0f, sway, -(0.35f * much + 0.10f * std::abs(sway))} * body.size);
         turn(*bone[kPelvis], bip.q, about(kX, 1.7f * sway));
         Place at = bip.then(*bone[kPelvis]);
@@ -315,7 +349,7 @@ namespace IdleMoves
                 continue;
             }
             const float straight = b == kSpine ? -1.4f : b == (bone[kSpine2] ? kSpine2 : kSpine1) ? -1.0f : 0.0f;
-            turn(*bone[b], at.q, about(kY, bend * share) * about(kZ, pose.turn * much * share) * about(kX, straight * sway));
+            turn(*bone[b], at.q, about(fronts * kY, bend * share) * about(kZ, twist * share) * about(kX, straight * sway));
             at = at.then(*bone[b]);
             if (b == kSpine)
             {
@@ -370,6 +404,9 @@ namespace IdleMoves
                 break;
             case Hand::Chin:
                 palm = {4.9f, 1.5f * l, -1.9f}, fingers = {-0.1f, -0.8f * l, 0.5f}, elbow = {0.3f, 0.5f * l, -1.0f};
+                break;
+            case Hand::Holds:
+                palm = fronts * hand.at, fingers = fronts * hand.along, elbow = fronts * hand.elbow;
                 break;
             default:
                 palm = {-0.6f + 0.35f * hand.stirs, 3.9f * l, 6.2f + 0.8f * hand.stirs}, fingers = {-0.15f, -0.6f * l, 0.8f}, elbow = {0.35f, l, -0.35f};

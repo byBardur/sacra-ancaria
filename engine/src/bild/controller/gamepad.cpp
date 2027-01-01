@@ -36,7 +36,7 @@ namespace
     std::vector<std::pair<SDL_JoystickID, uint32_t>> g_tapped;      // the buttons that were down at any time since the last frame
     std::atomic<bool> g_pretends{false};        // pretend()
     std::atomic<uint32_t> g_pretendButtons{0};
-    std::atomic<int16_t> g_pretendX{0}, g_pretendY{0};
+    std::atomic<int16_t> g_pretendX{0}, g_pretendY{0}, g_pretendRightX{0}, g_pretendRightY{0};
     // Rumble requests for the SDL thread: a new sequence number, its strength (0..0xFFFF) and length.
     std::atomic<uint32_t> g_rumbleRequest{0}, g_rumbleStrength{0}, g_rumbleMs{0};
 
@@ -212,6 +212,8 @@ namespace
                 r.id = 0xFA0F;
                 r.lx = g_pretendX;
                 r.ly = g_pretendY;
+                r.rx = g_pretendRightX;
+                r.ry = g_pretendRightY;
                 r.buttons = g_pretendButtons;
                 readings.push_back(r);
             }
@@ -442,11 +444,13 @@ void Gamepad::stop()
     g_rests.clear();
 }
 
-void Gamepad::pretend(uint32_t buttons, float lx, float ly)
+void Gamepad::pretend(uint32_t buttons, float lx, float ly, float rx, float ry)
 {
     g_pretendButtons = buttons;
     g_pretendX = static_cast<int16_t>(32000.0f * lx);
     g_pretendY = static_cast<int16_t>(32000.0f * ly);
+    g_pretendRightX = static_cast<int16_t>(32000.0f * rx);
+    g_pretendRightY = static_cast<int16_t>(32000.0f * ry);
     g_pretends = true;
 }
 

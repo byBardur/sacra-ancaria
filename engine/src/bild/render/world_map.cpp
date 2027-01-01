@@ -10,6 +10,7 @@
 #include "settings/config/ddraw.h"
 #include "settings/config/debug.h"
 #include "settings/config/ui.h"
+#include "ui/panels/map_marks.h"
 #include "ui/sheets.h"
 #include "ui/ui_state.h"
 #include "log.h"
@@ -655,6 +656,7 @@ uint32_t WorldMap::render(cUI_Control2* self, void* edx, IDirect3DDevice7* devic
     g_symbolsNow.clear();
     leave(self);
     Sheets::onMap(g_x, g_y, scale(), x, y);
+    Panels::MapMarks::onMap(g_x, g_y, scale(), std::max(0.0f, std::log(g_zoom) / std::log(largest())), x, y);
     return result;
 }
 

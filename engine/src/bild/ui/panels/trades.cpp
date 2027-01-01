@@ -1,4 +1,5 @@
 #include "ui/panels/windows.h"
+#include "game/arts.h"
 
 // Those who work for the hero: the smith's window, the combo master's with its two pages, and the page of the four combos.
 namespace Panels
@@ -454,7 +455,8 @@ namespace Panels
         }
         else
         {
-            const std::array<std::wstring, 3> says = {Words::of(Word::StepSymbol), Words::of(Word::StepArts), Words::of(Word::StepButton)}, marks = {L"1", L"2", L"3"};
+            const std::array<std::wstring, 3> says = {Words::of(Word::StepSymbol), Words::of(Arts::on() ? Word::StepStrengthens : Word::StepArts),
+                Words::of(Word::StepButton)}, marks = {L"1", L"2", L"3"};
             const Scene::Bay* place = bayFor(scene, For::Symbol);
             const bool room = scene.bays.size() <= 1 && place;
             const int now = !symbol ? 0 : arts ? 2 : 1;
@@ -475,8 +477,8 @@ namespace Panels
 
     void drawCombos(Source& source, const Scene& scene)
     {
-        // The game's picture of the page stays, darker, as on that of the arts.
-        Draw::fill(0.0f, 735.0f, 1200.0f, 480.0f, 0x89060706);
+        // The game's picture of the page stays, so faint that the names can be read. It reaches under the frame: that goes over it again.
+        drawPageLeather();
         drawPageFrame(source, scene, 2);
         const Hero* hero = source.hero();
         if (!hero)

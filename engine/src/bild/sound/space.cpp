@@ -79,11 +79,11 @@ namespace
     {
         LoadLibraryW(L"ucrtbase.dll");
         // Microsoft's C++ library is there on nearly every machine; ours is for those where it isn't.
-        for (const wchar_t* name : {L"vcruntime140.dll", L"msvcp140.dll", L"msvcp140_atomic_wait.dll"})
+        for (const std::string name : {"vcruntime140.dll", "msvcp140.dll", "msvcp140_atomic_wait.dll"})
         {
-            if (!LoadLibraryW(name) && !load(name))
+            if (!LoadLibraryA(name.c_str()) && !load(std::wstring(name.begin(), name.end()).c_str()))
             {
-                LOG("Space: no {}: the game's own sound", std::string(name, name + wcslen(name)));
+                LOG("Space: no {}: the game's own sound", name);
                 return nullptr;
             }
         }

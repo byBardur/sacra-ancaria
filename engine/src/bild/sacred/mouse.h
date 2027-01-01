@@ -19,10 +19,12 @@ namespace Sacred
         uint8_t _24[0x64 - 0x24];
         void* cursorImage;          // getCursorPos writes its outputs only while this is set
         void* heldItem;             // the item the cursor carries
+        uint32_t pointed;           // the object under the cursor, 0: none
 
         // In flags: the left button is held. Only the window procedure sets and clears it (button messages); a
         // player's follow-the-cursor walk (move executor ENG 004F4770, at 004F681A) ends as soon as it is clear.
         static constexpr uint16_t leftHeld = 0x100;
+        static constexpr uint16_t rightHeld = 0x200;
 
         // Made on first use.
         static cMouse* instance() { return Addr::cMouse_instance(); }
@@ -32,5 +34,5 @@ namespace Sacred
         void cursorPos(int& left, int& top) { Addr::cMouse_getCursorPos(this, &left, &top); }
     };
     static_assert(offsetof(cMouse, x) == 0x04 && offsetof(cMouse, drawnX) == 0x0C && offsetof(cMouse, clamp) == 0x14);
-    static_assert(offsetof(cMouse, cursorImage) == 0x64 && offsetof(cMouse, heldItem) == 0x68);
+    static_assert(offsetof(cMouse, cursorImage) == 0x64 && offsetof(cMouse, heldItem) == 0x68 && offsetof(cMouse, pointed) == 0x6C);
 }

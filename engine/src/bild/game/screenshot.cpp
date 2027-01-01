@@ -163,6 +163,7 @@ namespace
     // Screenshot::series
     int g_left = 0;
     double g_seriesX = 0.5, g_seriesY = 0.5;
+    int g_seriesW = 1280, g_seriesH = 720;
     FILE* g_frames = nullptr;       // null: without pictures
     FILE* g_places = nullptr;
     std::string g_lines;            // for it, written after the last frame
@@ -195,7 +196,7 @@ namespace
 
     void append(const uint8_t* bits, int pitch, int width, int height)
     {
-        const int w = std::min(width, 1280), h = std::min(height, 720);
+        const int w = std::min(width, g_seriesW), h = std::min(height, g_seriesH);
         const int left = std::clamp(static_cast<int>(g_seriesX * width) - w / 2, 0, width - w), top = std::clamp(static_cast<int>(g_seriesY * height) - h / 2, 0, height - h);
         for (int y = 0; y < h; ++y)
         {
@@ -279,7 +280,7 @@ namespace
     }
 }
 
-void Screenshot::series(const char* name, int frames, bool pictures, double x, double y)
+void Screenshot::series(const char* name, int frames, bool pictures, double x, double y, int w, int h)
 {
     if (g_left > 0 || frames <= 0)
     {
@@ -302,6 +303,8 @@ void Screenshot::series(const char* name, int frames, bool pictures, double x, d
     g_lines.reserve(static_cast<size_t>(frames) * 176);
     g_seriesX = x;
     g_seriesY = y;
+    g_seriesW = w;
+    g_seriesH = h;
     g_left = frames;
 }
 

@@ -16,7 +16,7 @@ namespace
     constexpr uintptr_t kKeep = 1u << 30;
     constexpr uintptr_t kStop = 1u << 31;
 
-    // The window thread's: where the walking creature stood at the last order or check.
+    // Of the thread the calls come on (Inject::call): where the walking creature stood at the last order or check.
     cCreature* g_walker = nullptr;
     int32_t g_lastX = 0, g_lastY = 0;
 
@@ -41,7 +41,7 @@ namespace
         }
     }
 
-    // On the window's thread.
+    // On the thread the game handles its own events on.
     void send(void* context)
     {
         const auto packed = reinterpret_cast<uintptr_t>(context);
