@@ -40,7 +40,7 @@ namespace
     constexpr uint32_t kHealth = 2;
 
     constexpr int kInTwo = 2, kNumbers = Steeds::kLetters / kInTwo;         // letters in one variable
-    constexpr double kFirstSteps = 400.0, kMoreSteps = 22.0;                // tiles from one level to the next: that many, and as many more for each level it has
+    constexpr double kFirstSteps = 1800.0, kMoreSteps = 90.0;               // tiles from one level to the next: that many, and as many more for each level it has
     constexpr double kStretch = 4.0;                                        // tiles, the least the way is counted by
     constexpr double kFasterAtTop = 0.30;
     constexpr double kRests = 45.0, kRested = 0.30;                         // seconds, and the part of its health it has then

@@ -14,7 +14,7 @@ namespace Panels
         // the cards of things
         InPack, InChest, OnSale, Worn, NothingWorn, FreeSlots, InSlots, Base, SellsFor, WorthOf, YourGold, GoldLeft, GoldShort, BuyNow, NotEnough, PutOn, Wield, PutOnMount, NotYours, InPlaceOf, ToExchange,
         // the hero's sheet and the cards of skills
-        Now, OneMorePoint, AtLevel, Level, ForYou, FromTo, PointsToSpend, ClickOn, AllSpent, PickOne, InBook, PhysicalRegen, MentalRegen, NextLevel, Arts, Resistances,
+        Now, OneMorePoint, AtLevel, Level, ForYou, FromTo, PointsToSpend, ClickOn, AllSpent, PickOne, Back, InBook, PhysicalRegen, MentalRegen, NextLevel, Arts, Resistances,
         // what a skill raises, as it stands within a sentence
         Attack, Defense, Damage, WeaponDamage, SpellDamage, SpellRecharge, ArtRecharge, OwnRecharge, Speed, Health, Healing, PhysicalArmor, OtherArmor, ShieldDefense,
         CastSpeed, TheseRecharge, TheseSpeed, TrapDamage, SunDamage, Buying, Stock, Saddle, HorseLevel, DisarmStrong, DisarmWeak, ForgeLevel, ForgeCost, ForgeNext,
@@ -54,6 +54,7 @@ namespace Panels
         int used();
         const wchar_t* of(Word word);
         // With %1, %2, %3 filled in.
+        std::wstring span(int minutes);         // as "1 h 20 min"
         std::wstring with(Word word, std::wstring_view one, std::wstring_view two = {}, std::wstring_view three = {});
         // The first letter a capital, to begin a line with; or a small one, to go on within it.
         std::wstring capital(std::wstring_view text);

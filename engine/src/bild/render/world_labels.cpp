@@ -1,4 +1,5 @@
 #include "world_labels.h"
+#include "ddrawrhi/context.h"
 #include "ddrawrhi/names.h"
 #include "device_proxy.h"
 #include "display/resolution.h"
@@ -7,17 +8,26 @@
 #include "fvf.h"
 #include "log.h"
 #include "patch.h"
+#include "render/crowd.h"
 #include "sacred/mouse.h"
+#include "sacred/render.h"
+#include "sacred/ui.h"
 #include "sacred/world.h"
 #include "settings/config/ddraw.h"
 #include "settings/config/ui.h"
 #include "sig.h"
+#include "ui/panels/signs.h"
 #include "ui/ui_canvas.h"
+#include "ui/voices.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
+#include <mutex>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace
@@ -49,6 +59,18 @@ namespace
     Thiscall<uint32_t(void* self, IDirect3DDevice7* device, uint32_t writes)> g_pointedAt{};
     decltype(g_pointedAt)::Ptr g_origPointed = nullptr;
 
+    // The name of a thing that lies there: the band behind it is as wide as its old narrow letters would be, and what is written on it is the wide one. The two
+    // differ for everything of Ancaria's own, and for some of the game's in its translations.
+    Thiscall<const char*(const uint8_t* thing)> g_narrowAt{};
+    decltype(g_narrowAt)::Ptr g_origNarrow = nullptr;
+    Thiscall<const wchar_t*(const uint8_t* thing)> g_wideAt{};
+    Thiscall<int16_t(void* font, const char* text)> g_measureAt{};
+    decltype(g_measureAt)::Ptr g_origMeasure = nullptr;
+
+    // The game's pictures by their names: all that have one; the number of one of them, 0: there is none.
+    Cdecl<void*()> g_picturesAt{};
+    Thiscall<uint32_t(void* pictures, const char* name)> g_pictureAt{};
+
     const Sig::Entry kSigs[] = {
         {"rising line", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 64 89 25 00 00 00 00 83 EC 1C 53 55 56 8B F1 57 F6 46 08 01", 0, Sig::Take::Match, &g_risingAt},   // 0041E590
         {"rising line, a frame older", "83 EC 08 53 56 8B F1 66 8B 5E 08 F6 C3 01 74 ?? D9 44 24 14 D8 46 2C 57", 0, Sig::Take::Match, &g_fadeAt},                      // 0041E520
@@ -56,6 +78,12 @@ namespace
         {"what the pointer is over", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 81 EC F0 00 00 00 53 55 8B E9 56 8B 0D ?? ?? ?? ?? 33 DB 57", 0, Sig::Take::Match,
          &g_pointedAt},     // 00611E70
         {"colour of a thing", "53 55 8B 6C 24 0C 56 57 8B F9 85 ED 75 06 8D AF 18 01 00 00 B9", 0, Sig::Take::Match, &g_colourAt},                                   // 005C13C0
+        {"narrow name of a thing", "56 8B F1 8B 46 3C 85 C0 75 31 8B 46 10 8B 0D ?? ?? ?? ?? 50 E8", 0, Sig::Take::Match, &g_narrowAt},                                 // 0044A200
+        {"name of a thing", "56 8B F1 8B 46 3C 85 C0 75 33 8B 46 10 8B 0D ?? ?? ?? ?? 50 E8", 0, Sig::Take::Match, &g_wideAt},                                          // 0044A250
+        {"width of narrow letters", "53 56 8B 74 24 0C 57 8B 3D ?? ?? ?? ?? 6A 00 6A 00 6A FF 56 6A 01 8B D9 68 E4 04 00 00 FF D7 85 C0 74 12 50 68 ?? ?? ?? ?? 6A FF 56 6A 01 68 E4 04 00 00 FF D7 8B 03 68",
+         0, Sig::Take::Match, &g_measureAt},        // 006512B0
+        {"the pictures", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 51 A1 ?? ?? ?? ?? 85 C0 75 ?? 68 B4 14 00 00", 0, Sig::Take::Match, &g_picturesAt},     // 006569C0
+        {"a picture by its name", "8A 87 ?? ?? ?? ?? FF 24 85 ?? ?? ?? ?? 39 1D ?? ?? ?? ?? 75 ?? 68 ?? ?? ?? ?? 8B CD E8", 29, Sig::Take::Rel32, &g_pictureAt},                    // 00657360, from 0040918E
     };
 
     thread_local bool t_active = false;
@@ -65,6 +93,8 @@ namespace
     thread_local std::vector<uint8_t> t_buffer;
     float g_besideX = 0.0f, g_besideY = 0.0f;
     thread_local bool t_names = false;                  // the game is at the names
+    thread_local const uint8_t* t_named = nullptr;      // the thing whose narrow name it has just asked for, and that name
+    thread_local const char* t_narrow = nullptr;
     thread_local bool t_rising = false;                 // at a line that rises
     thread_local bool t_pointed = false;                // at what the pointer is over
     bool g_begun = false;                               // between begin() and draw()
@@ -103,6 +133,130 @@ namespace
         g_kept.clear();
     }
 
+    // The sign of what somebody does (004090D0), from its number on.
+    IDirectDrawSurface7* signOf(uint16_t number)
+    {
+        struct Sign
+        {
+            uint16_t number;
+            const char* name;
+            uint32_t picture = 0;
+            bool asked = false;
+        };
+        static Sign s_signs[] = {{64, "sim_talk.tga"}, {65, "sim_talk_romance.tga"}, {66, "sim_talk_music.tga"}, {67, "sim_talk_weather.tga"}, {68, "sim_talk_politics.tga"},
+            {69, "sim_talk_money.tga"}, {70, "sim_talk_war.tga"}, {71, "sim_talk_gamble.tga"}, {72, "sim_listen.tga"}, {73, "sim_fight.tga"}, {74, "sim_guard.tga"},
+            {77, "sim_panic.tga"}, {80, "sim_walk.tga"}, {85, "sim_going_home.tga"}, {89, "sim_farm.tga"}};
+        const auto it = std::ranges::find(s_signs, number, &Sign::number);
+        cTextureManager* const all = cTextureManager::instance();
+        if (it == std::end(s_signs) || !all || !g_picturesAt.address || !g_pictureAt.address)
+        {
+            return nullptr;
+        }
+        if (!std::exchange(it->asked, true))
+        {
+            void* const pictures = g_picturesAt();
+            it->picture = pictures ? g_pictureAt(pictures, it->name) : 0;
+        }
+        const cTexture* const texture = it->picture ? all->get(it->picture) : nullptr;
+        return texture ? texture->surface : nullptr;
+    }
+
+    struct Rect
+    {
+        float x0, y0, x1, y1;
+        bool meets(const Rect& r) const { return x0 < r.x1 && r.x0 < x1 && y0 < r.y1 && r.y0 < y1; }
+    };
+
+    // The people of the towns who are ours have a name, too, written as the game writes its own, and over it the sign of what they are at. Whatever the game named
+    // keeps its place: theirs go above it, or are left out.
+    void people(IDirect3DDevice7* device)
+    {
+        static std::vector<Crowd::Named> s_there;
+        static std::vector<Rect> s_taken;
+        static std::vector<DDrawRhi::Names::Quad> s_signs;
+        Crowd::named(s_there);
+        cFontManager* const fonts = cFontManager::instance();
+        cFont* const font = fonts && fonts->fonts.size() > 1 ? fonts->fonts[1] : nullptr;
+        if (s_there.empty() || !font)
+        {
+            return;
+        }
+        Voices::names();
+        const float s = factor();
+        s_taken.clear();
+        s_signs.clear();
+        for (const DDrawRhi::Names::Quad& q : g_kept)
+        {
+            if (!q.page)
+            {
+                const float middle = (q.x0 + q.x1) * 0.5f, half = (q.x1 - q.x0) * 0.5f * s;
+                s_taken.push_back({middle - half, q.y1 - (q.y1 - q.y0) * s, middle + half, q.y1});
+            }
+        }
+        bool ours = false;
+        {
+            std::scoped_lock lock(DDrawRhi::Context::lock());
+            ours = Panels::Signs::ready();
+        }
+        const int16_t high = font->lineHeight(L'A');
+        // The nearest first.
+        for (auto it = s_there.rbegin(); it != s_there.rend(); ++it)
+        {
+            const Crowd::Named& who = *it;
+            DDrawRhi::Names::Quad sign{0, 0, 0, 0, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFFu, nullptr, true};
+            if (who.sign >= Crowd::kOurs)
+            {
+                float uv[4];
+                sign.sheet = ours ? Panels::Signs::sheet(static_cast<Panels::Signs::Of>(who.sign - Crowd::kOurs), true, uv) : nullptr;
+                std::tie(sign.u0, sign.v0, sign.u1, sign.v1) = std::tie(uv[0], uv[1], uv[2], uv[3]);
+            }
+            else if (who.sign)
+            {
+                sign.page = signOf(who.sign);
+            }
+            // As the game's: twenty of the models' units.
+            const float side = sign.sheet || sign.page ? std::max(36.5f * who.size, 19.0f * s) : 0.0f, wide = static_cast<float>(font->textWidth(who.name) + 6);
+            Rect at{who.x - wide * 0.5f * s, who.y - static_cast<float>(high) * s - side, who.x + wide * 0.5f * s, who.y};
+            at.x0 = std::min(at.x0, who.x - side * 0.5f);
+            at.x1 = std::max(at.x1, who.x + side * 0.5f);
+            bool free = false;
+            for (int tries = 0; tries < 4 && !free; ++tries)
+            {
+                free = true;
+                for (const Rect& r : s_taken)
+                {
+                    if (at.meets(r))
+                    {
+                        const float up = at.y1 - r.y0 + 1.0f;
+                        at.y0 -= up;
+                        at.y1 -= up;
+                        free = false;
+                        break;
+                    }
+                }
+            }
+            if (!free || who.y - at.y1 > 2.5f * static_cast<float>(high) * s)
+            {
+                continue;
+            }
+            s_taken.push_back(at);
+            const float low = std::floor(at.y1), left = std::floor(who.x - wide * 0.5f);
+            g_kept.push_back({left, low - static_cast<float>(high), left + wide, low, 0.0f, 0.0f, 1.0f, 1.0f, 0xCF303030u, nullptr});
+            const Cell cell{static_cast<int32_t>(left) + 2, static_cast<int32_t>(low) - high - 2, static_cast<int16_t>(wide), high};
+            using Write = void(__fastcall*)(cFont*, void*, IDirect3DDevice7*, const Cell*, const wchar_t*, uint32_t, uint32_t);
+            reinterpret_cast<Write>(font->vtable->_00[0x18 / sizeof(void*)])(font, nullptr, device, &cell, who.name, 0xFFFFFFFFu, 0);
+            if (side > 0.0f)
+            {
+                sign.x0 = std::floor(who.x - side * 0.5f);
+                sign.y0 = std::floor(at.y1 - static_cast<float>(high) * s - side);
+                sign.x1 = sign.x0 + side;
+                sign.y1 = sign.y0 + side;
+                s_signs.push_back(sign);
+            }
+        }
+        g_kept.insert(g_kept.end(), s_signs.begin(), s_signs.end());
+    }
+
     void __fastcall hookLabels(cWorldView* self, void* edx, IDirect3DDevice7* device)
     {
         const bool outer = !t_active;
@@ -115,10 +269,38 @@ namespace
         t_names = true;
         g_orig(self, edx, device);
         t_names = false;
+        t_named = nullptr;
+        constexpr uint32_t kShowsNames = 0x4000;        // of +0x10: Alt is down
+        if (uint32_t state; outer && t_keeps && (std::memcpy(&state, reinterpret_cast<const uint8_t*>(self) + 0x10, sizeof(state)), state & kShowsNames))
+        {
+            people(device);
+        }
         if (outer)
         {
             t_active = t_keeps = false;
         }
+    }
+
+    const char* __fastcall hookNarrow(const uint8_t* thing, void* edx)
+    {
+        const char* const text = g_origNarrow(thing, edx);
+        if (t_names)
+        {
+            t_named = thing;
+            t_narrow = text;
+        }
+        return text;
+    }
+
+    int16_t __fastcall hookMeasure(void* font, void* edx, const char* text)
+    {
+        const uint8_t* const thing = std::exchange(t_named, nullptr);
+        if (const wchar_t* const name = thing && text == t_narrow ? g_wideAt(thing) : nullptr)
+        {
+            using Measure = int16_t(__fastcall*)(void*, void*, const wchar_t*);
+            return (*static_cast<Measure* const*>(font))[0x2C / sizeof(void*)](font, edx, name);
+        }
+        return g_origMeasure(font, edx, text);
     }
 
     uint32_t __fastcall hookColour(const uint8_t* thing, void* edx, const void* values)
@@ -294,6 +476,11 @@ void WorldLabels::install()
     {
         Patch::hook(g_origColour, g_colourAt, &hookColour, "the colour of a thing");
     }
+    if (g_narrowAt.address && g_wideAt.address && g_measureAt.address)
+    {
+        Patch::hook(g_origNarrow, g_narrowAt, &hookNarrow, "the narrow name of a thing");
+        Patch::hook(g_origMeasure, g_measureAt, &hookMeasure, "the width of narrow letters");
+    }
     LOG("WorldLabels: scale {:.2f}", factor());
 }
 
@@ -352,6 +539,10 @@ void WorldLabels::draw()
     bool anchored = false;
     for (DDrawRhi::Names::Quad& q : g_kept)
     {
+        if (q.whole)
+        {
+            continue;           // it is as large as it is to be
+        }
         if (!q.page || !anchored)
         {
             x = (q.x0 + q.x1) * 0.5f;

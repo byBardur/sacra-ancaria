@@ -27,7 +27,8 @@ namespace Happenings
     void clear(Which which);
     const All& all();
 
-    // News in the game's own large letters at the top of the picture, and a line of ours below it (UTF-8). It goes over the world: a dialogue, a question of the
+    // News at the top of the picture, below the bar of the events (ui/panels/event_bar.h), and a line in smaller letters under it (UTF-8); without our panels in the
+    // game's own large letters. It goes over the world: a dialogue, a question of the
     // game's, the map would lie on it, and it would be over before they are closed; so ask first whether it would be seen.
     bool heard();
     void announce(const std::wstring& line, const char* aside);

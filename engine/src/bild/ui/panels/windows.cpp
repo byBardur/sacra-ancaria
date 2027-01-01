@@ -311,18 +311,6 @@ namespace Panels
                 Draw::place(scene.rightX, scene.rightY, scene.scale);
                 drawSheet(source, scene);
             }
-            else
-            {
-                // The game's list, every 19 of its lines: only what the mouse is on is asked of it.
-                Draw::place(scene.rightX, scene.rightY, scene.scale);
-                for (size_t i = 0; i < scene.picks.size(); ++i)
-                {
-                    if (scene.picks[i])
-                    {
-                        Zones::add(Spot::Pick, scene.picks[i], 1883.0f, (69.0f + 19.0f * static_cast<float>(i)) * 1.875f, 458.0f, 35.0f);
-                    }
-                }
-            }
         }
 
         void book(Source& source, const Scene& scene)
@@ -451,12 +439,16 @@ namespace Panels
                     }
                 }
                 break;
-            case Spot::Pick:
-                if (const Zone* zone = Zones::find(Spot::Pick, scene.overId); zone && hero)
+            case Spot::Pick: case Spot::PickPoint: case Spot::PickBack:
+                if (const Zone* zone = Zones::find(scene.over == Spot::PickBack ? Spot::PickBack : Spot::Pick, scene.overId); zone && hero && scene.sheet)
                 {
                     Draw::place(scene.rightX, scene.rightY, scene.scale);
                     drawChosen(zone->left, zone->top, zone->wide, zone->high);
-                    Cards::skill(source, *hero, scene.overId, 1212.0f, zone->top - 48.0f);
+                    const auto pick = std::find_if(scene.picks.begin(), scene.picks.end(), [&](const Scene::Pick& p) { return p.row == scene.overId; });
+                    if (scene.over != Spot::PickBack && pick != scene.picks.end() && pick->skill)
+                    {
+                        Cards::skill(source, *hero, pick->skill, 1212.0f, zone->top - 48.0f);
+                    }
                 }
                 break;
             case Spot::Worn:

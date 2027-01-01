@@ -14,6 +14,7 @@
 #include "patch.h"
 #include "render/device_proxy.h"
 #include "sacred/mouse.h"
+#include "sacred/sound.h"
 #include "sacred/ui.h"
 #include "settings/config.h"
 #include "settings/config/ddraw.h"
@@ -32,6 +33,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 
 namespace
 {
@@ -329,11 +331,39 @@ namespace
         return left != 0;
     }
 
+    // The narrator tells of the class the page shows. The game has him do it while it draws its window, once the mouse has rested on a statue for half a second
+    // (0070F982), and it doesn't draw it while the page stands in for it. `hero`: one of the page's, -1: nobody, he falls silent. On the game's thread.
+    void narrates(int hero)
+    {
+        constexpr DWORD kRests = 500;
+        constexpr uint32_t kWhat = 9, kClass = 0x44;
+        static int s_hero = -1;
+        static DWORD s_since = 0;
+        static bool s_told = false;
+        cMSS* const sound = Addr::cMSS_event && Addr::g_pSound ? *Addr::g_pSound : nullptr;
+        if (hero != s_hero)
+        {
+            if (std::exchange(s_told, false) && sound)
+            {
+                Addr::cMSS_event(sound, kWhat, kClass, 0, 0, 0, 0, 0, 0, 0, 0);
+            }
+            s_hero = hero;
+            s_since = GetTickCount();
+        }
+        if (hero >= 0 && !s_told && sound && GetTickCount() - s_since > kRests)
+        {
+            s_told = true;
+            Addr::cMSS_event(sound, kWhat, kClass, kKinds[hero], 1, 0, 0, 0, 0, 0, 0);
+            LOG("Heroes' page: the narrator tells of hero {}{}", hero, sound->narrator() == 0xFFFF ? ", but nothing is to be heard" : "");
+        }
+    }
+
     // He as the game has him, with what he wears and carries, into the picture it is drawing.
     void stands(cUI_Character* w, IDirect3DDevice7* device)
     {
-        const bool saved = g_saved.load();
-        if (!g_screen.load() || !device || !(saved ? chooses(w) : creates(w)))
+        const bool saved = g_saved.load(), shows = g_screen.load() && device && (saved ? chooses(w) : creates(w));
+        narrates(shows && !saved ? g_hero.load() : -1);
+        if (!shows)
         {
             return;
         }
@@ -482,6 +512,7 @@ namespace
     {
         const std::unique_ptr<const Answer> mine(static_cast<const Answer*>(given));
         const Answer& order = *mine;
+        narrates(-1);
         cUI_Character* const w = g_window.load();
         if (!w)
         {
@@ -615,6 +646,7 @@ namespace
                     fill(w);
                     return true;
                 }
+                narrates(-1);
                 g_screen = false;   // the overlay couldn't show the page: the game's own window it is
                 g_saved = false;
                 g_refused = true;
@@ -664,6 +696,7 @@ namespace
             g_refused = false;
             if (self == g_window.load())
             {
+                narrates(-1);
                 g_screen = false;
                 g_window = nullptr;
             }

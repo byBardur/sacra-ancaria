@@ -11,6 +11,7 @@
 #include "game/caravan.h"
 #include "game/invasions.h"
 #include "game/files.h"
+#include "game/language.h"
 #include "render/crowd_models.h"
 #include "render/device_proxy.h"
 #include "render/footprints.h"
@@ -40,6 +41,8 @@
 
 namespace
 {
+#include "render/crowd_names.inc"
+
     namespace Skin = DDraw9::Skin;
     using namespace Sacred;
 
@@ -51,7 +54,7 @@ namespace
     // poses), pictures, places, checks, people, points, turns and stops. Then, if there is more, the wagons (motore\carovana, porta.py): "CAR1", how
     // many, and of each its head, corners, triangles and lamps. Then their merchant (porta_viandante.py): "VIA1", his head, corners, triangles, where
     // his bones rest, and their poses, frame by frame. Then the lamps somebody lights in the evening (mestieri.py): "LAM1", how many, and each. Then what
-    // everybody does and how it is where they are (voci.py): "VOC1", how many, and two bytes for each.
+    // everybody does and how it is where they are (voci.py): "VOC1", how many, and two bytes for each. Then what Alt shows over their heads (also voci.py): "ATT1", how many, three bytes for each.
 #pragma pack(push, 1)
     struct Head
     {
@@ -252,6 +255,8 @@ namespace
         float lasts = 0.0f, covers = 0.0f;  // a round of its walk: seconds, and the pixels its clip goes
         bool good = false, there = false;
         uint8_t trade = 255, where = 0;     // for what it says (ui/voices.h)
+        enum How : uint8_t { Always = 1, Converses = 2 };   // it does so on its way, too; its second movement is talk: in its turns it does, and else it listens
+        uint8_t name = 255, does = 0, how = 0;              // what Alt shows over its head (Crowd::named): of kNames; the sign of what it does, 0: none
         float asideX = 0.0f, asideY = 0.0f;                 // it makes way: pixels of the ground's plane, y away from the viewer
         float slideX = 0.0f, slideY = 0.0f;                 // ... so fast
         float restX = 0.0f, restY = 0.0f;                   // ... so far from its place it stands, or will
@@ -916,6 +921,24 @@ namespace
         return true;
     }
 
+    // Whoever has no names yet, in files of before, goes without.
+    bool readNames(World& w, Reader& r)
+    {
+        struct { char magic[4]; uint32_t count; } h;
+        std::vector<uint8_t> all;
+        if (!r.read(&h, 1) || std::memcmp(h.magic, "ATT1", 4) != 0 || h.count > w.people.size() || !r.read(all, size_t{h.count} * 3))
+        {
+            return false;
+        }
+        for (uint32_t i = 0; i < h.count; ++i)
+        {
+            w.people[i].name = all[3 * i];
+            w.people[i].does = all[3 * i + 1];
+            w.people[i].how = all[3 * i + 2];
+        }
+        return true;
+    }
+
     // When whoever lights them comes by. Who has no time for it, or is not there at all, leaves them as they always were: burning by themselves.
     void hang(World& w, const std::vector<LampRecord>& lamps)
     {
@@ -1065,7 +1088,8 @@ namespace
         Body his;
         Clip moves;
         std::vector<LampRecord> lamps;
-        if ((!r.over() && !readWagons(w, r)) || (!r.over() && !readStranger(w, r, his, moves)) || (!r.over() && !readLamps(w, r, lamps)) || (!r.over() && !readTrades(w, r)) || !r.over())
+        if ((!r.over() && !readWagons(w, r)) || (!r.over() && !readStranger(w, r, his, moves)) || (!r.over() && !readLamps(w, r, lamps)) || (!r.over() && !readTrades(w, r)) ||
+            (!r.over() && !readNames(w, r)) || !r.over())
         {
             return false;
         }
@@ -3584,6 +3608,23 @@ namespace
         return true;
     }
 
+    // Over its head, the frame's pixels. False: nobody knows where that is.
+    bool overHead(World& w, const Seen& s, float& x, float& y)
+    {
+        const Person& p = w.people[s.person];
+        const float* head = nullptr;
+        if (!headIn(w, p, head))
+        {
+            return false;
+        }
+        constexpr float kOver = 15.0f;          // so much higher is the top of a hat
+        const float c = p.scale * std::cos(s.now.yaw), n = p.scale * std::sin(s.now.yaw);
+        const float aside = c * head[0] - n * head[1], toward = -(n * head[0] + c * head[1]), up = p.scale * (head[2] + kOver) + s.now.z;
+        x = static_cast<float>((s.now.x - g.sight.x + kAcross * aside) / g.sight.zoom);
+        y = static_cast<float>((s.now.y - g.sight.y - 24.0 + kToward * toward - kUp * up) / g.sight.zoom);
+        return true;
+    }
+
     // Who could say something (ui/voices.h): whoever is wholly to be seen and goes about its business.
     void speak(World& w)
     {
@@ -3596,16 +3637,11 @@ namespace
                 continue;
             }
             const Person& p = w.people[s.person];
-            const float* head = nullptr;
-            if (p.trade == 255 || p.flight || !headIn(w, p, head))
+            float x = 0.0f, y = 0.0f;
+            if (p.trade == 255 || p.flight || !overHead(w, s, x, y))
             {
                 continue;
             }
-            constexpr float kOver = 15.0f;          // so much higher is the top of a hat
-            const float c = p.scale * std::cos(s.now.yaw), n = p.scale * std::sin(s.now.yaw);
-            const float aside = c * head[0] - n * head[1], toward = -(n * head[0] + c * head[1]), up = p.scale * (head[2] + kOver) + s.now.z;
-            const float x = static_cast<float>((s.now.x - g.sight.x + kAcross * aside) / g.sight.zoom);
-            const float y = static_cast<float>((s.now.y - g.sight.y - 24.0 + kToward * toward - kUp * up) / g.sight.zoom);
             const float across = x / static_cast<float>(Resolution::width()), down = y / static_cast<float>(Resolution::height());
             s_there.push_back({s.person, p.trade, p.where, x, y, s.now.x, s.now.y, across > 0.08f && across < 0.9f && down > 0.06f && down < 0.78f});
         }
@@ -4026,6 +4062,34 @@ void Crowd::rest()
     g.ready = false;
     std::swap(g.before, g.creatures);
     g.creatures.clear();
+}
+
+void Crowd::named(std::vector<Named>& out)
+{
+    out.clear();
+    if (!g.world || g.rehearsal)
+    {
+        return;
+    }
+    constexpr uint16_t kListens = 72, kPanics = 77, kWalks = 80, kGoesHome = 85;        // the game's own signs (docs/RE_NOTES.md, "What people do")
+    const int language = std::clamp(Language::ofOurs(Language::ofTheWords()), 0, 10);
+    for (const Seen& s : g.seen)
+    {
+        if (s.person >= kWagons || s.person == g.world->stranger || s.now.shown < 0.6f)
+        {
+            continue;
+        }
+        const Person& p = g.world->people[s.person];
+        float x = 0.0f, y = 0.0f;
+        if (p.name >= std::size(kNames) || !overHead(*g.world, s, x, y))
+        {
+            continue;
+        }
+        const bool walks = std::max(s.now.moves, s.now.g) > 0.5f;
+        const uint16_t sign = p.flight && p.flight->does != Flight::Starts ? p.flight->why == Flight::Fear ? kPanics : kGoesHome :
+            walks && !(p.how & Person::Always) ? kWalks : (p.how & Person::Converses) && s.now.w < 0.4f ? (p.kind == PersonRecord::Stands ? kListens : uint16_t{0}) : p.does;
+        out.push_back({x, y, static_cast<float>(1.0 / g.sight.zoom), kNames[p.name][language], sign});
+    }
 }
 
 void Crowd::rehearse(double seconds, float hour, float rain, bool everywhere, bool heedless, std::vector<There>& out)

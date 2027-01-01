@@ -14,6 +14,7 @@
 #include <cstring>
 #include <iterator>
 #include <mutex>
+#include <utility>
 
 namespace
 {
@@ -157,6 +158,31 @@ namespace
         return result;
     }
 
+    // The game's messages are two lists in one window (00723030): what is said, in the corner at the top left, and the large ones in the middle. Those go where the
+    // player wants to have messages (ui/panels/arrange.h); what is said stays.
+    uint32_t drawMessages(cUI_Control2* self, void* edx, IDirect3DDevice7* device, uint32_t(__fastcall* orig)(cUI_Control2*, void*, IDirect3DDevice7*))
+    {
+        auto* const at = reinterpret_cast<uint8_t*>(self);
+        uint32_t& said = *reinterpret_cast<uint32_t*>(at + 0x174);          // how many lines of it are shown
+        uint8_t* const large = *reinterpret_cast<uint8_t**>(at + 0x168);
+        uint8_t*& end = *reinterpret_cast<uint8_t**>(at + 0x16C);
+        const UiCanvas::Frame there = Panels::Arrange::of(Panels::Arrange::Piece::Notes, UiCanvas::frame());
+        if (large == end || there == UiCanvas::frame())
+        {
+            return orig(self, edx, device);
+        }
+        uint8_t* const last = std::exchange(end, large);
+        const uint32_t result = orig(self, edx, device);
+        end = last;
+        const uint32_t lines = std::exchange(said, 0);
+        {
+            UiCanvas::FrameScope frameScope{there};
+            orig(self, edx, device);
+        }
+        said = lines;
+        return result;
+    }
+
     uint32_t __fastcall thunkRender(cUI_Control2* self, void* edx, IDirect3DDevice7* device)
     {
         const auto orig = original(self).render;
@@ -164,6 +190,10 @@ namespace
         {
             OwnerScope scope{UiWindows::identify(self)};
             return WorldMap::render(self, edx, device, orig);
+        }
+        if (UiWindows::identify(self).kind == Kind::TextLines)
+        {
+            return inFrame(self, "render", [orig](cUI_Control2* s, void* e, IDirect3DDevice7* d) { return drawMessages(s, e, d, orig); }, edx, device);
         }
         return inFrame(self, "render", [orig](cUI_Control2* s, void* e, IDirect3DDevice7* d) { return withBackdrop(s, orig, e, d); }, edx, device);
     }

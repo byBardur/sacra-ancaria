@@ -61,7 +61,7 @@ namespace Config
         int arenaTime = 0;             // ... and so many seconds for it instead of 600
         bool feet = false;             // [Debug] Feet: where everybody is and where its feet are, frame by frame, in Capture\feet.bin (footprints.cpp)
         int arenaFalls = 0;            // ... and each of its fighters falls by itself so many seconds after it came; 0: none does
-        int arenaHealth = 100;         // ... and so many hundredths of the health its fighters have
+        int arenaHealth = 100;         // ... and its fighters come from so many hundredths of their health: 5 is a hero who strikes twenty times as hard
         int driverFalls = 0;           // the graphics driver falls as the card is first used, unless that happens carefully: 1 from step 1 on, 2 from step 2 on
         bool gentleStart = false;      // the lit world starts with few frames a second after a pause, as with [DDraw] Careful
         int groundTrouble = 0;         // trouble for the ground on purpose, by bits: 1 odd states at its draws, 2 no buffers, 4 textures not to be had, 8 draws refused

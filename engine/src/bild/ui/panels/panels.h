@@ -45,6 +45,15 @@ namespace Panels
     void held(bool begins);
     // ... for each flat draw of the interface. drawing(): what is drawn now is one of those of which something is left out.
     bool drawing();
+    // While one of these lives, what is drawn is none of them, however much it looks it: a thing of ours (game/things.h) that fills a cell of the backpack is as large as
+    // the cell itself.
+    struct Ours
+    {
+        Ours();
+        ~Ours();
+        Ours(const Ours&) = delete;
+        Ours& operator=(const Ours&) = delete;
+    };
     bool leavesOut(DWORD fvf, const void* verts, DWORD count, UINT stride, IDirectDrawSurface7* texture);
     // ... for each thing it draws, which is a figure and no flat draw: it lies in a label that isn't drawn, as what is in the sockets of the thing that is about.
     bool leavesThingOut();

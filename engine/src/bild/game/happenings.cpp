@@ -6,6 +6,7 @@
 #include "log.h"
 #include "sig.h"
 #include "ui/note.h"
+#include "ui/panels/event_bar.h"
 #include "ui/ui_state.h"
 
 #include <windows.h>
@@ -68,6 +69,10 @@ void Happenings::announce(const std::wstring& line, const char* aside)
 {
     static const bool s_found = Sig::resolve(kSigs) == 0;
     LOG("News: {}", narrow(line));
+    if (Panels::EventBar::tell(line, wide(aside)))
+    {
+        return;
+    }
     const Text text = {line.data(), line.data() + line.size(), line.data() + line.size() + 1};
     if (s_found && Sacred::Addr::g_pUiManager.address && *Sacred::Addr::g_pUiManager)
     {

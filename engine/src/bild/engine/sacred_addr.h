@@ -331,6 +331,9 @@ namespace Sacred::Addr
     // Has a 3D provider play the sounds of one channel, or stops that; what plays is stopped (thiscall).
     inline Thiscall<void(cMSS* self, int on)> cMSS_set3D{};      // ENG 006928B0
 
+    // What happens in the game and asks for a sound: ten numbers, the first two say what (ENG 0067A7A0). 9 and 0x44: the narrator tells of a class, by the
+    // hero's number and 1, or falls silent, 0 and 0.
+    inline Thiscall<void(cMSS* self, uint32_t what, uint32_t which, uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f, uint32_t g, uint32_t h)> cMSS_event{};
     // Whether anything is to be heard at all: the options, a driver, no film that plays.
     inline Thiscall<bool(cMSS* self)> cMSS_isOn{};              // ENG 006934A0
     // The block of what the hero has done: 0x300 records of 16 bytes, a type of creature and how many of it he has killed; all of them at +0x56F0

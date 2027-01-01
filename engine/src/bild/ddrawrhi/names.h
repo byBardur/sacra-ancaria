@@ -5,6 +5,11 @@
 #include <cstdint>
 #include <vector>
 
+namespace nvrhi
+{
+    class ITexture;
+}
+
 // The names over the world (Alt: render/world_labels.h) over the finished picture: a faint band behind each, and round its letters a soft dark edge,
 // thin, that keeps them apart from snow, sand and night alike. Direct3D 12 only.
 namespace DDrawRhi::Names
@@ -16,6 +21,8 @@ namespace DDrawRhi::Names
         float u0, v0, u1, v1;           // of the page
         uint32_t color;                 // a D3DCOLOR
         IDirectDrawSurface7* page;      // a letter's font page; null: the band of the next name, whose letters follow
+        bool whole = false;             // no letter but a picture, in its own colours: on `page`, or if that is null on `sheet`, one of ours
+        nvrhi::ITexture* sheet = nullptr;
     };
 
     struct Look

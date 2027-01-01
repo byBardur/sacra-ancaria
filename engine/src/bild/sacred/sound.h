@@ -43,6 +43,9 @@ namespace Sacred
         uint8_t in3D;                   // a 3D provider plays what has one channel
         uint8_t unknown081[0xF];
         Channel channel[28];
+
+        // The one on which the narrator speaks, 0xFFFF: he is silent.
+        uint16_t narrator() const { return *reinterpret_cast<const uint16_t*>(reinterpret_cast<const uint8_t*>(this) + 0xB7E0); }
     };
     static_assert(sizeof(cMSS::Channel) == 0x30 && offsetof(cMSS, driver) == 0x50 && offsetof(cMSS, mutex) == 0x60 && offsetof(cMSS, effects) == 0x78 && offsetof(cMSS, music) == 0x7C && offsetof(cMSS, in3D) == 0x80
         && offsetof(cMSS, channel) == 0x90);

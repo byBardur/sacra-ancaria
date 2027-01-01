@@ -1,5 +1,6 @@
 // The bosses that come back (returns.h). The two functions of the game's that are watched stand in docs/GearDrops.md and in src/gear/world/killstat.h.
 #include "game/returns.h"
+#include "game/arena.h"
 #include "display/resolution.h"
 #include "engine/sacred_addr.h"
 #include "game/bestiary.h"
@@ -224,6 +225,10 @@ namespace
 
     int* __fastcall hookLoot(void* creature, void* edx, int forced, uint32_t bonus, uint32_t survival, uint32_t killer)
     {
+        if (Arena::fights(creature))
+        {
+            return nullptr;             // they fight for gold (arena.h)
+        }
         g_poor = cameBack(creature);
         int* const things = g_origLoot(creature, edx, forced, bonus, survival, killer);
         g_poor = false;

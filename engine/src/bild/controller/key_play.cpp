@@ -489,9 +489,9 @@ namespace
         using Manager = void*(__cdecl*)();
         using Find = uint32_t(__fastcall*)(void*, void*, const char*);
         const char* const name = *reinterpret_cast<const char* const*>(code + 1);
-        const auto* const image = static_cast<const uint8_t*>(cMouse::instance()->cursorImage);
+        const cMouseImage* const image = cMouse::instance()->cursorImage;
         const uint32_t hand = reinterpret_cast<Find>(target(12))(reinterpret_cast<Manager>(target(5))(), nullptr, name);
-        return image && hand && *reinterpret_cast<const uint32_t*>(image + 0x0C) == hand;
+        return image && hand && image->texture == hand;
     }
 
     // What the game has keys for (the rows of the options' second page).

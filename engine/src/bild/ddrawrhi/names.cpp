@@ -26,7 +26,7 @@ namespace DDrawRhi::Names
             float scale[2], texel[2];
             float unit;
         };
-        enum Kind : uint32_t { Band, Edge, Letter };
+        enum Kind : uint32_t { Band, Edge, Letter, Whole };
         struct Instance
         {
             float place[4];
@@ -122,6 +122,15 @@ namespace DDrawRhi::Names
             for (size_t from = 0, to; from < quads.size(); from = to)
             {
                 size_t letters = from;
+                if (const Quad& q = quads[from]; q.whole)
+                {
+                    to = from + 1;
+                    if (nvrhi::ITexture* const picture = q.page ? textureOf(q.page) : q.sheet)
+                    {
+                        add(q, Whole, q.color, picture);
+                    }
+                    continue;
+                }
                 if (!quads[from].page)
                 {
                     ++letters;
@@ -131,7 +140,7 @@ namespace DDrawRhi::Names
                     }
                 }
                 g.own.clear();
-                for (to = letters; to < quads.size() && quads[to].page; ++to)
+                for (to = letters; to < quads.size() && quads[to].page && !quads[to].whole; ++to)
                 {
                     if (std::none_of(g.own.begin(), g.own.end(), [&](const auto& p) { return p.first == quads[to].page; }))
                     {

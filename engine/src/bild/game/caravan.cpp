@@ -63,7 +63,7 @@ namespace
 #include "game/caravan_places.inc"
 
     // How often: the clock of the game in minutes, one of which is two and a half seconds.
-    constexpr double kEvery = 16.0 * 60.0, kStays = 8.0 * 60.0;
+    constexpr double kEvery = 16.0 * 60.0, kStays = 8.0 * 60.0, kMinute = 2.5;
     constexpr int64_t kFirst = 1;               // a new game begins in the stretch before: whoever has just woken up has nothing to pay him with, either
     constexpr double kComesInSight = 25.0;      // seconds: so long he waits for the hero to look elsewhere
     constexpr float kFades = 1.6f;              // and his wagon takes so long to be there, or not
@@ -130,6 +130,7 @@ namespace
         int64_t visit = -1;             // the number of the visit that is on, -1: none
         const Place* place = nullptr;
         bool told = false;
+        int left = 0;                   // what was last said of him: so many minutes more
         double seen = 0.0;              // seconds of the world on the screen since he came
         double since = 0.0;             // seconds, since when it is so
         float shown = 0.0f;             // of the wagon
@@ -588,6 +589,20 @@ namespace
         }
         Happenings::announce(text, kAsides[l]);
     }
+
+    // For the panel of the quests and the maps: where he is, and how much longer. Real minutes of play; what the hour will be then tells nobody anything.
+    void keepTold(const Place& place, double left)
+    {
+        const int minutes = std::max(static_cast<int>(std::ceil(left * kMinute / 60.0)), 1);
+        if (minutes == g.left)
+        {
+            return;
+        }
+        g.left = minutes;
+        Panels::Words::use(Language::ofOurs(Language::ofTheWords()));
+        const std::wstring town = Language::text(place.name), says = Panels::Words::with(Panels::Word::QuestUntil, Panels::Words::span(minutes));
+        Happenings::set(Happenings::Which::Caravan, {nameNow(), town.empty() ? says : town + L", " + says, true, place.column, place.row});
+    }
 }
 
 bool Caravan::wanted()
@@ -785,11 +800,11 @@ void Caravan::frame()
     {
         g.told = true;
         tell(*g.place);
-        const int until = static_cast<int>(std::fmod(comes + kStays, 1440.0));
-        const std::wstring town = Language::text(g.place->name), minute = std::to_wstring(until % 60);
-        Panels::Words::use(Language::ofOurs(Language::ofTheWords()));
-        const std::wstring says = Panels::Words::with(Panels::Word::QuestUntil, std::to_wstring(until / 60) + (minute.size() < 2 ? L":0" : L":") + minute);
-        Happenings::set(Happenings::Which::Caravan, {nameNow(), town.empty() ? says : town + L", " + says, true, g.place->column, g.place->row});
+        g.left = 0;
+    }
+    if (g.told)
+    {
+        keepTold(*g.place, comes + kStays - clock);
     }
 }
 

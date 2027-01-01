@@ -7,7 +7,8 @@ namespace nvrhi
 }
 
 // At the top of the picture, in the middle, while the orcs are in a town (game/invasions.h) or the hero fights in the arena (game/arena.h): where, how many have
-// fallen and how many must, and the time that is left. It takes neither the mouse nor the keyboard. Only with [UI] Panels.
+// fallen and how many must, and the time that is left; below it what is new: the merchant who came, a town that is attacked, a boss that is back. It takes neither
+// the mouse nor the keyboard. Only with [UI] Panels.
 namespace Panels::EventBar
 {
     struct Shown
@@ -22,5 +23,7 @@ namespace Panels::EventBar
     };
     // DDrawRhi::Context lock held. For tools\esplora, too.
     void draw(const Shown& what, nvrhi::ITexture* target);
+    // A line of news and a smaller one below it, for some seconds; the next waits until this one is over. False: the bar isn't drawn at all. Any thread.
+    bool tell(std::wstring line, std::wstring aside);
     void frame();                               // the game's, on the thread that draws, once the small map is there
 }

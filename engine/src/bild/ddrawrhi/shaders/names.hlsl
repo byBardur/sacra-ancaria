@@ -12,7 +12,7 @@ ConstantBuffer<Constants> c : register(b0);
 Texture2D page : register(t0);          // the game's font page: white, in alpha how much of a texel a letter covers
 SamplerState linearly : register(s0);
 
-static const uint kBand = 0, kEdge = 1, kLetter = 2;
+static const uint kBand = 0, kEdge = 1, kLetter = 2, kWhole = 3;            // the last: a picture in its own colours, a sign over a name
 static const float kClose = 1.0, kWide = 2.2;          // where the edge looks for letters round a pixel, in the game's pixels
 static const float2 kDown = float2(0.3, 0.55);         // it lies a little lower than they do
 static const float2 kMore = float2(3.0, 0.5);          // the box is larger than the game's by this
@@ -32,7 +32,7 @@ struct VSOut
 VSOut vsMain(float4 place : PLACE, float4 cell : CELL, uint color : DIFFUSE, uint kind : KIND, uint id : SV_VertexID)
 {
     const uint corner = id == 3 ? 2 : id == 4 ? 1 : id == 5 ? 3 : id;
-    const float room = kind == kLetter ? 0.0 : ceil((kind == kEdge ? kWide + kDown.y : kMore.x) * c.unit) + 1.0;
+    const float room = kind == kLetter || kind == kWhole ? 0.0 : ceil((kind == kEdge ? kWide + kDown.y : kMore.x) * c.unit) + 1.0;
     const float2 at = lerp(place.xy - room, place.zw + room, float2(corner & 1, corner >> 1));
     VSOut o;
     o.position = float4(at.x * c.scale.x - 1.0, 1.0 - at.y * c.scale.y, 0.0, 1.0);
@@ -51,6 +51,19 @@ float covers(float2 uv, float4 cell)
 float4 psMain(VSOut i) : SV_Target
 {
     const float2 pixel = float2(ddx(i.uv.x), ddy(i.uv.y));      // of the page (of the band: of itself); they stand upright
+    if (i.kind == kWhole)
+    {
+        // Larger than it is shown: four places in every pixel, each of them from the next larger of its sizes.
+        const float2 x = 0.25 * ddx(i.uv), y = 0.25 * ddy(i.uv);
+        float4 sum = 0.0;
+        [unroll] for (uint k = 0; k < 4; ++k)
+        {
+            const float2 at = i.uv + (k & 1 ? x : -x) + (k & 2 ? y : -y);
+            const float4 c4 = page.SampleGrad(linearly, clamp(at, i.cell.xy + 0.5 * c.texel, i.cell.zw - 0.5 * c.texel), 2.0 * x, 2.0 * y);
+            sum += float4(c4.rgb * c4.a, c4.a);
+        }
+        return float4(sum.rgb / max(sum.a, 1e-4), 0.25 * sum.a) * i.color;
+    }
     if (i.kind == kLetter)
     {
         return float4(i.color.rgb, i.color.a * covers(i.uv, i.cell));

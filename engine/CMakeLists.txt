@@ -328,6 +328,7 @@ set(DDRAW_SOURCES
   src/bild/ui/panels/steed.cpp
   src/bild/ui/panels/map_marks.cpp
   src/bild/ui/panels/arrange.cpp
+  src/bild/ui/panels/signs.cpp
   src/bild/ui/panels/small_map.cpp
   src/bild/ui/panels/views.cpp
   src/bild/ui/panels/event_bar.cpp

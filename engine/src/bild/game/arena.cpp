@@ -47,6 +47,13 @@ namespace
     constexpr uint32_t kMasterType = 690, kBellevue = 97588940;                        // a warrior; the name of the town
     constexpr int kRounds = 3, kRest = 360;                                         // minutes of the game, after a victory
     constexpr double kMinute = 2.5, kTime = 600.0, kLooks = 0.2;                    // seconds
+    // How much they stand: as much as this hero's blows ask for. What he takes from them in a second is measured all the while, and those who come out have as much as
+    // makes the round last that long; of those who are there as large a part is left as before. In hundredths of what the game gives one of their level; the next
+    // challenge begins with what this one ended with. So one who fells them at a stroke meets others a moment later, and one who hardly scratches them is done in time, too.
+    constexpr int kLeastForce = 4, kMostForce = 20000, kFirstForce = 100;
+    constexpr double kLasts[kRounds] = {14.0, 24.0, 42.0};                          // seconds of blows
+    constexpr int kBeginner = 10;                                                   // the hero's level
+    constexpr double kBlow = 2.5, kSure = 4.0;                                      // how long after one he still strikes; after so many seconds of it, it is known how hard
     constexpr double kDarkens = 0.45, kDark = 0.35, kBrightens = 0.6;
     constexpr size_t kGold = 0x3EE;
     constexpr uint32_t kShowsSign = 0x80000;                                        // of kFlags
@@ -171,10 +178,11 @@ namespace
     struct Kept
     {
         int state = Nothing, won = 0, rest = 0;
+        int force = 0;                          // 0: he has not fought yet
         bool told = false;
         bool operator==(const Kept&) const = default;
     };
-    constexpr const char *kWhat = "ancaria_arena", *kWins = "ancaria_arena_won", *kUntil = "ancaria_arena_rest";
+    constexpr const char *kWhat = "ancaria_arena", *kWins = "ancaria_arena_won", *kUntil = "ancaria_arena_rest", *kForce = "ancaria_arena_force";
 
     struct One                                  // of those who fight, or of the people on the stands
     {
@@ -182,7 +190,9 @@ namespace
         const cObject* object = nullptr;
         double told = 0.0;                      // when it was last sent at the hero
         bool champion = false;
-        int whole = 0;                          // the health it came with
+        int whole = 0;                          // the health it has when nobody has touched it
+        int seen = 0;                           // and what it had a frame ago
+        double own = 0.0, weighs = 1.0;         // what it would have by the game alone, for what it is in the round
         double since = 0.0;
         bool looks = false;                     // turned towards the pit
     };
@@ -201,11 +211,16 @@ namespace
         One master;
         std::array<Portal, 1> portals;
         std::vector<One> fighters, crowd;
+        std::deque<const cObject*> fallen;                  // the last of the fighters who fell: what they carry is not for him
         std::deque<News> news;
         double looked = 0.0, played = 0.0, before = 0.0;    // seconds; `played`: since the world is there
         double left = 0.0, next = 0.0, over = 0.0;          // of the fight; when the next one comes out; since when it is lost (0: it is not)
         double since = 0.0, away = 0.0, ended = 0.0;        // of the way in or out; how long he has been outside the pit; when it was won
         int round = 0, toCome = 0, slain = 0, frames = 0;
+        double force = kFirstForce, began = kFirstForce;            // of this challenge, now and when it began
+        double struck = 0.0, busy = 0.0, dealt = 0.0;               // when one of them last lost health; for how long he struck, and how much they lost
+        double rated = 0.0, told = 0.0;                             // when what they have was last reckoned, and last logged ([Debug] Arena)
+        int felled = 0;                                             // in this challenge
         Way way = Way::None;
         bool inward = false, asked = false, free = false;
         struct
@@ -279,6 +294,7 @@ namespace
             k.told = what >> 4 & 1;
             GameScript::value(kWins, k.won);
             GameScript::value(kUntil, k.rest);
+            GameScript::value(kForce, k.force);
             k.won = std::clamp(k.won, 0, 100000);
         }
         return k;
@@ -286,7 +302,8 @@ namespace
 
     void keep(const Kept& k)
     {
-        if (!GameScript::keep(kWhat, k.state | (k.told ? 16 : 0)) || !GameScript::keep(kWins, k.won) || !GameScript::keep(kUntil, k.rest))
+        if (!GameScript::keep(kWhat, k.state | (k.told ? 16 : 0)) || !GameScript::keep(kWins, k.won) || !GameScript::keep(kUntil, k.rest) ||
+            !GameScript::keep(kForce, k.force))
         {
             LOG("Arena: the savegame does not take it");
         }
@@ -299,9 +316,9 @@ namespace
     const Kind& kind() { return kKinds[static_cast<size_t>(number() - 1) % std::size(kKinds)]; }
     std::string championName() { return Happenings::narrow(nameOf(kind().champion.type)); }
 
-    // One more of the lesser ones in the first two rounds for every four that were won, and three at most.
-    int more() { return std::min((number() - 1) / 4, 3); }
-    int count(int round) { return round == 1 ? 3 + more() : round == 2 ? 4 + more() : 2; }
+    // One more of them in the first two rounds for every three that were won, and four at most.
+    int more() { return std::min((number() - 1) / 3, 4); }
+    int count(int round) { return round == 1 ? 5 + more() : round == 2 ? 6 + more() : 4; }
     int all() { return count(1) + count(2) + count(3); }
 
     int rests()
@@ -469,6 +486,7 @@ namespace
         g.master = {};
         g.portals = {};
         g.fighters.clear();
+        g.fallen.clear();
         g.crowd.clear();
         g.news.clear();
         g.now = {};
@@ -568,16 +586,85 @@ namespace
         k.state = Fighting;
         keep(k);
         g.round = g.toCome = g.slain = 0;
+        g.fallen.clear();
         g.left = Config::debug.arenaTime > 0 ? Config::debug.arenaTime : kTime;
-        g.over = g.away = 0.0;
-        LOG("Arena: challenge {} is paid, the hero is of level {}", number(), at<uint16_t>(hero, kLevel));
+        g.over = g.away = g.busy = g.struck = g.dealt = g.rated = 0.0;
+        g.felled = 0;
+        g.began = g.force = std::clamp(k.force > 0 ? k.force : kFirstForce, kLeastForce, kMostForce);
+        LOG("Arena: challenge {} is paid, the hero is of level {}, they have {:.0f} of a hundred", number(), at<uint16_t>(hero, kLevel), g.force);
         go(true, now);
+    }
+
+    // What one of them is in the round, beside the lesser ones: the champion comes first in the last one.
+    enum class Rank : uint8_t { Lesser, Better, Champion };
+    Rank rank(int round, int i) { return round == kRounds ? i == 0 ? Rank::Champion : Rank::Better : round == 2 && i % 2 == 1 ? Rank::Better : Rank::Lesser; }
+    double weight(Rank r) { return r == Rank::Champion ? 2.5 : r == Rank::Better ? 1.4 : 1.0; }
+    double weights(int round)
+    {
+        double all = 0.0;
+        for (int i = 0; i < count(round); ++i)
+        {
+            all += weight(rank(round, i));
+        }
+        return all;
+    }
+    // So many of them at a time, at most: the next one comes out when one has fallen. One fewer for a hero who has hardly begun, and nobody new comes upon one who is about to fall.
+    int together(const cCreature* hero)
+    {
+        const int most = (g.round == 2 ? 4 : 3) + (number() > 6 ? 1 : 0) - (at<uint16_t>(hero, kLevel) < kBeginner ? 1 : 0);
+        return 5 * static_cast<int64_t>(hero->health) < 2 * static_cast<int64_t>(hero->maxHealth) ? 1 : most;
+    }
+
+    // The health for one who has `own` by the game and weighs that much in this round. What was known of the hero when the challenge began counts less and less.
+    double asks(double own, double weighs)
+    {
+        double has = own * 0.01 * g.began;
+        if (g.busy > 0.5 && !Config::debug.arenaFalls)
+        {
+            const double wants = std::max(g.dealt / g.busy * kLasts[g.round - 1] * weighs / weights(g.round), 1.0);
+            has *= std::pow(wants / has, std::clamp(g.busy / kSure + 0.35 * g.felled, 0.0, 1.0));
+        }
+        has = std::clamp(has, own * 0.01 * kLeastForce, own * 0.01 * kMostForce);
+        g.force = 100.0 * has / own;
+        return std::max(has, 1.0);
+    }
+
+    // Those who are there: once it is known better how hard he strikes they have more, or less, and as large a part of it as before.
+    void reckon(double now)
+    {
+        if (now - g.rated < 0.7)
+        {
+            return;
+        }
+        g.rated = now;
+        for (One& f : g.fighters)
+        {
+            cObject* const is = still(f.id, f.object, f.type);
+            cCreature* const c = static_cast<cCreature*>(is);
+            if (!c || dead(c) || f.whole <= 0 || c->health <= 0)
+            {
+                continue;
+            }
+            const double wants = asks(f.own, f.weighs), times = wants / f.whole;
+            if (times < 0.8 || times > 1.25)
+            {
+                f.whole = c->maxHealth = static_cast<int32_t>(std::min(wants, 5.0e7));
+                f.seen = c->health = static_cast<int32_t>(std::clamp(c->health * times, 1.0, static_cast<double>(f.whole)));
+            }
+        }
     }
 
     void nextRound(int which, double now)
     {
+        if (g.round)
+        {
+            LOG("Arena: round {} is over after {:.1f} seconds of blows, {:.0f} of health a second; they had {:.0f} of a hundred", g.round, g.busy, g.dealt / std::max(g.busy, 0.1), g.force);
+        }
         g.round = which;
         g.toCome = count(which);
+        // What he did in the rounds before counts for half: an art that is ready again, another weapon, and he strikes otherwise.
+        g.busy *= 0.5;
+        g.dealt *= 0.5;
         g.next = now + (which == 1 ? 3.2 : 2.6);
         const std::wstring line = sayWide(kChallenge, {std::to_string(number())});
         if (which == 1)
@@ -594,9 +681,12 @@ namespace
     {
         const int i = count(g.round) - g.toCome;
         const Kind& of = kind();
-        const bool champion = g.round == kRounds && i == 0, better = !champion && (g.round == kRounds || (g.round == 2 && i % 2 == 1 && i < 4));
+        const Rank is = rank(g.round, i);
+        const bool champion = is == Rank::Champion, better = is == Rank::Better;
         const Fighter& who = champion ? of.champion : better ? of.better : of.lesser;
-        const int won = number() - 1, level = at<uint16_t>(hero, kLevel) + (champion ? 5 + won : better ? 2 + won / 2 : won / 3);
+        // Who stands more strikes harder, too: three levels for every doubling.
+        const int won = number() - 1, harder = std::clamp(static_cast<int>(std::lround(3.0 * std::log2(g.force / 100.0))), -5, 12);
+        const int level = std::max(at<uint16_t>(hero, kLevel) + harder + (champion ? 5 + won : better ? 2 + won / 2 : won / 3), 1);
         const Place door = kComes[static_cast<size_t>(i) % std::size(kComes)];
         cCreature* const c = foe(who.type, who.arms[rand() % 3], door.column, door.row, static_cast<uint32_t>(level), &ours);
         if (!c)
@@ -605,10 +695,9 @@ namespace
             ++g.slain;
             return;
         }
-        const float health = (champion ? 2.5f : better ? 1.4f : 1.0f) * 0.01f * static_cast<float>(Config::debug.arenaHealth);
-        c->maxHealth = std::max(1, static_cast<int32_t>(static_cast<float>(c->maxHealth) * health));
-        c->health = c->maxHealth;
-        g.fighters.push_back({c->id, c->type, c, 0.0, champion, c->maxHealth, seconds()});
+        const double weighs = weight(is), own = std::max(c->maxHealth, 1) * weighs * 0.01 * Config::debug.arenaHealth;
+        c->health = c->maxHealth = static_cast<int32_t>(std::min(asks(own, weighs), 5.0e7));
+        g.fighters.push_back({.id = c->id, .type = c->type, .object = c, .champion = champion, .whole = c->maxHealth, .seen = c->maxHealth, .own = own, .weighs = weighs, .since = seconds()});
         LOG("Arena: round {}, type {} of level {} with {} of health", g.round, c->type, at<uint16_t>(c, kLevel), c->maxHealth);
     }
 
@@ -617,6 +706,7 @@ namespace
         LOG("Arena: challenge {} is lost: {}; {} of {} slain", number(), why, g.slain, all());
         Kept k = g.kept;
         k.state = Nothing;
+        k.force = std::max(static_cast<int>(0.75 * g.force), kLeastForce);      // the rematch is a little easier
         keep(k);
         g.over = now;
         g.toCome = 0;
@@ -628,12 +718,13 @@ namespace
 
     void win(cCreature* hero, double now)
     {
-        LOG("Arena: challenge {} is won, {:.0f} seconds were left", number(), g.left);
+        LOG("Arena: challenge {} is won, {:.0f} seconds were left; {:.0f} of health a second at the end, they had {:.0f} of a hundred", number(), g.left, g.dealt / std::max(g.busy, 0.1), g.force);
         g.news.clear();
         tell(sayWide(kWon, {std::to_string(number())}), say(kPaid, {Happenings::large(Arena::kPrize)}));
         Kept k = g.kept;
         k.state = Inside;
         ++k.won;
+        k.force = static_cast<int>(g.force);
         k.rest = static_cast<int>(g.clock) + kRest;
         keep(k);
         reward(hero, Arena::kPrize, 0);
@@ -665,9 +756,29 @@ namespace
         std::erase_if(g.fighters, [&](One& f) {
             cObject* const is = still(f.id, f.object, f.type);
             cCreature* const c = static_cast<cCreature*>(is);
+            if (const int has = !c || dead(c) ? 0 : std::max(c->health, 0); has != f.seen)
+            {
+                if (has < f.seen)
+                {
+                    g.struck = now;
+                    g.dealt += f.seen - has;
+                    f.seen = has;
+                }
+                else            // the game heals him by his level, not by what he has: faster than a weak hero strikes. Nobody recovers down here
+                {
+                    c->health = f.seen;
+                }
+            }
             if (!c || dead(c))
             {
                 ++g.slain;
+                ++g.felled;
+                g.next = std::max(g.next, now + 0.9);
+                g.fallen.push_back(f.object);
+                if (g.fallen.size() > 24)
+                {
+                    g.fallen.pop_front();
+                }
                 call(Call::Slain, now);
                 return true;
             }
@@ -688,6 +799,20 @@ namespace
             }
             return false;
         });
+        g.busy += g.struck > 0.0 && now - g.struck < kBlow ? passed : 0.0;
+        reckon(now);
+        if (Config::debug.arena && now - g.told > 2.0)
+        {
+            g.told = now;
+            int64_t have = 0, had = 0;
+            for (const One& f : g.fighters)
+            {
+                have += f.seen;
+                had += f.whole;
+            }
+            LOG("Arena: the hero has {} of {}; {} of them are there with {} of {}, {} to come; {:.1f} seconds of blows, {:.0f} a second, {:.0f} of a hundred", hero->health, hero->maxHealth,
+                g.fighters.size(), have, had, g.toCome, g.busy, g.dealt / std::max(g.busy, 0.1), g.force);
+        }
         g.now.done = (static_cast<float>(g.slain) + hurt) / static_cast<float>(all());
         call(hero->maxHealth > 0 && hero->health < hero->maxHealth / 3 ? Call::Hurt : Call::Watch, now);
         if (dead(hero))
@@ -710,7 +835,7 @@ namespace
         }
         if (g.toCome > 0)
         {
-            if (now >= g.next)
+            if (now >= g.next && static_cast<int>(g.fighters.size()) < together(hero))
             {
                 comeOut(hero);
                 if (g.round == kRounds)
@@ -832,6 +957,12 @@ namespace
 const Arena::Now& Arena::now()
 {
     return g.now;
+}
+
+bool Arena::fights(const void* creature)
+{
+    return std::ranges::any_of(g.fighters, [creature](const One& f) { return f.object == creature; }) ||
+        (g.kept.state != Nothing && std::ranges::find(g.fallen, creature) != g.fallen.end());
 }
 
 Arena::Words Arena::onTheMap()

@@ -1891,6 +1891,7 @@ namespace Panels
             }
             device->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
             device->SetTexture(0, picture);
+            const Panels::Ours ours;
             return SUCCEEDED(device->DrawPrimitive(D3DPT_TRIANGLESTRIP, D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1, corners, 4, 0));
         }
 

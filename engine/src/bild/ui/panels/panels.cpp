@@ -57,7 +57,6 @@ namespace Panels
 
         constexpr float kUnit = 1.875f;                 // lines of ours for one of the game's 768
         constexpr int kLift = 56;                       // of those: kTightUp
-        constexpr float kListEnd = 240.0f;              // of those too: where the list in the hero's sheet ends
 
         // --- Something goes wrong: the game's own windows come back, and stay.
 
@@ -102,7 +101,7 @@ namespace Panels
         };
 
         // What he clicked that takes the game more than a click to do.
-        enum class Ask : uint8_t { None, Attribute, Skill, NewSkill, Book };
+        enum class Ask : uint8_t { None, Attribute, Skill, NewSkill, Pick, PickBack, Book };
         struct Task
         {
             Ask ask = Ask::None;
@@ -154,6 +153,7 @@ namespace Panels
         bool g_open = false;                            // something of ours was there the last frame
         bool g_on = false;                              // ... is there in this one
         Mute g_mute = Mute::None;
+        int g_ours = 0;                             // Ours: how many of them live
         Scene g_scene;
         IDirect3DDevice7* g_device = nullptr;
         bool g_painted[static_cast<size_t>(Pass::count)] = {}, g_bookDrawn = false, g_fresh = false;
@@ -205,9 +205,10 @@ namespace Panels
         Moment g_taskSince;
         Task g_later;                                   // asked for in the book: done as soon as the hero's sheet is open
         Moment g_laterSince;
-        int g_choosing = 0;                             // a new skill is picked in the game's own window: how many he may pick
+        int g_choosing = 0;                             // a new skill is picked: how many he may pick
         Moment g_choosingSince;
         bool g_turned = false, g_listed = false;        // the click that opens the list of those was sent; it has been open
+        bool g_byHand = false;                          // it didn't open for us: he picks in the game's own sheet, until he closes it
 
         // How many points are left for the attributes is written above those only, in the game's list. What was read there holds until he is another, rises a level or
         // his sheet is closed.
@@ -1129,6 +1130,7 @@ namespace Panels
             bookNow(manager);
             const bool sheet = UiState::shown(W::stats) && UiState::shown(W::equipment);
             g_choosing = sheet ? g_choosing : 0;
+            g_byHand = g_byHand && sheet;
 
             // The hero and his things.
             Source& source = Live::source();
@@ -1147,13 +1149,22 @@ namespace Panels
             {
                 g_choosing = 0;
             }
+            g_byHand = g_byHand && hero->newSkills > 0;
             if (!sheet || g_count.hero != hero->id || g_count.level != hero->level)
             {
                 g_count = {hero->id, hero->level};
                 g_turns = g_task.ask == Ask::None ? 0 : g_turns;
             }
-            s.sheet = sheet && !g_choosing;
-            s.picks = g_choosing && g_list == List::Picks ? g_picks : std::vector<int>();
+            s.sheet = sheet && !g_byHand;
+            s.picks.clear();
+            for (size_t i = 0; g_choosing && g_list == List::Picks && i < g_picks.size(); ++i)
+            {
+                // Below the last of eight there is his health.
+                if (g_picks[i] || (i < 8 && !g_rows[i].empty()))
+                {
+                    s.picks.push_back({static_cast<int>(i), g_picks[i], g_picks[i] ? source.word(Game::SkillName + static_cast<uint32_t>(g_picks[i])) : g_rows[i]});
+                }
+            }
 
             // The places: all windows are as large as each other, or they stay the game's.
             const Corner left = cornerOf(W::inventory), above = cornerOf(s.above == Scene::Above::Smith ? W::blacksmith : s.above == Scene::Above::Master ? W::master : W::merchant),
@@ -1275,7 +1286,8 @@ namespace Panels
                     s.overId = word->id;
                 }
             }
-            return s.left != Scene::Left::None || s.above != Scene::Above::None || s.sheet || s.book != Scene::Book::None || g_choosing || stable;
+            // The book opens on the page it was closed on: on its way to the hero's own there is nothing of ours.
+            return s.left != Scene::Left::None || s.above != Scene::Above::None || s.sheet || s.book != Scene::Book::None || g_byHand || g_task.ask == Ask::Book || stable;
         }
 
         // A rune that was clicked on with Ctrl: as soon as the hand has it, it goes to the master's place.
@@ -1483,8 +1495,24 @@ namespace Panels
                 }
                 return;
             }
-            if (!g_scene.sheet && !g_choosing)
+            if (!g_scene.sheet)
             {
+                return;
+            }
+            // A point given out meanwhile needs the list for itself.
+            g_choosing = g_task.ask == Ask::Attribute || g_task.ask == Ask::Skill ? 0 : g_choosing;
+            if (g_task.ask == Ask::Pick || g_task.ask == Ask::PickBack)
+            {
+                if (!waited)
+                {
+                    return;
+                }
+                const Task task = std::exchange(g_task, {});
+                if (g_choosing && g_list == List::Picks)
+                {
+                    g_clicked.now();
+                    click(W::stats, task.ask == Ask::Pick ? 896 : 784, task.ask == Ask::Pick ? 80 + 19 * task.id : 58);
+                }
                 return;
             }
             if (g_choosing)
@@ -1495,9 +1523,10 @@ namespace Panels
                 {
                     if (!g_listed)
                     {
-                        LOG("Panels: the game's list of the skills to pick from didn't open");
+                        LOG("Panels: the game's list of the skills to pick from didn't open: he picks in the game's own sheet");
+                        g_byHand = true;
                     }
-                    g_choosing = 0;                     // he closed it with a click on its title
+                    g_choosing = 0;                     // he went back to his own
                     return;
                 }
             }
@@ -1567,6 +1596,7 @@ namespace Panels
             }
             g_open = g_bookDrawn = g_cards = false;
             g_choosing = 0;
+            g_byHand = false;
             g_count = {};
             g_task = {};
             g_list = List::Unknown;
@@ -1747,19 +1777,6 @@ namespace Panels
             {
                 g_detail = g_scene.overId;
                 t_fake = {true, g_detail ? 700 : 824, kRows[static_cast<size_t>(g_detail)]};
-            }
-        }
-
-        // The game's list of the skills to pick from. With the mouse below it, where our sheet has the row that opens it, the game turns back to the attributes: there
-        // it doesn't see the mouse.
-        void pointAtPicks()
-        {
-            float x = 0.0f, y = 0.0f;
-            UiCanvas::cursor(x, y);
-            const Corner at = cornerOf(W::stats);
-            if (y >= at.y + kListEnd * kUnit * at.k)
-            {
-                t_fake = {true, kAway, kAway};
             }
         }
 
@@ -2124,10 +2141,6 @@ namespace Panels
             {
                 safely("looking for an attribute's row", [] { pointAtRow(); });
             }
-            else if (g_choosing)
-            {
-                safely("keeping the game's list open", [] { pointAtPicks(); });
-            }
             break;
         case W::equipment: mute = g_scene.sheet ? Mute::Worn : Mute::None; break;
         case W::questbook:
@@ -2246,7 +2259,17 @@ namespace Panels
 
     bool drawing()
     {
-        return g_mute != Mute::None;
+        return g_mute != Mute::None && !g_ours;
+    }
+
+    Ours::Ours()
+    {
+        ++g_ours;
+    }
+
+    Ours::~Ours()
+    {
+        --g_ours;
     }
 
     bool leavesThingOut()
@@ -2339,7 +2362,7 @@ namespace Panels
             break;
         case W::master: silent = g_scene.above == Scene::Above::Master && (carded(Spot::Bay) || carded(Spot::Make)); break;
         case W::equipment: silent = g_scene.sheet && carded(Spot::Worn); break;
-        case W::stats: silent = g_scene.sheet || g_scene.over == Spot::Pick; break;
+        case W::stats: silent = g_scene.sheet; break;
         default: break;
         }
         if (silent)
@@ -2534,6 +2557,8 @@ namespace Panels
             case Spot::AttributePoint: g_shared.task = {Ask::Attribute, zone.id}; break;
             case Spot::SkillPoint: g_shared.task = {Ask::Skill, zone.id}; break;
             case Spot::NewSkill: g_shared.task = {Ask::NewSkill, zone.id}; break;
+            case Spot::PickPoint: g_shared.task = {Ask::Pick, zone.id}; break;
+            case Spot::PickBack: g_shared.task = {Ask::PickBack, 0}; break;
             case Spot::BookSkill: g_shared.bookSkill = zone.id; g_shared.task = {Ask::Book, zone.id, Scene::Book::Skills}; break;
             case Spot::BookArt: g_shared.bookArt = pageArt(zone.id); g_shared.task = {Ask::Book, zone.id, Scene::Book::Arts}; break;
             default: break;
@@ -2547,7 +2572,7 @@ namespace Panels
         }
         switch (zone.spot)
         {
-        case Spot::None: case Spot::Tab: case Spot::Thing: case Spot::Worn: case Spot::BookMark: case Spot::Bay: case Spot::Work: case Spot::Make: case Spot::Combo: case Spot::Horse: case Spot::Pick:
+        case Spot::None: case Spot::Tab: case Spot::Thing: case Spot::Worn: case Spot::BookMark: case Spot::Bay: case Spot::Work: case Spot::Make: case Spot::Combo: case Spot::Horse:
             return false;               // the game has them in the same place
         case Spot::Wall:
             if (zone.id != kShut)

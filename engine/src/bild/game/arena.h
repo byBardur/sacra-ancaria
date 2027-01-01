@@ -4,8 +4,9 @@
 
 // The arena west of Bellevue, in Sacra Ancaria and alone ([Render] Arena): the ring of the game's own map where a gladiator's story begins, and which nobody else
 // could enter. Its master stands at the small market behind the tower. Whoever pays him 5,000 gold fights in the pit, on foot: three rounds against creatures of
-// one kind, well above his own level, the last of them far above it. If they all fall within ten minutes he has 20,000 gold and leaves by the gallery; if he falls
-// (as he would anywhere else), or gets out by himself, he has nothing. Each one that is won makes the next harder, without an end.
+// one kind, well above his own level, the last of them far above it, who stand as much as his blows ask for. If they all fall within ten minutes he has 10,000 gold
+// and leaves by the gallery; if he falls (as he would anywhere else), or gets out by himself, he has nothing. They leave nothing behind: the prize is the gold. Each
+// challenge that is won makes the next harder, without an end.
 //
 // The master, the fighters and the portals they come out of are made by the game's scripts and are in no savegame (left_out.h). Among the variables of the scripts,
 // which the savegame keeps, stands how many were won, until when the arena rests, and whether a fight goes on: a savegame made in one gives back what was paid.
@@ -26,13 +27,14 @@ namespace Arena
         std::wstring title;                 // of the fight: its number, or who comes last
     };
     const Now& now();
+    bool fights(const void* creature);      // one of those who came out against him
     struct Words
     {
         std::wstring title, says, more;
     };
     Words onTheMap();                       // what the map of the world says about it, in the language of the game
     constexpr int kColumn = 3287, kRow = 2691;      // where its master stands: tiles
-    constexpr int kPrice = 5000, kPrize = 20000;
+    constexpr int kPrice = 5000, kPrize = 10000;
 
     bool wanted();          // the setting, or without one: in Sacra Ancaria
     void install();         // in the caller's Patch transaction

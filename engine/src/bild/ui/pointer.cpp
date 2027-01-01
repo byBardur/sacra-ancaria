@@ -31,19 +31,7 @@ namespace
 {
     using namespace Sacred;
 
-    // What cMouse::cursorImage points to (made by ENG 006546E0, drawn by 006548A0): a picture of 64x64 whose corner goes to the mouse's
-    // position plus the offset.
-    struct CursorImage
-    {
-        enum : uint16_t { Item = 2 };   // an item, drawn as a model
-        uint16_t flags;
-        int16_t x, y;
-        int16_t width, height;          // 0: 64
-        uint16_t _0A;
-        uint32_t texture;
-        float u0, v0, u1, v1;
-    };
-    static_assert(offsetof(CursorImage, texture) == 0x0C && offsetof(CursorImage, u0) == 0x10);
+    using CursorImage = cMouseImage;
 
     struct Made
     {
@@ -384,7 +372,7 @@ namespace
 
 bool Pointer::show(const cMouse& mouse)
 {
-    const auto* image = static_cast<const CursorImage*>(mouse.cursorImage);
+    const CursorImage* const image = mouse.cursorImage;
     if (image && !(image->flags & CursorImage::Item) && Overlay::isOpen())
     {
         std::scoped_lock lock(g_mutex);

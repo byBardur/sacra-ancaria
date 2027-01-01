@@ -37,6 +37,8 @@ namespace Voices
     void frame(const std::vector<Somebody>& there, const Sky& sky);
     // Somebody who is none of theirs calls something out, over that point of the frame: told every frame, goes before what they say.
     void call(const std::wstring& text, float x, float y, float alpha);
+    // The names of everybody are shown in this frame (Alt): nothing that is said lies over them. The game's render thread.
+    void names();
     bool pending();
     void drawRhi(nvrhi::ITexture* target);      // as Note's
 }

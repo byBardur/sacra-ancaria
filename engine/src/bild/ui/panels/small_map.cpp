@@ -27,6 +27,7 @@
 #include "ui/panels/brush.h"
 #include "ui/panels/codex.h"
 #include "ui/panels/panels.h"
+#include "ui/panels/signs.h"
 #include "ui/panels/steed.h"
 #include "ui/panels/views.h"
 #include "ui/panels/words.h"
@@ -66,8 +67,32 @@ namespace Panels::SmallMap
             return s == Sign::Hero ? 15.0f : s == Sign::Foe ? 7.0f : s == Sign::Friend || s == Sign::Mate ? 7.5f : s == Sign::Goal ? 12.5f : s == Sign::Asks ? 11.5f : s == Sign::Toward ? 13.0f : 13.5f;
         }
 
+        // Of the game's own metal (signs.h): the same as on the two maps of the game. -1: one of this map's alone.
+        int ofBoth(Sign s)
+        {
+            using Signs::Of;
+            switch (s)
+            {
+            case Sign::Mount: return static_cast<int>(Of::Mount);
+            case Sign::Stable: return static_cast<int>(Of::Groom);
+            case Sign::Smith: return static_cast<int>(Of::Smith);
+            case Sign::Merchant: return static_cast<int>(Of::Merchant);
+            case Sign::Master: return static_cast<int>(Of::Master);
+            case Sign::Boss: return static_cast<int>(Of::Boss);
+            case Sign::Arena: return static_cast<int>(Of::Arena);
+            case Sign::Caravan: return static_cast<int>(Of::Caravan);
+            case Sign::Orcs: return static_cast<int>(Of::Orcs);
+            default: return -1;
+            }
+        }
+
         void sign(Sign s, float x, float y, float half, float toX = 1.0f, float toY = 0.0f, Color tint = Ink::None)
         {
+            if (const int both = ofBoth(s); both >= 0 && Signs::ready())
+            {
+                Signs::draw(static_cast<Signs::Of>(both), true, x, y, 1.1f * half);
+                return;
+            }
             const int at = static_cast<int>(s);
             const nvrhi::TextureDesc& d = g_pictures[1]->getDesc();
             const float across = static_cast<float>(d.width) / 64.0f, down = static_cast<float>(d.height) / 64.0f;

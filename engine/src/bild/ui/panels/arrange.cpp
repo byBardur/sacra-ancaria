@@ -183,8 +183,13 @@ namespace Panels::Arrange
                 const float right = w - std::max(186.0f, SmallMap::leftEnd() + 10.0f) * k;       // beside the small map
                 return {right - 350.0f * k, 90.0f * k, 350.0f * k, 92.0f * k};
             }
-            case Piece::Fight: return {0.5f * w - 330.0f * k, 14.0f * k, 660.0f * k, 86.0f * k};
-            case Piece::Notes: return {0.5f * w - 450.0f * h / 1440.0f, 0.125f * h, 900.0f * h / 1440.0f, 84.0f * h / 1440.0f};
+            case Piece::Fight: return {0.5f * w - 380.0f * k, 14.0f * k, 760.0f * k, 176.0f * k};       // the bar, and the news below it
+            case Piece::Notes:
+            {
+                const Box lines = ofGame({2048, 2048}, 0.0f, 170.0f, 1024.0f, 64.0f);           // the game's own large ones: two of them, from there
+                const float top = std::min(0.125f * h, lines.y);
+                return {0.5f * w - 450.0f * h / 1440.0f, top, 900.0f * h / 1440.0f, std::max(0.125f * h + 84.0f * h / 1440.0f, lines.y + lines.h) - top};
+            }
             case Piece::Pack: return ofGame(Config::ui.inventory, 0.0f, 340.0f, 656.0f, 428.0f);
             case Piece::Stall: return ofGame(Config::ui.shops, 0.0f, 0.0f, 656.0f, 354.0f);
             case Piece::Sheet: return ofGame(Config::ui.stats, 652.0f, 0.0f, 260.0f, 760.0f);

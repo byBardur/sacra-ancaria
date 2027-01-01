@@ -1,7 +1,7 @@
 # The engine of Sacra Ancaria
 
 This is a **modified version of [SacredBild](https://github.com/kirides/sacred-bild) 0.12.3 by kirides**, changed by Bardur in
-December 2026 (state of 2027-01-01, revision `d9bba0708211`) and distributed under the same license, GPL-3.0 (see `LICENSE`).
+December 2026 (state of 2027-01-01, revision `56cbc08f1a0b`) and distributed under the same license, GPL-3.0 (see `LICENSE`).
 The changes are Copyright (C) 2026 Bardur; SacredBild itself is by kirides.
 It is not made or supported by kirides: please report problems with Sacra Ancaria to Sacra Ancaria.
 

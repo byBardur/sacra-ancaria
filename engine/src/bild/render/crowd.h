@@ -24,6 +24,15 @@ namespace Crowd
     // How much of its light a street lamp at that place of the world has: none until somebody has come by in the evening and lit it, nor in the
     // morning after it was put out. 1 where nobody does that.
     float lit(double x, double y);
+    // Who is to be seen in this frame, for what Alt shows (render/world_labels.h).
+    struct Named
+    {
+        float x, y, size;           // over its head, the frame's pixels; those of one of the world's
+        const wchar_t* name;
+        uint16_t sign;              // of what it does: the game's own, by their number (004090D0), kOurs and on one of Panels::Signs'; 0: none
+    };
+    constexpr uint16_t kOurs = 200;
+    void named(std::vector<Named>& out);
     // FrameHooks: the world is drawn. Who is left, and this frame is over.
     void rest();
 

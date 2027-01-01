@@ -31,8 +31,9 @@ namespace Panels
         Bay, Work, Make,                            // the smith's and the combo master's: a place of Scene::bays, one of the smith's three buttons, the one that does it
         Combo,                                      // one of the four symbols, 0 to 3
         Horse,                                      // a word to click on in the stable's window: 0 heal it, 1 buy or sell it, 2 leave
-        Pick,                                       // a skill in the game's own list of those to pick from
+        Pick,                                       // one of the skills to pick a new one from: its row in the game's list
         Gold,                                       // the row of it in the hero's sheet: a click drops all he has
+        PickPoint, PickBack,                        // a Pick's plus, and the way back from them to his own
         count
     };
 
@@ -68,7 +69,14 @@ namespace Panels
         Above above = Above::None;
         Book book = Book::None;
         bool sheet = false;
-        std::vector<int> picks;             // a new skill is picked in the game's own sheet: those of its rows, 0: not known by its name
+        // A new skill is picked: those to pick from stand where his own do.
+        struct Pick
+        {
+            int row, skill;                 // in the game's list; 0: not known by its name
+            std::wstring name;
+            bool operator==(const Pick&) const = default;
+        };
+        std::vector<Pick> picks;
         int stall = 0;                      // the open tab of what stands above: weapons, armour, the rest; the master's: combine, exchange
 
         Spot over = Spot::None;             // what the mouse is on

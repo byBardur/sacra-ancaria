@@ -160,20 +160,32 @@ namespace Panels
         }
         Draw::ruleDown(2099.0f, at.values + 4.0f, 3.0f * at.line - 7.0f);
 
-        // The skills with what they give at once.
-        title(source.word(Game::Skills), at.skills);
-        if (!at.points && hero->skillPoints > 0)
+        // The skills with what they give at once; or those he may pick a new one from, with what they would.
+        const bool picking = !scene.picks.empty();
+        title(source.word(picking ? Game::NewSkill : Game::Skills), at.skills);
+        if (!at.points && !picking && hero->skillPoints > 0)
         {
             left(hero->skillPoints, at.skills);
         }
-        const bool fresh = hero->newSkills > 0;
-        const size_t rows = hero->skills.size() + (fresh ? 1 : 0);
+        const bool fresh = !picking && hero->newSkills > 0;
+        const size_t rows = picking ? scene.picks.size() + (at.points ? 0 : 1) : hero->skills.size() + (fresh ? 1 : 0);
         const float row = std::min(66.0f, std::floor(at.room / static_cast<float>(std::max<size_t>(rows, 1))));
         const bool tight = row < 60.0f;
         const Style large = tight ? kText.at(27.0f, 28.0f) : kText, small = tight ? kSmall.at(20.0f, 20.0f).in(Ink::Pale) : kSmall.in(Ink::Pale);
         const float below = tight ? std::min(25.0f, row - 21.0f) : 31.0f, plus = tight ? std::min(30.0f, row - 12.0f) : 30.0f;
         float y = at.first;
-        for (const Hero::Skill& s : hero->skills)
+        const bool brief = row < 44.0f;             // no room for two lines: what it would give is on its card
+        for (const Scene::Pick& p : scene.picks)
+        {
+            Zones::add(Spot::Pick, p.row, 1883.0f, y - 3.0f, 458.0f, tight ? row : row - 6.0f);
+            Draw::text(p.name, 1892.0f, y + (brief ? std::floor((row - 34.0f) * 0.5f) : 0.0f), Draw::fit(p.name, large, 400.0f));
+            Draw::piece(Piece::PlusLit, 2305.0f, y + (tight ? 0.0f : 1.0f), plus, plus);
+            Zones::add(Spot::PickPoint, p.row, 2302.0f, y - 2.0f, 38.0f, tight ? row - 4.0f : 36.0f);
+            const std::wstring gives = p.skill && !brief ? Panels::gives(source, *hero, p.skill, 1, L" \u00B7 ") : std::wstring();
+            Draw::text(gives, 1892.0f, y + below, Draw::fit(gives, small, 440.0f));
+            y += row;
+        }
+        for (const Hero::Skill& s : picking ? std::span<const Hero::Skill>() : std::span<const Hero::Skill>(hero->skills))
         {
             Zones::add(Spot::Skill, s.id, 1883.0f, y - 3.0f, 458.0f, tight ? row : row - 6.0f);
             const std::wstring& name = source.word(Game::SkillName + static_cast<uint32_t>(s.id));
@@ -195,7 +207,23 @@ namespace Panels
             Draw::piece(Piece::PlusLit, 2305.0f, y + 1.0f, plus, plus);
             Draw::text(Words::of(Word::PickOne), 1892.0f, y + below, Draw::fit(Words::of(Word::PickOne), small, 440.0f));
         }
-        if (at.points)
+        if (picking)
+        {
+            // The way back to his own.
+            const float top = at.points ? 682.0f : y;
+            if (at.points)
+            {
+                Draw::rule(1880.0f, 676.0f, 462.0f);
+            }
+            Zones::add(Spot::PickBack, 0, 1883.0f, top - 3.0f, 458.0f, 34.0f);
+            Draw::shape({{1892.0f, top + 14.0f}, {1904.0f, top + 5.0f}, {1904.0f, top + 23.0f}}, Ink::Yellow);
+            const Style word = kText.at(28.0f, 30.0f).in(Ink::Yellow), hint = kPale.at(24.0f, 30.0f);
+            const std::wstring_view back = Words::of(Word::Back), one = Words::of(Word::PickOne);
+            const float room = 424.0f - Draw::wide(back, word) - 20.0f;
+            Draw::text(back, 1912.0f, top, word);
+            Draw::textRight(one, 2336.0f - room, top + 2.0f, room, Draw::fit(one, hint, room));
+        }
+        else if (at.points)
         {
             Draw::rule(1880.0f, 676.0f, 462.0f);
             const std::wstring n = std::to_wstring(hero->skillPoints);

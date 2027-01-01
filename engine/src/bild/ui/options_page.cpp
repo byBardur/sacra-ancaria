@@ -663,6 +663,8 @@ namespace
     // Where the round buttons of all rows end.
     float rightEnd(float x) { return x + kBox - kIn - kOrbRim; }
 
+    bool g_fixed = false;           // the rows only say how it is: no click changes them
+
     void check(int id, float x, float y, const std::string& name, bool& value, const char* tip = nullptr, const char* note = nullptr)
     {
         const bool hot = row(id, x, y, name, kBox - 2 * kIn - 40, tip, note);
@@ -670,7 +672,7 @@ namespace
         {
             value = !value;
         }
-        orb(value ? Piece::Check : Piece::Empty, rightEnd(x), y + kRow * 0.5f, kit.warm[static_cast<size_t>(id)]);
+        orb(value ? Piece::Check : Piece::Empty, rightEnd(x), y + kRow * 0.5f, g_fixed ? 0.0f : kit.warm[static_cast<size_t>(id)], g_fixed ? 0.5f : 1.0f);
     }
 
     // Two arrows with the value between them; -1, 0 or 1: the step asked for.
@@ -894,6 +896,7 @@ namespace
         constexpr int kFirst = 73, kBack = kFirst + static_cast<int>(kNovelties), kPeople = kBack + 1;
         constexpr int kRows = static_cast<int>(kWorldlyOnes), kOthers = static_cast<int>(kNovelties - kWorldlyOnes);      // and the people of the towns below the first
         const bool chooses = GameFiles::chooses(), click = std::exchange(kit.click, kit.click && chooses);
+        g_fixed = !chooses;
         const float left = box(kLeft, kTop, kRows + 1, text(NewsWorld)), right = box(kRight, kTop, kOthers, text(NewsHero));
         for (int i = 0; i < static_cast<int>(kNovelties); ++i)
         {
@@ -915,8 +918,14 @@ namespace
             check(kPeople, kLeft, people, text(Crowds), there, text(CrowdTalksTip), dark);
         }
         kit.click = click;
-        const float under = kTop + kHead + kRow * static_cast<float>(kRows + 1) + kFoot + kGap + 8.0f, room = kBox - 2 * kIn + 10;        // no wider than the first box: right of it the gate's light is too bright to read on
-        const float below = paragraph(g_tip.empty() ? text(chooses ? NewsTip : NewsFixed) : g_tip, kLeft + kIn, under, room, 0.12f, 0.95f) + kTip * 1.12f;
+        g_fixed = false;
+        const float room = kBox - 2 * kIn + 10;        // no wider than the first box: right of it the gate's light is too bright to read on
+        float under = kTop + kHead + kRow * static_cast<float>(kRows + 1) + kFoot + kGap + 8.0f;
+        if (!chooses)
+        {
+            under = paragraph(text(NewsFixed), kLeft + kIn, under, room, 1.0f, 1.0f) + kTip * 1.5f;         // whatever row the mouse is on: who clicks one wants to know why
+        }
+        const float below = paragraph(g_tip.empty() && chooses ? text(NewsTip) : g_tip, kLeft + kIn, under, room, 0.12f, 0.95f) + kTip * 1.12f;
         write(g_note, kLeft + kIn, below, kTip, 1.0f, 0.0f, room, 0.95f);
         if (!chooses)
         {

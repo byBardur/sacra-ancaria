@@ -101,6 +101,7 @@ namespace
         double at = -100.0;
         bool sung = false;
     };
+    std::atomic<double> g_names{-100.0};            // when the names were last shown
     std::mutex g_lock;
     Shown g_shown, g_called;                        // what the people say; what somebody else calls out
     uint32_t g_serial = 0;                          // of both
@@ -874,6 +875,11 @@ void Voices::call(const std::wstring& text, float x, float y, float alpha)
     g_called.at = seconds();
 }
 
+void Voices::names()
+{
+    g_names = seconds();
+}
+
 void Voices::drawRhi(nvrhi::ITexture* target)
 {
     Shown s;
@@ -922,7 +928,7 @@ void Voices::drawRhi(nvrhi::ITexture* target)
     g_frame = now;
     // It is said in the world: a page, the small map or the quests lie over it, not it over them.
     const float across = static_cast<float>(Resolution::width()) / static_cast<float>(frame.width), down = static_cast<float>(Resolution::height()) / static_cast<float>(frame.height);
-    bool covered = false;
+    bool covered = now - g_names < 0.2;
     for (const float u : {0.1f, 0.5f, 0.9f})
     {
         for (const float v : {0.25f, 0.75f})

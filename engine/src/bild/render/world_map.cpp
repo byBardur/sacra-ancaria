@@ -423,6 +423,27 @@ namespace
         return result;
     }
 
+    // As the game draws it (6CA756): 700x525 of its 1024x768 when it is all open, and in it the Tab's map (6CCBD0) with a twelfth of the world's pixels.
+    Panels::MapMarks::Lens lensNow(cUI_Control2* map)
+    {
+        Panels::MapMarks::Lens to;
+        const float open = std::clamp(at<float>(map, kLens), 0.0f, 1.0f);
+        to.open = open > 0.0f;
+        if (to.open)
+        {
+            const UiCanvas::Placement canvas = UiCanvas::placement();
+            const float x = canvas.originX + 512.0f * canvas.scale, y = canvas.originY + 384.0f * canvas.scale;
+            to.left = x - 350.0f * open * canvas.scale;
+            to.right = x + 350.0f * open * canvas.scale;
+            to.top = y - 262.5f * open * canvas.scale;
+            to.bottom = y + 262.5f * open * canvas.scale;
+            to.worldX = (g_lensAt[0] - 1018.75) / 0.007446;
+            to.worldY = (g_lensAt[1] + 186.9474) / 0.014914;
+            to.each = canvas.scale / 12.0;
+        }
+        return to;
+    }
+
     // The window's frame of metal is as large as the canvas: in the middle of a map that fills the screen there is none.
     uint32_t __fastcall frame(cUI_Window2* map, void* edx, IDirect3DDevice7* device) { return g_drawing ? 0 : g_frame(map, edx, device); }
 
@@ -656,7 +677,7 @@ uint32_t WorldMap::render(cUI_Control2* self, void* edx, IDirect3DDevice7* devic
     g_symbolsNow.clear();
     leave(self);
     Sheets::onMap(g_x, g_y, scale(), x, y);
-    Panels::MapMarks::onMap(g_x, g_y, scale(), std::max(0.0f, std::log(g_zoom) / std::log(largest())), x, y);
+    Panels::MapMarks::onMap(g_x, g_y, scale(), std::max(0.0f, std::log(g_zoom) / std::log(largest())), x, y, lensNow(self));
     return result;
 }
 

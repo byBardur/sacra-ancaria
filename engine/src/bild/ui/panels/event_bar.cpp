@@ -16,7 +16,11 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <deque>
+#include <mutex>
+#include <utility>
 
 namespace Panels::EventBar
 {
@@ -27,6 +31,10 @@ namespace Panels::EventBar
         constexpr float kBar = 372.0f, kThick = 15.0f, kBarTop = 57.0f, kApart = 18.0f;
         constexpr Style kTitleStyle{31.0f, 38.0f, Ink::Head, Letters::Face::Fancy}, kNumbers{28.0f, 33.0f, Ink::White};
         constexpr DWORD kGlows = 420;           // milliseconds
+        // The news: where they begin, below the bar's place; the room their letters have; how they come, stay and go.
+        constexpr float kNewsTop = kTop + kHigh + 5.0f, kNewsRoom = 720.0f, kNewsSoft = 110.0f;
+        constexpr Style kNews{37.0f, 42.0f, Ink::Head, Letters::Face::Fancy}, kAside{24.0f, 29.0f, Ink::White};
+        constexpr float kComes = 0.25f, kStays = 6.5f, kGoes = 0.7f;
 
         std::wstring clockOf(int seconds)
         {
@@ -92,6 +100,90 @@ namespace Panels::EventBar
             int done = -1;
             DWORD at = 0, glows = 0;
         } g;
+
+        struct News
+        {
+            std::wstring line, aside;
+        };
+        std::mutex g_newsLock;
+        std::deque<News> g_news;                // g_newsLock held; the first is the one to be seen
+        std::atomic<DWORD> g_seen{0};           // when the bar was last asked for: 0, never
+        struct
+        {
+            float age = 0.0f;                   // of the first one, seconds
+            DWORD at = 0;
+            Recording drawn;
+        } g_told;
+
+        Color pale(Color color, float t) { return (color & 0x00FFFFFFu) | static_cast<Color>(std::lround(static_cast<float>(color >> 24) * std::clamp(t, 0.0f, 1.0f))) << 24; }
+
+        void lay(const News& news, float t, const Arrange::Place& at, Recording& to)
+        {
+            const float scale = Arrange::line() * at.by, middle = 0.5f * static_cast<float>(Resolution::width()) / Arrange::line();
+            Draw::start(to);
+            Draw::place(at.x, at.y, scale);
+            const Style line = Draw::fit(news.line, kNews, kNewsRoom), aside = Draw::fit(news.aside, kAside, kNewsRoom);
+            const float w = std::max(Draw::wide(news.line, line), Draw::wide(news.aside, aside)), h = 8.0f + line.line + (news.aside.empty() ? 0.0f : aside.line), x = middle - 0.5f * w;
+            const Color dark = pale(0xA8100C08, t), none = dark & 0x00FFFFFFu;
+            Draw::fill(x, kNewsTop, w, h, dark);
+            Draw::shade(x - kNewsSoft, kNewsTop, kNewsSoft, h, none, dark, dark, none);
+            Draw::shade(x + w, kNewsTop, kNewsSoft, h, dark, none, none, dark);
+            Draw::layer();
+            Draw::textCenter(news.line, middle - 0.5f * kNewsRoom, kNewsTop + 2.0f, kNewsRoom, line.in(pale(line.color, t)));
+            Draw::textCenter(news.aside, middle - 0.5f * kNewsRoom, kNewsTop + 3.0f + line.line, kNewsRoom, aside.in(pale(aside.color, t)));
+            Draw::finish();
+        }
+
+        // The map, the character, a question of the game's lie over the world these are about: meanwhile their clock stands still.
+        void tellNews(const Arrange::Place& mine)
+        {
+            News now;
+            {
+                std::scoped_lock lock(g_newsLock);
+                if (g_news.empty())
+                {
+                    g_told.at = 0;
+                    return;
+                }
+                now = g_news.front();
+            }
+            using W = Sacred::cUI_Manager::Window;
+            const DWORD tick = GetTickCount();
+            const float passed = g_told.at ? static_cast<float>(std::min<DWORD>(tick - g_told.at, 200)) / 1000.0f : 0.0f;
+            g_told.at = tick;
+            if (UiState::exclusiveWindow() || UiState::shown(W::overviewMap) || UiState::shown(W::escapeMenu) || UiState::shown(W::questbook) || UiState::messageBox())
+            {
+                return;
+            }
+            g_told.age += passed;
+            if (g_told.age >= kComes + kStays + kGoes || !mine.shown)
+            {
+                g_told.age = 0.0f;
+                std::scoped_lock lock(g_newsLock);
+                g_news.pop_front();
+                return;
+            }
+            const float t = std::clamp(std::min(g_told.age / kComes, (kComes + kStays + kGoes - g_told.age) / kGoes), 0.0f, 1.0f);
+            lay(now, t * t * (3.0f - 2.0f * t), mine, g_told.drawn);
+            DeviceProxy* const proxy = DeviceProxy::instance();
+            if (proxy && Draw::good(g_told.drawn))
+            {
+                proxy->syncBatch();
+                DDrawRhi::over(proxy->real(), [](nvrhi::ITexture* target) { Draw::play(g_told.drawn, target); });
+            }
+        }
+    }
+
+    bool tell(std::wstring line, std::wstring aside)
+    {
+        const DWORD seen = g_seen;
+        if (!seen || GetTickCount() - seen > 2000)
+        {
+            return false;
+        }
+        std::scoped_lock lock(g_newsLock);
+        g_news.push_back({std::move(line), std::move(aside)});
+        return true;
     }
 
     void draw(const Shown& what, nvrhi::ITexture* target)
@@ -124,6 +216,8 @@ namespace Panels::EventBar
         DeviceProxy* const proxy = DeviceProxy::instance();
         using W = Sacred::cUI_Manager::Window;
         const Arrange::Place mine = Arrange::of(Arrange::Piece::Fight);
+        g_seen = std::max<DWORD>(GetTickCount(), 1);
+        tellNews(mine);
         if (!proxy || !fights || !mine.shown || UiState::shown(W::overviewMap) || UiState::shown(W::escapeMenu) || UiState::shown(W::questbook) || UiState::messageBox())
         {
             g.done = fights ? g.done : -1;

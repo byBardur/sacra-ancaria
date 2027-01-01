@@ -287,13 +287,21 @@ namespace
         return true;
     }
 
-    // Snow, mud or dust from under a foot that long, that came so far since it stood last.
-    void throwsUp(float x, float y, float wentX, float wentY, float speed, float size, float snow)
+    // How white the ground is there, 0..1, as the light shows it (luce.hlsl, imbiancaTerra): of the snow that melts nothing is to be seen any more where a third of it is
+    // left, neither on a road nor in the grass.
+    float white(float takes, float painted)
+    {
+        const auto smooth = [](float from, float to, float x) { const float t = std::clamp((x - from) / (to - from), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); };
+        return std::max(smooth(0.34f, 0.66f, takes), smooth(0.20f, 0.45f, painted));
+    }
+
+    // Snow, mud or dust from under a foot that long, that came so far since it stood last. What has just been under snow is damp: no dust there.
+    void throwsUp(float x, float y, float wentX, float wentY, float speed, float size, float takes, float painted)
     {
         using Of = Smoke::Kick::Of;
-        const float went = std::max(std::hypot(wentX, wentY), 1e-3f);
-        const Of of = snow > 0.25f ? Of::Snow : g.wet > 0.35f ? Of::Water : Of::Dust;
-        const float much = of == Of::Water ? std::min(1.6f * g.wet, 1.0f) : of == Of::Dust ? 1.0f - 2.4f * g.wet : 1.0f;
+        const float went = std::max(std::hypot(wentX, wentY), 1e-3f), snow = white(takes, painted), damp = std::max(2.4f * g.wet, 4.0f * takes);
+        const Of of = snow > 0.20f ? Of::Snow : g.wet > 0.35f ? Of::Water : Of::Dust;
+        const float much = of == Of::Water ? std::min(1.6f * g.wet, 1.0f) : of == Of::Dust ? 1.0f - damp : snow;
         Smoke::kicks({x, y, wentX / went, wentY / went, size, much * std::clamp((speed - 110.0f) / 190.0f, 0.0f, 1.0f), of});
     }
 
@@ -508,7 +516,7 @@ namespace
         w.x = place.x;
         w.y = place.y;
         const Mounts::Beast beast{&kind, g.id, static_cast<float>(place.x), static_cast<float>(place.y), w.speed > 40.0f};
-        const float strong = std::clamp((w.speed - 120.0f) / 200.0f, 0.0f, 1.0f), snow = std::max(takes, painted);
+        const float strong = std::clamp((w.speed - 120.0f) / 200.0f, 0.0f, 1.0f), snow = white(takes, painted);
         const bool flies = kind.flies > 0.0f && std::min(high[2], high[3]) > kind.flies;
         if (w.still < 0.2f)
         {
@@ -586,7 +594,7 @@ namespace
             limb.since = 0.0f;
             if (g.dust && !place.roofed)
             {
-                throwsUp(x[l], y[l], wentX, wentY, speed, std::clamp(3.0f * sole.halfLength * place.across, 14.0f, 48.0f), snow);
+                throwsUp(x[l], y[l], wentX, wentY, speed, std::clamp(3.0f * sole.halfLength * place.across, 14.0f, 48.0f), takes, painted);
             }
             const bool sand = g.sand && place.sand > 0.0f;
             if ((g.snow || sand) && !place.roofed && kind.print >= 0.0f)
@@ -740,7 +748,7 @@ void Footprints::end(const Place& place, float takes, float painted)
         limb.since = 0.0f;
         if (g.dust && !place.roofed)
         {
-            throwsUp(tx, ty, wentX, wentY, speed, size, std::max(takes, painted));
+            throwsUp(tx, ty, wentX, wentY, speed, size, takes, painted);
         }
         float dx = tx - ax, dy = (ty - ay) * flat, far_ = std::hypot(dx, dy);
         // The bones of a paw may stand straight up (a hare's do) and point nowhere: then it looks where it goes. A print without a

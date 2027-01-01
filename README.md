@@ -43,7 +43,7 @@ Choose in the launcher, every time you play:
 - Since 0.9.8.5 there is far more to do in **Sacra Ancaria**:
   - **A page to choose your hero**: the eight you have always known, full length, with a story and what each is good at. A hero you bring in is there in the clothes and with the weapons they wear.
   - **Orcs that invade a town**, once for every hour you play, from level 8 on. The people run home, the soldiers fight beside you, and whoever saves the town is paid.
-  - **The arena of Bellevue**: three rounds, 5,000 gold to enter, 20,000 if you win. Each victory makes the next one harder.
+  - **The arena of Bellevue**: three rounds, 5,000 gold to enter, 10,000 if you win. The harder you strike, the more the next fighters can take, and each victory makes the next challenge harder.
   - **Fishing**: ten kinds of fish, old junk, and nuggets of gold.
   - **A jester who sings** to his harp about a hero like yours, in your language.
   - **A mount that is yours for good**: it has a page of its own, a name, and a level that rises as you ride, up to 200. If it falls, it gets up again.

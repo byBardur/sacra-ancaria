@@ -1,5 +1,30 @@
 # Changes
 
+## 0.9.8.6, beta
+
+What players told within hours of 0.9.8.5. Every one of these was looked for in the whole of Ancaria, not only where it was seen.
+
+In all four ways:
+
+- **A new skill is picked on the hero's sheet.** Only the game's own sheet has the list of the skills to pick from, so for that choice the one of the mod stepped aside, and came back when the game closed the list: with the mouse in the wrong place the two took turns. The list is read from the game now and drawn where the hero's own skills stand, each with what it would give at level 1, its card beside it and a plus to take it; "Back" returns to his own. Should the game's list not open, its own sheet is shown as before.
+- **"All of it in the book"**, on the card of a skill, opens the book at the hero's skills. The book opens on the page it was closed on, and the first time in a game that was the one of the quests: there it stayed.
+- **Snow under the feet** goes with the snow on the ground. The ground looks bare when a third of the snow is left on it, but the puffs went on until the last of it had melted. What has just been under snow is damp and raises no dust, either.
+
+Where there is what is new (always in Sacra Ancaria, by choice in Sacra Ancaria MOD and Vanilla MOD):
+
+- **The townsfolk of the mod have names.** While Alt is held, the 1,522 people who came with the mod have what they are written over their heads, in eleven languages and in the game's own letters, as the people of 2004 have; and beside it the sign of what they are doing at that moment. The game has such signs for its own people (talks, listens, walks, stands guard, sleeps); those are used wherever they fit, and fifteen more are made in the same metal: a mug, a broom, a jug, bread, a fish, an axe, a yoke, an anvil, a ball, a lantern, a fire, an hourglass for who waits, a stool for who rests, a candle for who prays, a basket. What somebody says at that moment makes room for the names.
+- **The same signs on all maps.** A merchant, a blacksmith, a master of the combat arts and a stable keeper are shown on the two maps of the game by the pictures of its pointers. The round map had signs of its own for them and shows the game's now. And what is the mod's own (the Travelling Merchant, the arena, a beast that is back in its lair, an invasion, a mount that waits) has a small sign in the style of the game's, no longer a large medal.
+- **What you enlarge on the large map** (the left button held down) is another map, twelve times as fine, and the signs of the mod did not know: they stood where they would be on the sheet and slid along with the window. They are in their places there, too.
+- **The Travelling Merchant** says how many minutes of play he will stay, in the list at the left and on the map, and no longer until what hour: the game has no clock.
+- **The narrator on the page of the heroes.** The game lets him speak while it draws its own window, and that window is not drawn when the page of the mod stands in for it. Since 0.9.8.5 nobody heard him. He tells of the class half a second after you have come to a hero, and falls silent when you go on, back, or to the saved ones.
+- **The fishing rod and the saddlebags look like what they are** in the hand of the mouse, in the bar at the bottom and on the hero. They are made from things the game has, a short staff and a nugget, and the pointer, the bar and the hands keep pictures of their own, by the type alone: a rod that was picked up became a staff, and a real short staff became a rod if the hero had one, too.
+- **What you fish up can be seen.** The new backpack leaves out the grey squares the game draws as the bottom of its cells, 32 by 32 pixels, and the old junk and the smallest nugget are drawn just as large. They were there all the time; those caught before are there as well.
+- **Names of what lies on the ground**: a rod, a saddlebag, a trinket has its own name there, not that of the thing it is made from.
+- **The arena of Bellevue.** More of them come (from five, six and four in the first challenge to nine, ten and four later), three or four at a time, and they have as much health as the hero's blows ask for. What he takes from them in a second is measured all the while, and those who are there and those who come next have as much as makes a round last about 14, 24 and 42 seconds of blows; whoever strikes very hard meets fighters of a higher level, too, and the next challenge begins where the last one ended. For a hero below level 10 there is one fewer at a time, and nobody new comes upon a hero who is about to fall. The prize is 10,000 (`kPrize` in `game/arena.h`), the entry still 5,000. None of them leaves anything: whoever had won was led out before the last thing could be picked up.
+- **Mounts** need 1,800 tiles for the first level and 90 more for each after it, where it was 400 and 22: half an hour in the saddle makes one about 1% faster, and not 8%.
+- **News of an event** comes in the place of "Bosses and events", below its bar, wherever that was put with K, as large as it was made there, one after the other; what the game itself has to say stays in "Messages". The two no longer cover each other.
+- **The page "What's new"** in Sacra Ancaria says that all of it is always on there and where each can be chosen (Sacra Ancaria MOD), and its marks are dim: no click changes them.
+
 ## 0.9.8.5, beta
 
 Everything that changes the game itself goes by the way one plays: **Sacra Ancaria** has all of it, always; **Sacra Ancaria MOD** has it switched on and **Vanilla MOD** switched off, and a page of the Options, "What's new", turns each of them on and off; **Vanilla** has none of it. Each has a key of its own in `SacredBild.ini`, too: 0 off, 1 on, -1 as the way has it.

@@ -13,9 +13,12 @@
 #include "patch.h"
 #include "render/sounds.h"
 #include "render/world_light.h"
+#include "sacred/mouse.h"
 #include "sacred/object.h"
 #include "settings/config/debug.h"
 #include "sig.h"
+
+#include <windows.h>
 
 #include <algorithm>
 #include <array>
@@ -589,45 +592,59 @@ int Things::shown(uint32_t type, uint32_t model0, uint32_t model1)
     {
         return kind;
     }
-    // A small staff, or the rod? Gold, or bags? In a backpack or a chest a thing has models of its own; what is worn is drawn with the window's.
+    // A small staff, or the rod? Gold, or bags? Whoever draws one of them has models of its own for it, so these say which it is: the mouse for what hangs from it, the
+    // bar below for each of the ten places of his hands, and every thing for itself where it lies in a backpack or a chest.
+    const auto which = [&](const cObject* o) { return o && o->type == type ? kindOf(o) : kind; };
+    const auto has = [&](const void* of, size_t offset) { return at<uint32_t>(of, offset) == model0 && at<uint32_t>(of, offset + 4) == model1; };
+    cMouse* const mouse = cMouse::instance();
+    auto* const lock = reinterpret_cast<CRITICAL_SECTION*>(mouse->lock);
+    EnterCriticalSection(lock);
+    const cMouseImage* const image = mouse->cursorImage;
+    const bool hangs = image && image->flags & cMouseImage::Item && has(image, offsetof(cMouseImage, models));
+    LeaveCriticalSection(lock);
+    if (hangs)
+    {
+        const cMouseItem* const held = mouse->heldItem;
+        return which(held ? object(held->id) : nullptr);
+    }
+    const uint8_t* const mine = pack();
+    for (size_t i = 0; mine && i < 10; ++i)
+    {
+        if (const uint8_t* const cell = mine + kHands + i * kCell; has(cell, 4))
+        {
+            return which(object(at<uint32_t>(cell, 0)));
+        }
+    }
+    constexpr size_t kModels = 0x40;
     struct Seen
     {
         uint32_t models[2];
-        int kind;
+        uint32_t id;                // 0: they are no thing's
         ULONGLONG until;
     };
     static std::vector<Seen> s_seen;
     const ULONGLONG now = GetTickCount64();
-    std::erase_if(s_seen, [&](const Seen& s) { return now > s.until; });
-    for (const Seen& s : s_seen)
+    std::erase_if(s_seen, [&](const Seen& s) {
+        const cObject* const o = s.id ? object(s.id) : nullptr;
+        return now > s.until || (s.id && s.models[0] == model0 && s.models[1] == model1 && !(o && o->type == type && has(o, kModels)));
+    });
+    auto seen = std::find_if(s_seen.begin(), s_seen.end(), [&](const Seen& s) { return s.models[0] == model0 && s.models[1] == model1; });
+    if (seen == s_seen.end())
     {
-        if (s.models[0] == model0 && s.models[1] == model1)
+        cObjectManager* const objects = cObjectManager::instance();
+        const auto* const slots = objects ? reinterpret_cast<const uintptr_t*>(objects) + 1 : nullptr;     // the begin and the end of its vector of objects
+        const uint32_t count = slots ? static_cast<uint32_t>((slots[1] - slots[0]) / 4) : 0;
+        uint32_t found = 0;
+        for (uint32_t id = 1; id < count && !found; ++id)
         {
-            return s.kind;
+            const cObject* const o = objects->object(id);
+            found = o && o->type == type && has(o, kModels) ? id : 0;
         }
+        s_seen.push_back({{model0, model1}, found, now + 1000});
+        seen = s_seen.end() - 1;
     }
-    constexpr size_t kModels = 0x40;
-    cObjectManager* const objects = cObjectManager::instance();
-    const auto* const slots = objects ? reinterpret_cast<const uintptr_t*>(objects) + 1 : nullptr;     // the begin and the end of its vector of objects
-    const uint32_t count = slots ? static_cast<uint32_t>((slots[1] - slots[0]) / 4) : 0;
-    bool found = false;
-    int which = kind;
-    for (uint32_t id = 1; id < count && !found; ++id)
-    {
-        const cObject* const o = objects->object(id);
-        if (o && o->type == type && at<uint32_t>(o, kModels) == model0 && at<uint32_t>(o, kModels + 4) == model1)
-        {
-            found = true;
-            which = kindOf(o);
-        }
-    }
-    const uint8_t* const mine = found || type != kTypes[Rod] ? nullptr : pack();
-    for (size_t i = 0; mine && i < 10 && which != Rod; ++i)
-    {
-        which = isRod(object(at<uint32_t>(mine, kHands + i * kCell))) ? static_cast<int>(Rod) : which;
-    }
-    s_seen.push_back({{model0, model1}, which, now + 1000});
-    return which;
+    // The window with what he wears has its own, too, and shows what he holds now.
+    return seen->id ? which(object(seen->id)) : type == kTypes[Rod] && inHand() ? static_cast<int>(Rod) : kind;
 }
 
 const std::wstring& Things::name(int kind)

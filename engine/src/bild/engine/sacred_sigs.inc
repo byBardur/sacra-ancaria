@@ -196,6 +196,7 @@ static const Sig::Entry kAddressSigs[] = {
     {"g_soundPakPath", "68 ?? ?? ?? ?? E8 ?? ?? ?? ?? 83 C4 08 3B C3 89 86 F0 B7 00 00", 1, Sig::Take::Abs32, &Sacred::Addr::g_soundPakPath}, // 009D760C, 009D5624, 009D5624, 009D5604
     {"g_pSound", "A1 ?? ?? ?? ?? 85 C0 75 48 68 A0 BD 00 00 E8", 1, Sig::Take::Abs32, &Sacred::Addr::g_pSound}, // 017E9FA4
     {"cMSS_set3D", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 83 EC 08 A0 ?? ?? ?? ?? 53 8B D9 56 84 C0 57 89 5C 24 0C 0F 85", 0, Sig::Take::Match, &Sacred::Addr::cMSS_set3D}, // 006928B0
+    {"cMSS_event", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 A0 ?? ?? ?? ?? 64 89 25 00 00 00 00 81 EC B8 00 00 00 84 C0 53 55 56 57 8B E9 0F 84", 0, Sig::Take::Match, &Sacred::Addr::cMSS_event}, // 0067A7A0
     {"cMSS_play", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 A0 ?? ?? ?? ?? 64 89 25 00 00 00 00 83 EC 3C 84 C0 53 55 56 57 8B D9 0F 85 ?? ?? ?? ?? A0", 0, Sig::Take::Match, &Sacred::Addr::cMSS_play}, // 00693510
     {"g_language", "EB 21 8B 94 24 04 02 00 00 A1 ?? ?? ?? ?? 6A 01", 10, Sig::Take::Abs32, &Sacred::Addr::g_language}, // 017E7D34, 017E5CB4, 017E5CB4, 017E5BAC
     {"g_languageCodes", "68 ?? ?? ?? ?? C7 84 24 E8 00 00 00 08 01 00 00", 1, Sig::Take::Abs32, &Sacred::Addr::g_languageCodes}, // 00899394, 00897394, 00897394, 0089736C

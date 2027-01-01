@@ -74,6 +74,7 @@ namespace Panels
                 L"Minden pontot elköltöttél.", L"Все очки потрачены.", L"Všechny body jsou rozdělené.", L"Já gastaste todos os pontos.", L"ポイントは使い切った"},
             {L"you can pick one now", L"puoi sceglierne una adesso", L"du kannst jetzt eine wählen", L"tu peux en choisir une", L"puedes elegir una ahora", L"możesz teraz wybrać jedną",
                 L"most választhatsz egyet", L"можно выбрать сейчас", L"teď si můžeš jednu vybrat", L"podes escolher uma agora", L"今すぐ一つ選べる"},
+            {L"Back", L"Indietro", L"Zurück", L"Retour", L"Volver", L"Wstecz", L"Vissza", L"Назад", L"Zpět", L"Voltar", L"戻る"},
             {L"all in the book", L"tutto nel libro", L"alles im Buch", L"tout dans le livre", L"todo en el libro", L"wszystko w księdze", L"minden a könyvben", L"всё в книге", L"vše v knize",
                 L"tudo no livro", L"くわしくは本で"},
             {L"Phys. Regen.", L"Rigen. fisica", L"Phys. Regen.", L"Régén. phys.", L"Regen. fís.", L"Regen. fiz.", L"Fiz. regen.", L"Физ. восст.", L"Fyz. regen.", L"Regen. fís.", L"身体回復"},
@@ -299,7 +300,7 @@ namespace Panels
             {L"%1 more in the log book", L"Altre %1 nel diario", L"%1 weitere im Logbuch", L"%1 autres dans le journal", L"%1 más en el diario", L"Jeszcze %1 w dzienniku", L"Még %1 a naplóban", L"Ещё %1 в журнале", L"Další %1 v deníku", L"Mais %1 no diário", L"他%1件は日誌に"},
             {L"Completed", L"Completata", L"Abgeschlossen", L"Terminée", L"Completada", L"Ukończone", L"Teljesítve", L"Выполнено", L"Splněno", L"Concluída", L"達成"},
             {L"Failed", L"Fallita", L"Gescheitert", L"Échouée", L"Fracasada", L"Nieudane", L"Elbukott", L"Провалено", L"Nesplněno", L"Fracassada", L"失敗"},
-            {L"until %1", L"fino alle %1", L"bis %1 Uhr", L"jusqu'à %1", L"hasta las %1", L"do %1", L"%1-ig", L"до %1", L"do %1", L"até às %1", L"%1まで"},
+            {L"for another %1", L"ancora %1", L"noch %1", L"encore %1", L"quedan %1", L"jeszcze %1", L"még %1", L"ещё %1", L"ještě %1", L"por mais %1", L"あと%1"},
             {L"Click: you drop a tenth of it on the ground; below 1000, all of it.", L"Un clic e ne butti a terra un decimo; sotto i 1000, tutto.",
                 L"Klick: du wirfst ein Zehntel auf den Boden; unter 1000 alles.", L"Clic : tu en jettes un dixième par terre ; sous 1000, tout.",
                 L"Clic: tiras al suelo la décima parte; por debajo de 1000, todo.", L"Kliknięcie: upuszczasz na ziemię jedną dziesiątą; poniżej 1000 wszystko.",
@@ -512,6 +513,20 @@ namespace Panels
     const wchar_t* Words::of(Word word)
     {
         return kWords[static_cast<size_t>(word)][g_language];
+    }
+
+    std::wstring Words::span(int minutes)
+    {
+        constexpr int kHungarian = 6, kRussian = 7, kJapanese = 10;
+        const int l = used(), h = minutes / 60, m = minutes % 60;
+        const wchar_t* const hours = l == kHungarian ? L" ó" : l == kRussian ? L" ч" : l == kJapanese ? L"時間" : L" h";
+        const wchar_t* const rest = l == kHungarian ? L" p" : l == kRussian ? L" мин" : l == kJapanese ? L"分" : L" min";
+        std::wstring out = h ? std::to_wstring(h) + hours : std::wstring();
+        if (m || !h)
+        {
+            out += (h && l != kJapanese ? L" " : L"") + std::to_wstring(m) + rest;
+        }
+        return out;
     }
 
     std::wstring Words::with(Word word, std::wstring_view one, std::wstring_view two, std::wstring_view three)

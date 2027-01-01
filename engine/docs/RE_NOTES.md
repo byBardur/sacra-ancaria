@@ -1166,6 +1166,42 @@ the steps he couldn't reach it without going in again. From outside only who hal
 - Gold: hero +0x3EE. A click on its row in the window of his numbers drops a tenth of it, below 1000 all of it. Who dies loses a twentieth, a tenth, a seventh, a fifth
   or a half, by the difficulty (ENG 0053E4A8).
 
+## Names and signs over heads (Alt)
+
+- While Alt is held the game writes what everybody is called over their heads (ENG 00627180); the list of whom it has in sight is in the world view at +0x96B30. People of the
+  mod are no creatures of the game's and are in no such list: `render/crowd.cpp` says who they are and where, `render/world_labels.cpp` writes them with the game's own letters,
+  band and room for a line (ENG 006620F0, above), in the same order, so that the two never lie on each other.
+- The sign beside the name, what somebody is doing: ENG 00599F4D asks for Alt (`GetKeyState(0x12)`), leaves out whoever has one of the bits 0x1006DCF8 at +0x1F4, and takes the word
+  at +0x261 of the creature, what it is at, through the table `0x959830` (int32 each): the number of a sign, drawn when it is from 1 to 0x59. ENG 004090D0 draws it: a switch over
+  the number (bytes at `0x409C7C`, jumps at `0x409BC8`, up to 0x83; 8 and 0xD draw nothing), which loads each picture once by its name. 1 and the next: `NPC_DIALOG_01.TGA` ...,
+  what one has to say, in `FFFFFF00`; 64 to 89: `sim_*.tga`, what one does (talks, listens, walks, stands guard, counts money, sleeps ...).
+- A picture of the interface by its name: ENG 00657360 (this: all of them, ENG 006569C0; the name with its `.TGA`) gives its number, 0 if there is none.
+
+## Signs of the trades on the maps
+
+- The trades on the two maps of the game are the pictures of the pointers: `MOUSE_TRADER` (a merchant, flag 0x2000 of the creature), `MOUSE_COMBO` (the master of the combat arts,
+  0x4000), `MOUSE_BLACKSMITH` (0x1000), `mouse_horsetrader` (0x4000000). On the Tab's map ENG 006CEF2D draws them, a square of 48 pixels of its 1024x768; on the large one
+  ENG 006C8E49, by a number from 0 to 3 (merchant, blacksmith, master, stable keeper) that ENG 0049A350 gives.
+- What opens under the pressed button on the large map is the Tab's map, with a twelfth of the world's pixels, in a window of 700x525 (ENG 006CA756, 006CCBD0). A sign of ours has to be
+  placed by that one's measure in there, and by the sheet's outside of it (`render/world_map.cpp`).
+
+## The narrator of the heroes' page
+
+ENG 0070F982, in the drawing of the game's own window: half a second after the mouse has come to rest on a statue it asks for a sound (ENG 0067A7A0: what happens, ten numbers) with 9, 0x44, the
+number of the hero and 1; with 9, 0x44, 0, 0 he falls silent. A page that stands in for the window has to do the same (`controller/heroes_screen.cpp`).
+
+## Where a thing is drawn
+
+ENG 0040E9C0 draws the model of a thing for the interface. Fourteen places ask for it: backpack, chests and merchants 005DD026; the thing the pointer carries 0065490B; the bar at the bottom 006E3250 and
+006E3341; the window of what the hero wears 006B7BF9 (records at +0x314: number, two models, sides, type); the blacksmith 006A39E6; sockets 005C0EDC; the master of the arts 006D4AA8 and 006D4B47; the
+figures of the heroes 006F208A and after. The pointer, the bar and the hands keep **models of their own**, made from the type alone: whoever draws something else for one of several things of the same
+type has to ask there for the thing itself (the pointer: `cMouse` +0x64 the picture, +0x20 its models, +0x68 the thing, its number at +4).
+
+## Shadows of the figures
+
+The game's own shadow of a creature is its model pressed flat (ENG 00406FF0: the row of z of the matrix is 0.5 and -0.5, the height of the ground the fourth argument, one more matrix at +0xC), drawn
+through the stencil so that it darkens once. The light of the mod leaves those draws out (`ddrawrhi/device.cpp`, `setup`) and looks for the shadow in the picture (`luce.hlsl`, `faiOmbraSole`).
+
 ## Talks
 
 - **Which one**: +0x245 of the creature (`0x00549920` reads it). At most 0 or above 200000: it has none, and its trade is looked at instead (`0x0052AE92`). `0x0046B480` thiscall on

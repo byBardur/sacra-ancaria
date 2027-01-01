@@ -7,6 +7,122 @@ The whole list, in English: [CHANGELOG.md](CHANGELOG.md).
 
 ## 0.9.8 | 2027-01-01
 
+0.9.8.6
+
+it: L'abilità nuova si sceglie nella scheda | Quando sceglievi un'abilità nuova tornava la scheda del 2004, e spostando il mouse fuori dall'elenco ricompariva la nostra. Adesso le abilità da scegliere stanno al posto delle tue, ognuna con quello che ti darebbe. «Indietro» riporta alle tue.
+en: A new skill is chosen on the hero's sheet | When you chose a new skill, the sheet of 2004 came back, and with the mouse off the list ours appeared again. Now the skills to choose from stand where yours do, each with what it would give you. "Back" returns to yours.
+de: Neue Fertigkeiten wählen Sie im Heldenbogen | Beim Wählen einer neuen Fertigkeit kam der Bogen von 2004 zurück, und sobald die Maus die Liste verließ, erschien wieder unserer. Jetzt stehen die Fertigkeiten zur Auswahl dort, wo sonst Ihre eigenen stehen, jede mit dem, was sie Ihnen bringen würde. „Zurück“ führt wieder zu Ihren eigenen.
+fr: Une nouvelle compétence se choisit sur la fiche du héros | Quand vous choisissiez une nouvelle compétence, la fiche de 2004 revenait, et dès que la souris quittait la liste, la nôtre réapparaissait. Les compétences à choisir sont maintenant à la place des vôtres, chacune avec ce qu'elle vous apporterait. « Retour » ramène aux vôtres.
+es: La habilidad nueva se elige en la ficha | Al elegir una habilidad nueva volvía la ficha de 2004, y con el ratón fuera de la lista reaparecía la nuestra. Ahora las habilidades que puedes elegir están en el lugar de las tuyas, cada una con lo que te daría. «Volver» te lleva de nuevo a las tuyas.
+pl: Nową umiejętność wybierasz na karcie bohatera | Przy wyborze nowej umiejętności wracała karta z 2004 roku, a gdy mysz opuszczała listę, znów pojawiała się nasza. Teraz umiejętności do wyboru są w miejscu twoich, każda z tym, co by ci dała. „Wstecz” wraca do twoich.
+cs: Novou dovednost si vybíráš na kartě hrdiny | Při výběru nové dovednosti se vracela karta z roku 2004, a když myš opustila seznam, objevila se zase naše. Teď jsou dovednosti na výběr na místě těch tvých a u každé vidíš, co by ti dala. „Zpět“ tě vrátí ke tvým.
+ja: 新しいスキルは英雄の画面で選べます | 新しいスキルを選ぶときに2004年の画面に戻り、マウスを一覧の外へ動かすと新しい画面がまた現れていました。今は、選べるスキルが自分のスキルと同じ場所に、得られる効果といっしょに並びます。「戻る」で自分のスキルに戻ります。
+pt: A habilidade nova é escolhida na ficha | Ao escolher uma habilidade nova, voltava a ficha de 2004, e com o mouse fora da lista a nossa aparecia de novo. Agora as habilidades que você pode escolher ficam no lugar das suas, cada uma com o que daria a você. "Voltar" leva de volta às suas.
+
+it: Niente neve dove non ce n'è più | Quando la neve si era sciolta, sotto i piedi continuavano ad alzarsi sbuffi bianchi. Adesso vanno via insieme alla neve che vedi a terra.
+en: No snow where there is none left | When the snow had melted, white puffs still rose from under the feet. Now they go together with the snow you see on the ground.
+de: Kein Schnee, wo keiner mehr liegt | Wenn der Schnee geschmolzen war, stoben unter den Füßen noch immer weiße Wölkchen auf. Jetzt verschwinden sie zusammen mit dem Schnee, den man am Boden sieht.
+fr: Plus de neige là où il n'y en a plus | Une fois la neige fondue, de petits nuages blancs s'élevaient encore sous les pas. Ils disparaissent maintenant avec la neige que l'on voit au sol.
+es: Sin nieve donde ya no queda | Cuando la nieve se había derretido, bajo los pies seguían saliendo nubecillas blancas. Ahora desaparecen junto con la nieve que ves en el suelo.
+pl: Nie ma śniegu tam, gdzie stopniał | Gdy śnieg już stopniał, spod stóp wciąż wzbijały się białe obłoczki. Teraz znikają razem ze śniegiem, który widać na ziemi.
+cs: Žádný sníh tam, kde už není | Když sníh roztál, zpod nohou se pořád zvedaly bílé obláčky. Teď mizí spolu se sněhem, který je vidět na zemi.
+ja: 雪がなくなれば雪煙も出ません | 雪が溶けたあとも、足もとから白い雪煙が上がっていました。今は、地面に見える雪といっしょに消えます。
+pt: Nada de neve onde ela já se foi | Quando a neve já tinha derretido, ainda subiam nuvenzinhas brancas sob os pés. Agora elas somem junto com a neve que se vê no chão.
+
+### Sacra Ancaria
+
+it: Chi è chi | Tieni premuto Alt: anche le persone nuove di città e villaggi hanno un nome sopra la testa, come quelle del 2004: pescatore, fornaio, guardia. | Accanto, un piccolo segno dice che cosa fanno: chi pesca, chi spazza, chi prega, chi aspetta.
+en: Who is who | Hold Alt: the new people of towns and villages have a name over their heads now, too, like those of 2004: fisherman, baker, guard. | A small sign beside it tells what they are doing: fishing, sweeping, praying, waiting.
+de: Wer ist wer | Halten Sie Alt gedrückt: Auch die neuen Leute in Städten und Dörfern haben jetzt einen Namen über dem Kopf, wie die von 2004: Fischer, Bäcker, Wache. | Ein kleines Zeichen daneben zeigt, was sie gerade tun: angeln, fegen, beten, warten.
+fr: Qui est qui | Maintenez Alt : les nouveaux habitants des villes et des villages ont eux aussi un nom au-dessus de la tête, comme ceux de 2004 : pêcheur, boulanger, garde. | À côté, un petit signe montre ce qu'ils font : pêcher, balayer, prier, attendre.
+es: Quién es quién | Mantén pulsado Alt: también la gente nueva de ciudades y aldeas tiene un nombre sobre la cabeza, como la de 2004: pescador, panadero, guardia. | Al lado, un pequeño signo muestra lo que hace: pescar, barrer, rezar, esperar.
+pl: Kto jest kim | Przytrzymaj Alt: nad głowami nowych mieszkańców miast i wiosek też widać teraz podpis, tak jak u tych z 2004 roku: rybak, piekarz, strażnik. | Mały znak obok pokazuje, co robią: łowią ryby, zamiatają, modlą się, czekają.
+cs: Kdo je kdo | Podrž Alt: i noví lidé ve městech a vesnicích mají teď nad hlavou jméno, jako ti z roku 2004: rybář, pekař, strážný. | Malá značka vedle ukazuje, co dělají: rybaří, zametají, modlí se, čekají.
+ja: 誰が誰だかわかります | Altキーを押しているあいだ、町や村の新しい住人にも、2004年からいる人と同じように、漁師、パン職人、衛兵といった名前が頭の上に出ます。 | 横の小さなしるしは、釣り、掃除、祈り、待ち合わせなど、何をしているかを表します。
+pt: Quem é quem | Segure Alt: as pessoas novas das cidades e aldeias também têm agora um nome sobre a cabeça, como as de 2004: pescador, padeiro, guarda. | Ao lado, um pequeno sinal mostra o que elas fazem: pescar, varrer, rezar, esperar.
+
+it: Gli stessi segni su ogni mappa | Mercante, fabbro, maestro d'arme e stalliere hanno lo stesso simbolo sulla mappa tonda, su quella sopra il mondo (Tab) e su quella grande. Quelli nostri, come l'arena e il mercante ambulante, sono piccoli e nello stesso stile. | E restano al loro posto anche dove ingrandisci la mappa col clic.
+en: The same signs on every map | Merchant, blacksmith, master of the combat arts and stable keeper have the same symbol on the round map, on the one over the world (Tab) and on the large one. Ours, such as the arena and the Travelling Merchant, are small and in the same style. | And they stay in their place where you enlarge the map with a click, too.
+de: Dieselben Zeichen auf jeder Karte | Händler, Schmied, Kampfkunstmeister und Pferdehändler haben dasselbe Symbol auf der runden Karte, auf der über der Welt (Tab) und auf der großen. Unsere eigenen, etwa für die Arena und den fahrenden Händler, sind klein und im selben Stil. | Und sie bleiben an ihrem Ort, auch wenn Sie die Karte mit einem Klick vergrößern.
+fr: Les mêmes signes sur chaque carte | Marchand, forgeron, maître d'armes et palefrenier ont le même symbole sur la carte ronde, sur celle par-dessus le monde (Tab) et sur la grande. Les nôtres, comme l'arène et le marchand ambulant, sont petits et du même style. | Et ils restent à leur place là où vous agrandissez la carte d'un clic.
+es: Los mismos signos en cada mapa | Mercader, herrero, maestro de armas y mozo de cuadra tienen el mismo símbolo en el mapa redondo, en el que va sobre el mundo (Tab) y en el grande. Los nuestros, como la arena y el mercader ambulante, son pequeños y del mismo estilo. | Y se quedan en su sitio también donde amplías el mapa con un clic.
+pl: Te same znaki na każdej mapie | Kupiec, kowal, mistrz sztuk walki i stajenny mają ten sam symbol na okrągłej mapie, na mapie nad światem (Tab) i na dużej. Nasze znaki, na przykład areny i wędrownego kupca, są małe i w tym samym stylu. | I zostają na swoim miejscu także tam, gdzie powiększasz mapę kliknięciem.
+cs: Stejné značky na každé mapě | Obchodník, kovář, mistr bojových umění a podkoní mají stejný symbol na kulaté mapě, na mapě přes svět (Tab) i na té velké. Naše vlastní, třeba aréna a potulný kupec, jsou malé a ve stejném stylu. | A zůstávají na svém místě i tam, kde si mapu kliknutím zvětšíš.
+ja: どの地図でも同じしるし | 商人、鍛冶屋、戦技の師範、厩番のしるしが、丸い地図、世界に重ねる地図（Tab）、大きな地図で同じになりました。闘技場や旅の商人など新しいしるしも、小さく、同じ絵柄にそろえました。 | クリックで地図を拡大しても、正しい場所に表示されます。
+pt: Os mesmos sinais em todos os mapas | Mercador, ferreiro, mestre de armas e cavalariço têm o mesmo símbolo no mapa redondo, no que fica sobre o mundo (Tab) e no grande. Os nossos, como a arena e o mercador ambulante, são pequenos e do mesmo estilo. | E ficam no lugar certo também onde você amplia o mapa com um clique.
+
+it: Quanto resta il mercante ambulante | Diceva fino a che ora restava in città, ma nel gioco un orologio non c'è. Adesso dice quanti minuti hai ancora per raggiungerlo.
+en: How much longer the Travelling Merchant stays | It used to say until what hour he was in town, but there is no clock in the game. Now it says how many minutes you still have to get there.
+de: Wie lange der fahrende Händler noch bleibt | Bisher stand da, bis wie viel Uhr er in der Stadt ist, aber im Spiel gibt es keine Uhr. Jetzt steht da, wie viele Minuten Sie noch haben, um hinzukommen.
+fr: Combien de temps reste le marchand ambulant | On lisait jusqu'à quelle heure il restait en ville, mais il n'y a pas d'horloge dans le jeu. On lit maintenant combien de minutes il vous reste pour le rejoindre.
+es: Cuánto se queda el mercader ambulante | Decía hasta qué hora estaba en la ciudad, pero en el juego no hay reloj. Ahora dice cuántos minutos te quedan para llegar.
+pl: Jak długo zostanie wędrowny kupiec | Dotąd było napisane, do której godziny jest w mieście, ale w grze nie ma zegara. Teraz widać, ile minut ci zostało, żeby do niego dotrzeć.
+cs: Jak dlouho potulný kupec zůstane | Dřív tam stálo, do kolika hodin je ve městě, ale ve hře žádné hodiny nejsou. Teď tam je, kolik minut ti zbývá, než odejde.
+ja: 旅の商人があと何分いるか | これまでは何時まで町にいるかを表示していましたが、ゲームの中に時計はありません。今は、会いに行くまであと何分あるかがわかります。
+pt: Quanto tempo o mercador ambulante ainda fica | Antes dizia até que horas ele ficava na cidade, mas no jogo não há relógio. Agora diz quantos minutos você ainda tem para chegar lá.
+
+it: Il tuo eroe si racconta di nuovo | Nella pagina dove scegli il tuo eroe è tornata la voce che racconta ogni classe, com'era nel 2004: basta fermarsi un attimo su un eroe. Dalla 0.9.8.5 non si sentiva più.
+en: Your hero's tale is told again | On the page where you choose your hero, the voice that tells of each class is back, as it was in 2004: just stay with a hero for a moment. Since 0.9.8.5 it was silent.
+de: Die Geschichte Ihres Helden wird wieder erzählt | Auf der Seite, auf der Sie Ihren Helden wählen, ist die Stimme wieder da, die von jeder Klasse erzählt, wie 2004: Bleiben Sie einfach einen Moment bei einem Helden. Seit 0.9.8.5 war sie stumm.
+fr: L'histoire de votre héros est racontée de nouveau | Sur la page où vous choisissez votre héros, la voix qui présente chaque classe est revenue, comme en 2004 : il suffit de s'arrêter un instant sur un héros. Depuis la 0.9.8.5, elle se taisait.
+es: Vuelve la voz que cuenta tu héroe | En la página donde eliges a tu héroe ha vuelto la voz que habla de cada clase, como en 2004: basta con detenerse un momento en un héroe. Desde la 0.9.8.5 no se oía.
+pl: Znów słychać opowieść o bohaterze | Na stronie wyboru bohatera wrócił głos, który opowiada o każdej klasie, tak jak w 2004 roku: wystarczy zatrzymać się na chwilę przy bohaterze. Od wersji 0.9.8.5 milczał.
+cs: Tvůj hrdina má zase svůj příběh | Na stránce, kde si vybíráš hrdinu, je zpátky hlas, který vypráví o každém povolání, jako v roce 2004: stačí u hrdiny chvíli zůstat. Od verze 0.9.8.5 mlčel.
+ja: 英雄の語りがまた聞けます | 英雄を選ぶページで、各クラスを紹介する2004年の語りが戻りました。英雄のところで少し止まるだけで聞こえます。0.9.8.5から聞こえなくなっていました。
+pt: A voz que conta o seu herói voltou | Na página em que você escolhe o herói, voltou a voz que fala de cada classe, como em 2004: basta parar um instante em um herói. Desde a 0.9.8.5 ela estava muda.
+
+it: Canna, borse e roba pescata | Presa col mouse, la canna da pesca sembrava un'altra arma e le borse da sella una pepita: adesso si vedono per quello che sono, anche nella barra in basso. | Gli occhiali rotti e le pepite che pescavi erano nello zaino, ma non si vedevano. Ci sono, anche quelli pescati prima.
+en: Rod, saddlebags and what you fished up | Taken with the mouse, the fishing rod looked like another weapon and the saddlebags like a nugget: now they look like what they are, in the bar at the bottom, too. | The broken glasses and the nuggets you caught were in the backpack, but could not be seen. They are there, those you caught before as well.
+de: Rute, Satteltaschen und was Sie geangelt haben | Mit der Maus genommen sah die Angelrute wie eine andere Waffe aus und die Satteltaschen wie ein Goldklumpen: Jetzt sehen sie aus wie das, was sie sind, auch in der Leiste unten. | Die zerbrochenen Brillen und die Goldklumpen, die Sie geangelt haben, waren im Rucksack, aber nicht zu sehen. Jetzt sieht man sie, auch die von früher.
+fr: Canne, sacoches et ce que vous avez pêché | Prise avec la souris, la canne à pêche ressemblait à une autre arme et les sacoches à une pépite : on les voit maintenant telles qu'elles sont, dans la barre du bas aussi. | Les lunettes cassées et les pépites que vous pêchiez étaient dans le sac à dos, mais invisibles. Elles y sont, même celles d'avant.
+es: Caña, alforjas y lo que pescaste | Al cogerla con el ratón, la caña de pescar parecía otra arma y las alforjas una pepita: ahora se ven como lo que son, también en la barra de abajo. | Las gafas rotas y las pepitas que pescabas estaban en la mochila, pero no se veían. Ahí están, también las de antes.
+pl: Wędka, sakwy i to, co złowisz | Wzięta myszą wędka wyglądała jak inna broń, a sakwy jak bryłka złota: teraz wyglądają jak to, czym są, także na pasku u dołu. | Stłuczone okulary i złowione bryłki złota były w plecaku, ale nie było ich widać. Są tam, także te złowione wcześniej.
+cs: Prut, brašny a co jsi vylovil | Když jsi vzal prut myší, vypadal jako jiná zbraň a brašny jako hrudka zlata: teď vypadají jako to, čím jsou, i v liště dole. | Rozbité brýle a hrudky zlata, které jsi vylovil, byly v batohu, ale nebylo je vidět. Jsou tam, i ty z dřívějška.
+ja: 釣り竿、鞍袋、釣ったもの | マウスで持つと、釣り竿が別の武器に、鞍袋が金塊に見えていました。今は、下のバーでも本来の姿で表示されます。 | 釣った壊れた眼鏡や金塊は、バックパックに入っているのに見えませんでした。前に釣ったものも含めて、ちゃんと見えるようになりました。
+pt: Vara, alforjes e o que você pescou | Pega com o mouse, a vara de pescar parecia outra arma e os alforjes uma pepita: agora aparecem como são, também na barra de baixo. | Os óculos quebrados e as pepitas que você pescava estavam na mochila, mas não dava para vê-los. Estão lá, inclusive os de antes.
+
+it: L'arena è una sfida vera | I combattenti sono di più, e resistono in proporzione ai tuoi colpi: se li abbatti in un attimo, quelli dopo sono più forti. | Il premio è di 10.000 monete, e nessuno lascia più oggetti che non fai in tempo a raccogliere.
+en: The arena is a real challenge | There are more fighters, and they stand as much as your blows ask for: if you fell them in a moment, the next ones are stronger. | The prize is 10,000 gold, and nobody leaves things any more that you have no time to pick up.
+de: Die Arena ist eine echte Herausforderung | Es sind mehr Kämpfer, und sie halten so viel aus, wie Ihre Schläge verlangen: Wenn Sie sie im Nu fällen, sind die nächsten stärker. | Der Preis beträgt 10.000 Gold, und niemand lässt mehr Dinge fallen, die Sie nicht mehr aufheben können.
+fr: L'arène est un vrai défi | Les combattants sont plus nombreux et résistent à la mesure de vos coups : si vous les abattez en un instant, les suivants sont plus forts. | Le prix est de 10 000 pièces d'or, et personne ne laisse plus d'objets que vous n'avez pas le temps de ramasser.
+es: La arena es un desafío de verdad | Hay más luchadores, y aguantan en proporción a tus golpes: si los derribas en un instante, los siguientes son más fuertes. | El premio es de 10.000 de oro, y ya nadie deja objetos que no te da tiempo a recoger.
+pl: Arena to prawdziwe wyzwanie | Walczących jest więcej i wytrzymują tyle, na ile zasługują twoje ciosy: jeśli powalisz ich w mgnieniu oka, następni będą silniejsi. | Nagroda to 10 000 sztuk złota, a nikt nie zostawia już rzeczy, których nie zdążysz podnieść.
+cs: Aréna je opravdová výzva | Bojovníků je víc a vydrží tolik, kolik si tvé rány žádají: když je srazíš během chvilky, další jsou silnější. | Cena je 10 000 zlatých a nikdo už nenechává věci, které nestihneš sebrat.
+ja: 闘技場が本当の挑戦に | 相手の数が増え、あなたの一撃の強さに見合うだけ持ちこたえます。一瞬で倒せば、次の相手はもっと手ごわくなります。 | 賞金は金貨10,000枚です。拾う暇のない品物を落とすこともなくなりました。
+pt: A arena é um desafio de verdade | Há mais lutadores, e eles aguentam na medida dos seus golpes: se você os derruba num instante, os próximos são mais fortes. | O prêmio é de 10.000 de ouro, e ninguém mais deixa itens que você não tem tempo de pegar.
+
+it: La cavalcatura cresce con calma | Saliva di livello troppo in fretta: in mezz'ora correva già l'8% in più. Adesso le serve molta più strada. | I livelli che ha già restano suoi.
+en: Your mount grows at its own pace | It gained levels too quickly: after half an hour it already ran 8% faster. Now it needs a much longer way for each of them. | The levels it has already are still its own.
+de: Ihr Reittier wächst in Ruhe | Es stieg zu schnell auf: Nach einer halben Stunde lief es schon 8 % schneller. Jetzt braucht es für jede Stufe einen viel längeren Weg. | Die Stufen, die es schon hat, behält es.
+fr: Votre monture progresse à son rythme | Elle montait de niveau trop vite : au bout d'une demi-heure, elle courait déjà 8 % plus vite. Il lui faut maintenant bien plus de chemin. | Les niveaux qu'elle a déjà lui restent.
+es: Tu montura crece con calma | Subía de nivel demasiado deprisa: en media hora ya corría un 8 % más. Ahora necesita mucho más camino. | Los niveles que ya tiene se los queda.
+pl: Wierzchowiec rozwija się spokojniej | Zdobywał poziomy za szybko: po pół godzinie biegał już o 8% szybciej. Teraz potrzebuje na każdy z nich znacznie dłuższej drogi. | Poziomy, które już ma, zachowuje.
+cs: Zvíře roste pomaleji | Úrovně získávalo příliš rychle: za půl hodiny běželo už o 8 % rychleji. Teď na každou potřebuje mnohem delší cestu. | Úrovně, které už má, mu zůstanou.
+ja: 乗騎はゆっくり成長します | レベルの上がり方が早すぎて、30分で8%も速くなっていました。今は、ひとつ上がるまでにずっと長い道のりが必要です。 | すでに得たレベルはそのままです。
+pt: A montaria cresce com calma | Ela subia de nível rápido demais: em meia hora já corria 8% mais. Agora precisa de muito mais estrada. | Os níveis que ela já tem continuam dela.
+
+it: Ogni scritta nel suo riquadro | L'annuncio di un evento esce dove hai messo «Boss ed eventi» col tasto K, e non più sempre verso il centro. E non si copre più coi messaggi del gioco.
+en: Every announcement in its own place | The news of an event comes where you have put "Bosses and events" with the K key, and no longer always near the middle. And the game's own messages no longer cover it.
+de: Jede Meldung an ihrem Platz | Die Nachricht von einem Ereignis erscheint dort, wo Sie mit der Taste K „Bosse und Ereignisse“ hingelegt haben, und nicht mehr immer nahe der Mitte. Und die Meldungen des Spiels verdecken sie nicht mehr.
+fr: Chaque annonce à sa place | L'annonce d'un événement apparaît là où vous avez placé « Boss et événements » avec la touche K, et non plus toujours vers le centre. Et les messages du jeu ne la recouvrent plus.
+es: Cada aviso en su sitio | El anuncio de un evento sale donde has puesto «Jefes y eventos» con la tecla K, y ya no siempre hacia el centro. Y los mensajes del juego ya no lo tapan.
+pl: Każdy komunikat na swoim miejscu | Wiadomość o wydarzeniu pojawia się tam, gdzie klawiszem K umieścisz „Bossowie i wydarzenia”, a nie zawsze blisko środka. I nie zasłaniają jej już komunikaty gry.
+cs: Každá zpráva na svém místě | Zpráva o události se objeví tam, kam klávesou K dáš „Bossové a události“, a ne pořád blízko středu. A zprávy hry ji už nepřekrývají.
+ja: お知らせは決めた場所に | 出来事のお知らせは、いつも中央寄りではなく、Kキーで置いた「ボスとイベント」の場所に出ます。ゲームのメッセージと重なることもなくなりました。
+pt: Cada aviso no seu lugar | O anúncio de um evento aparece onde você colocou «Chefes e eventos» com a tecla K, e não mais sempre perto do centro. E as mensagens do jogo não o cobrem mais.
+
+it: Perché in «Novità» non si clicca | In Sacra Ancaria le novità sono sempre tutte accese. Adesso la pagina lo dice, e dice dove si scelgono una per una: in Sacra Ancaria MOD.
+en: Why "What's new" cannot be clicked | In Sacra Ancaria all that is new is always on. Now the page says so, and says where you choose each of them: in Sacra Ancaria MOD.
+de: Warum man bei „Neues“ nichts anklicken kann | In Sacra Ancaria ist alles Neue immer eingeschaltet. Jetzt sagt die Seite das auch, und wo man jedes Stück einzeln wählt: in Sacra Ancaria MOD.
+fr: Pourquoi on ne peut rien cocher dans « Nouveautés » | Dans Sacra Ancaria, toutes les nouveautés sont toujours actives. La page le dit maintenant, et dit où on les choisit une par une : dans Sacra Ancaria MOD.
+es: Por qué en «Novedades» no se puede marcar nada | En Sacra Ancaria todas las novedades están siempre activas. Ahora la página lo dice, y dice dónde se eligen una por una: en Sacra Ancaria MOD.
+pl: Dlaczego w „Nowościach” nie da się nic zaznaczyć | W Sacra Ancaria wszystkie nowości są zawsze włączone. Teraz strona o tym mówi i podaje, gdzie wybiera się każdą z osobna: w Sacra Ancaria MOD.
+cs: Proč se v „Novinkách“ nedá nic zaškrtnout | V Sacra Ancaria jsou všechny novinky vždy zapnuté. Stránka to teď říká, a také kde se vybírají jednu po druhé: v Sacra Ancaria MOD.
+ja: 「新要素」がクリックできない理由 | Sacra Ancariaでは、新要素は常にすべて有効です。ページにそのことと、一つずつ選べるのはSacra Ancaria MODであることを書きました。
+pt: Por que não dá para clicar em «Novidades» | Em Sacra Ancaria todas as novidades estão sempre ligadas. Agora a página diz isso, e diz onde se escolhe cada uma: em Sacra Ancaria MOD.
+
+## 0.9.8 | 2027-01-01
+
 0.9.8.5
 
 it: Muoviti coi tasti | Nelle Opzioni scegli come muovere il tuo eroe: col mouse, con W A S D o con le frecce. Tieni premuto il clic e continua a colpire verso il puntatore finché non lasci. | All'inizio resta tutto com'era: decidi tu.
