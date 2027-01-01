@@ -20,7 +20,7 @@ namespace Panels
         CastSpeed, TheseRecharge, TheseSpeed, TrapDamage, SunDamage, Buying, Stock, Saddle, HorseLevel, DisarmStrong, DisarmWeak, ForgeLevel, ForgeCost, ForgeNext,
         // the arts
         HaveRune, IfRead, IfSocketed, OneRune, TwoRunes, ThreeRunes, Recharge, Also, AttackDefense, AllResistances, RuneKnown, FreeSockets, NoRuneKnown, RuneUnknown, NoRuneUnknown,
-        ImprovedBy, FitsCombo,
+        ImprovedBy, FitsCombo, KeyHere,
         // the book
         YourSkills, InBattle, NextPoint, CurveBends, YourRune, ReadIt, ReadLearns, SocketIt,
         // the smith, the combos and their master, the horses

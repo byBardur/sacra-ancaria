@@ -31,6 +31,7 @@ using namespace Creatures;
 namespace
 {
     constexpr double kAfter = 240.0;            // of the game's minutes: ten of play
+    constexpr double kRelief = 36.0;            // ... a minute and a half: a soldier's, as long as they fight for the town
     constexpr double kSettles = 6.0;            // seconds a part of the world is there before anybody is missed
     constexpr float kHomeIs = 1.6f;             // tiles between the place of the script and the home of who came of it
     constexpr int kSector = 64;                 // tiles; the game has the nine around the hero
@@ -43,13 +44,17 @@ namespace
         uint32_t type = 0;
         bool begins = false;                    // it stands in the function Sector...Init, not in ...Enter
         bool first = false;                     // ... or among what every game begins with
+        bool soldier = false;
         std::vector<uint8_t> line;
+        size_t placeAt = 0, exactAt = 0;        // in it: the tile, and the place in units of the world; 0: it has none
+        std::array<uint8_t, 13> home{};         // of the one who stood here last
 
         bool seen = false;                      // alive, since the game was started
         double fell = -1.0;                     // the game's minute; less than 0: nobody saw it
         double made = -1.0;                     // seconds: when the last one was made here
         bool never = false;                     // whoever was made was not found again: better nobody than a crowd
         bool here = false;
+        uint32_t body = 0;                      // who lies there dead, and has been counted
     };
 
     struct
@@ -96,6 +101,7 @@ namespace
         bool whole = false;                     // nothing in it is unknown here
         bool soldier = false, lives = false, foe = false, exact = false, placed = false, named = false, friendly = false;
         int column = 0, row = 0, group = 0;
+        size_t placeAt = 0, exactAt = 0;
         uint32_t type = 0;
         std::string at, name;                   // a place by its name; a name of its own
         std::vector<int32_t> numbers;
@@ -140,6 +146,7 @@ namespace
                     s.column = static_cast<int>(word(b, at));
                     s.row = static_cast<int>(word(b, at + 4));
                     s.placed = true;
+                    s.placeAt = at;
                     at += 12;
                 }
                 break;
@@ -156,6 +163,7 @@ namespace
                 break;
             case 32:                            // the place in units of the world
                 s.exact = true;
+                s.exactAt = at;
                 at += 12;
                 break;
             case GameScript::Enemy:
@@ -191,6 +199,9 @@ namespace
         p.type = s.type;
         p.begins = begins;
         p.first = first;
+        p.soldier = s.soldier;
+        p.placeAt = s.placeAt > at ? s.placeAt - at : 0;
+        p.exactAt = s.exactAt > at ? s.exactAt - at : 0;
         p.line.assign(from.begin() + static_cast<ptrdiff_t>(at), from.begin() + static_cast<ptrdiff_t>(at + size));
         g.of[key(p.column / kSector, p.row / kSector)].push_back(g.posts.size());
         g.posts.push_back(std::move(p));
@@ -294,6 +305,33 @@ namespace
 
     // ---- Who is there
 
+    // Somebody new for that post. He may begin at another tile: his home is the post, and when they have fought he goes there.
+    bool comes(const Post& p, int column, int row)
+    {
+        if (column == p.column && row == p.row)
+        {
+            return GameScript::run(p.line);
+        }
+        std::vector<uint8_t> line = p.line;
+        const auto write = [&line](size_t where, int32_t value) { std::memcpy(line.data() + where, &value, sizeof(value)); };
+        write(p.placeAt, column);
+        write(p.placeAt + 4, row);
+        if (p.exactAt)
+        {
+            write(p.exactAt, static_cast<int32_t>((static_cast<float>(column) + 0.5f) * kTile));
+            write(p.exactAt + 4, static_cast<int32_t>((static_cast<float>(row) + 0.5f) * kTile));
+        }
+        const bool done = GameScript::run(line);
+        cObject* const o = made(p.type, static_cast<float>(column) + 0.5f, static_cast<float>(row) + 0.5f, nullptr);
+        cCreature* const c = o ? o->asCreature() : nullptr;
+        if (!done || !c || dead(c))
+        {
+            return false;
+        }
+        std::memcpy(reinterpret_cast<uint8_t*>(c) + kHome, p.home.data(), p.home.size());
+        return true;
+    }
+
     void look(const cCreature* hero, double clock, double now)
     {
         const int column = static_cast<int>(static_cast<float>(hero->x) / kTile) / kSector, row = static_cast<int>(static_cast<float>(hero->y) / kTile) / kSector;
@@ -354,15 +392,17 @@ namespace
             }
             if (dead(c))
             {
-                if (best->fell < 0.0)
+                if (best->fell < 0.0 && best->body != c->id)
                 {
                     best->fell = clock;
+                    best->body = c->id;
                     LOG("Garrison: the one at {} {} fell, type {}, level {}", best->column, best->row, best->type, at<uint16_t>(c, kLevel));
                 }
                 return;
             }
             farthest = std::max(farthest, least);
             best->here = best->seen = true;
+            std::memcpy(best->home.data(), reinterpret_cast<const uint8_t*>(c) + kHome, best->home.size());
             best->fell = -1.0;
             best->made = -1.0;
             ++alive;
@@ -387,20 +427,25 @@ namespace
             }
             // Another savegame has another time.
             p->fell = p->fell < 0.0 && p->seen ? clock : std::min(p->fell, clock);
-            if (p->fell >= 0.0 && clock - p->fell < (Config::debug.guardsTime > 0 ? Config::debug.guardsTime : kAfter))
+            // While they fight for the town only soldiers come after those who fell, and they come soon.
+            const float c = static_cast<float>(p->column) + 0.5f, r = static_cast<float>(p->row) + 0.5f;
+            const bool fight = raid.stage == Invasions::Stage::Fight && std::hypot(c - static_cast<float>(raid.column), r - static_cast<float>(raid.row)) < 110.0f;
+            if (p->fell >= 0.0 && clock - p->fell < (Config::debug.guardsTime > 0 ? Config::debug.guardsTime : fight ? kRelief : kAfter))
             {
                 continue;
             }
-            const float c = static_cast<float>(p->column) + 0.5f, r = static_cast<float>(p->row) + 0.5f;
-            if (made > 1 || inSight(c, r, hero, 500.0) || (raid.stage == Invasions::Stage::Fight && std::hypot(c - static_cast<float>(raid.column), r - static_cast<float>(raid.row)) < 110.0f))
+            // Nobody comes out of thin air before the hero's eyes: for who fell there, as long as they fight, another one runs into the town from where he doesn't see.
+            int fromColumn = p->column, fromRow = p->row;
+            if (made > 1 || (fight && !p->soldier) || (inSight(c, r, hero, 500.0) && !(fight && p->seen && p->placeAt && Invasions::wayIn(hero, fromColumn, fromRow))))
             {
                 continue;
             }
             ++made;
             ++g.came;
-            const bool done = GameScript::run(p->line);
+            const bool done = comes(*p, fromColumn, fromRow);
             p->made = now;
-            LOG("Garrison: somebody new at {} {}, type {}, {}{}", p->column, p->row, p->type, p->fell < 0.0 ? "missed" : "the other fell", done ? "" : ": the scripts refused");
+            LOG("Garrison: somebody new at {} {}, type {}, {}, he comes in at {} {}{}", p->column, p->row, p->type, p->fell < 0.0 ? "missed" : "the other fell", fromColumn, fromRow,
+                done ? "" : ": the scripts refused");
         }
         // Only what is new: a town in peace has nothing to tell.
         static std::array<size_t, 3> s_told{};

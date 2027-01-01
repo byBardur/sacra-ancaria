@@ -7,6 +7,7 @@
 #include "game/caravan.h"
 #include "game/doors.h"
 #include "game/files.h"
+#include "game/happenings.h"
 #include "game/language.h"
 #include "game/script.h"
 #include "game/steeds.h"
@@ -19,7 +20,6 @@
 #include "settings/config/render.h"
 #include "settings/config/ui.h"
 #include "sig.h"
-#include "ui/note.h"
 #include "ui/sheets.h"
 
 #include <algorithm>
@@ -42,7 +42,6 @@ namespace
     constexpr size_t kAmong = 5;                // one of the nearest so many
     constexpr float kOnIt = 2.6f;               // tiles from the cross
     constexpr double kDigs = 0.9;               // seconds until the chest is there
-    constexpr float kStays = 4.5f;              // seconds a line can be read: he may be in a fight
     constexpr uint32_t kChest = 5201;
     constexpr size_t kLevel = 0x3FE;            // of the hero
     constexpr size_t kSpot = 0x18;              // of a thing: where it lies
@@ -53,17 +52,17 @@ namespace
     constexpr uint32_t kPaper = 7107, kEarth = 2112;        // sound.pak: a page is turned; a dwarf digs himself in
 
     constexpr const char* kFound[kLanguages][2] = {
-        {"There was a drawing among the spoils.", "It lies beside your map of the world."},
-        {"Fra il bottino c'era un disegno.", "È accanto alla mappa del mondo."},
-        {"Bei der Beute lag eine Zeichnung.", "Sie liegt neben deiner Weltkarte."},
-        {"Il y avait un dessin dans le butin.", "Il est à côté de votre carte du monde."},
-        {"Entre el botín había un dibujo.", "Está junto al mapa del mundo."},
-        {"Wśród łupów był rysunek.", "Leży obok mapy świata."},
-        {"A zsákmány között volt egy rajz.", "A világtérkép mellett találod."},
-        {"Среди добычи нашёлся рисунок.", "Он лежит рядом с картой мира."},
-        {"Mezi kořistí byla kresba.", "Leží vedle mapy světa."},
-        {"Havia um desenho no meio do saque.", "Está ao lado do mapa do mundo."},
-        {"戦利品の中に一枚の絵があった。", "世界地図のそばに置かれている。"},
+        {"A treasure map!", "It was among the spoils. You find it beside your map of the world."},
+        {"Una mappa del tesoro!", "Era nel bottino: la trovi accanto alla mappa del mondo."},
+        {"Eine Schatzkarte!", "Sie lag bei der Beute. Du findest sie neben deiner Weltkarte."},
+        {"Une carte au trésor !", "Elle était dans le butin : elle est à côté de votre carte du monde."},
+        {"¡Un mapa del tesoro!", "Estaba en el botín: lo encuentras junto al mapa del mundo."},
+        {"Mapa skarbu!", "Była wśród łupów. Znajdziesz ją obok mapy świata."},
+        {"Egy kincses térkép!", "A zsákmány között volt, a világtérkép mellett találod."},
+        {"Карта сокровищ!", "Она была среди добычи. Ищите её рядом с картой мира."},
+        {"Mapa pokladu!", "Byla mezi kořistí. Najdeš ji vedle mapy světa."},
+        {"Um mapa do tesouro!", "Estava no meio do saque. Você o encontra ao lado do mapa do mundo."},
+        {"宝の地図だ！", "戦利品の中にあった。世界地図のそばに置かれている。"},
     };
     constexpr const char* kPlace[kLanguages][3] = {
         {"This is the place on the drawing.", "There is a chest under the loose earth.", "There is a chest under the loose earth, and another drawing on its lid."},
@@ -428,7 +427,7 @@ void Treasures::frame()
         {
             unearth(g.digs, hero, column, row);
             const bool more = chance() < kAnother && give(another(column, row));
-            Note::show(kPlace[language()][0], kPlace[language()][more ? 2 : 1], kStays);
+            Happenings::announce(Happenings::wide(kPlace[language()][0]), kPlace[language()][more ? 2 : 1]);
             g.digs = -1;
         }
         return;
@@ -467,7 +466,8 @@ void Treasures::frame()
             if (chance() < (Config::debug.sheets < 0 ? 1.0f : g.given ? kChance : kFirst) && give(another(column, row)))
             {
                 Sounds::play(kPaper, 1.0f, 0.7f);
-                Note::show(kFound[language()][0], kFound[language()][1], kStays);
+                // Among the news, one after the other: a note would be gone with the next one, and a fight has many.
+                Happenings::announce(Happenings::wide(kFound[language()][0]), kFound[language()][1]);
                 break;
             }
         }

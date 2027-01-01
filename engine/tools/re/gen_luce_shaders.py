@@ -30,6 +30,10 @@ def main():
     jobs.append(('LuceArrayPS', 'ff.hlsl', 'ps_6_0', 'psLuce', ['LUCE=1', 'BINDLESS=1', 'GROUND_ARRAY=1']))
     jobs.append(('LuceMovesPS', 'ff.hlsl', 'ps_6_0', 'psLuce', ['LUCE=1', 'BINDLESS=1', 'MOVES=1']))
     jobs.append(('LuceHiddenPS', 'ff.hlsl', 'ps_6_0', 'psHidden', ['LUCE=1', 'BINDLESS=1', 'HIDDEN=1']))
+    shade = ['LUCE=1', 'SKIN_STREAM=1']
+    jobs.append(('LuceShadeVS', 'ff.hlsl', 'vs_6_0', 'vsMain', shade + ['SHADE=1']))
+    jobs.append(('LuceShadePS', 'ff.hlsl', 'ps_6_0', 'psShade', shade + ['BINDLESS=1', 'SHADE=1']))
+    jobs.append(('LuceTouchPS', 'ff.hlsl', 'ps_6_0', 'psShade', shade + ['BINDLESS=1', 'SHADE=2']))
     jobs.append(('LuceGroundVS', 'ff.hlsl', 'vs_6_0', 'vsMain', ['GROUND_ONEPASS=1', 'GROUND_WALL=1']))
     jobs.append(('LuceGroundPS', 'ff.hlsl', 'ps_6_0', 'psGround', ['BINDLESS=1', 'GROUND_ONEPASS=1', 'GROUND_ARRAY=1', 'GROUND_WALL=1']))
     jobs.append(('LuceGroundLayerVS', 'ff.hlsl', 'vs_6_0', 'vsMain', ['GROUND_STEEP=1', 'GROUND_WALL=1']))

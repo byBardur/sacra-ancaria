@@ -54,6 +54,10 @@ namespace Bestiary
         int beast = -1, rank = 0;
     };
     bool news(News& out);
+    // Whether its page has something he hasn't looked at yet: the first of a kind, or another rank. Kept in the savegame; what a hero from before that knows
+    // already isn't new to him. Either thread: what he has looked at is written down with the next frame of the world.
+    bool fresh(int beast);
+    void looked(int beast);
     // Another number whenever one of the tallies has changed.
     uint32_t version();
 }

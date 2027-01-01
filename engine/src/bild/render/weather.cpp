@@ -1,11 +1,8 @@
 // The weather by a key (weather.h).
 #include "pch.h"
 #include "render/weather.h"
-#include "game/files.h"
 #include "log.h"
-#include "mem.h"
 #include "settings/config/render.h"
-#include "sig.h"
 #include "ui/note.h"
 
 #include <algorithm>
@@ -56,25 +53,9 @@ namespace
         float share = 0.0f;             // how much of what is shown was asked for, 0..1; the rest is the game's
         float side = 1.0f;              // where a storm of ours blows to
         Sky mine, shown;                // what was asked for, as far as it has come; what the last frame showed
+        Sky own;                        // what Ancaria's calendar has here, as far as it has come
         Weather::Place place;
     } g;
-
-    // The game's calendar (cWorldView::showWorld, ENG 00625290). For rain, fog and snow a float each: the moment, in milliseconds of its clock, when it begins or is over.
-    // Then it draws the next one, from the times and the strength in the table of the land the hero is in, and sends the sky what is to come: 0 when it is over.
-    struct Turn
-    {
-        const char* name;
-        size_t comes;           // of WorldState: how hard it is to come down
-        uintptr_t at = 0;
-        float known = 0.0f;
-    } g_turns[] = {{"rain", 0x20}, {"fog", 0x178}, {"snow", 0x9158}};
-    uintptr_t g_timer = 0;
-    const Sig::Entry kSigs[] = {
-        {"the game's next rain", "D9 15 ?? ?? ?? ?? D8 0D ?? ?? ?? ?? 83 EC 08 DD 1C 24 68 ?? ?? ?? ?? E8 ?? ?? ?? ?? 83 C4 0C 8B 6C 24 20 83 C6 1C", 2, Sig::Take::Abs32, &g_turns[0].at},
-        {"the game's next fog", "D9 1D ?? ?? ?? ?? E8 ?? ?? ?? ?? 8B 50 10 D1 EA 80 E2 01 88 54 24 1B", 2, Sig::Take::Abs32, &g_turns[1].at},
-        {"the game's next snow", "89 9C 24 80 00 00 00 DF 6C 24 7C D8 44 24 14 D9 1D", 17, Sig::Take::Abs32, &g_turns[2].at},
-        {"the game's timer (weather)", "A1 ?? ?? ?? ?? 53 33 DB 3B C3 0F 85 ?? ?? ?? ?? 56 6A 60 E8 ?? ?? ?? ?? 8B F0 83 C4 04 3B F3", 1, Sig::Take::Abs32, &g_timer},
-    };
 
     float toward(float x, float to, float most) { return x + std::clamp(to - x, -most, most); }
     float between(float a, float b, float t) { return a + (b - a) * t; }
@@ -82,6 +63,72 @@ namespace
     {
         const float t = std::clamp((x - from) / (to - from), 0.0f, 1.0f);
         return t * t * (3.0f - 2.0f * t);
+    }
+
+    // Ancaria's own calendar. A day of the game's is an hour of play. In each half of it there is one rain, in the first or the second of its quarters, one in four
+    // a thunderstorm; the other quarter has a fog or nothing. Within its quarter each comes when it likes, five minutes of play from the next at least: so
+    // it rains twice in an hour, and nobody waits for more than forty minutes.
+    constexpr float kPart = 360.0f;     // minutes of the game's clock
+    enum class Has { Nothing, Rain, Storm, Fog };
+
+    float roll(int part, uint32_t what)     // 0..1, always the same for the same part
+    {
+        uint32_t h = static_cast<uint32_t>(part) * 2654435761u + what * 1013904223u;
+        h = (h ^ (h >> 16)) * 2246822519u;
+        h = (h ^ (h >> 13)) * 3266489917u;
+        return static_cast<float>((h ^ (h >> 16)) & 0xFFFF) / 65535.0f;
+    }
+
+    Has has(int part)
+    {
+        if (part < 2)
+        {
+            return Has::Nothing;                // a new game starts on a fine morning
+        }
+        const int half = part >> 1;
+        if ((part & 1) == (roll(half, 7) < 0.5f ? 0 : 1))
+        {
+            return roll(half, 8) < 0.25f ? Has::Storm : Has::Rain;
+        }
+        return roll(half, 9) < ((half & 1) == 0 ? 0.5f : 0.3f) ? Has::Fog : Has::Nothing;       // more of them at night and in the morning
+    }
+
+    // `t`: minutes since the part began; a mist may hang over its end.
+    Sky within(int part, float t)
+    {
+        const Has h = has(part);
+        const float lasts = h == Has::Storm ? 95.0f + 45.0f * roll(part, 2) : h == Has::Fog ? 130.0f + 100.0f * roll(part, 2) : 115.0f + 85.0f * roll(part, 2);
+        const float s = t - 60.0f - roll(part, 3) * (kPart - 120.0f - lasts), is = smooth(0.0f, 16.0f, s) * (1.0f - smooth(lasts - 24.0f, lasts, s));
+        Sky sky;
+        // Where it is cold the sky has always something to let go: in the parts that are fine elsewhere, a few flakes.
+        const float waves = 0.07f * std::sin(s / 11.0f) + 0.05f * std::sin(s / 4.3f + 2.0f);
+        switch (h)
+        {
+        case Has::Nothing: sky.snow = is * (0.30f + waves); break;
+        case Has::Rain:
+            sky.rain = is * std::clamp(0.40f + 0.26f * roll(part, 4) + waves, 0.28f, 0.70f);       // the game's are from 0.5 to 1; from 0.74 on it pours (storm.cpp)
+            sky.snow = is * std::min(0.45f + 0.30f * roll(part, 4) + waves, 1.0f);
+            break;
+        case Has::Storm:
+            // It begins as any other, grows black in its middle, and ends in a drizzle.
+            sky.rain = is * (0.44f + waves + 0.50f * smooth(0.12f, 0.30f, s / lasts) * (1.0f - smooth(0.68f, 0.88f, s / lasts)));
+            sky.snow = is * 0.95f;
+            break;
+        case Has::Fog: sky.fog = smooth(0.0f, 40.0f, s) * (1.0f - smooth(lasts - 45.0f, lasts, s)) * (0.45f + 0.30f * roll(part, 4)); break;
+        }
+        // After some of the rains, and while they come to an end, the wet ground steams.
+        if ((h == Has::Rain || h == Has::Storm) && roll(part, 5) < 0.45f)
+        {
+            sky.fog = (0.20f + 0.14f * roll(part, 6)) * smooth(0.55f * lasts, 0.9f * lasts, s) * (1.0f - smooth(lasts + 20.0f, lasts + 75.0f, s));
+        }
+        return sky;
+    }
+
+    // What of that there is in this land.
+    Sky here(const Sky& all, const Weather::Place& place)
+    {
+        const float wet = smooth(0.15f, 0.65f, place.rains), white = smooth(0.35f, 0.65f, place.painted);
+        return {all.rain * wet * (1.0f - white), all.fog * wet, all.snow * white, all.wind};
     }
 
     // What there is to be of it here. Snow that no land takes leaves the game's weather as it is; where the ground is painted white, up north, the rain
@@ -137,53 +184,29 @@ void Weather::next(bool lit, int language)
     LOG("Weather: {} by its key", kInTheLog[kind]);
 }
 
-void Weather::install()
+Weather::Sky Weather::at(int day, float minutes)
 {
-    if (Sig::resolve(kSigs) != 0)
-    {
-        g_timer = 0;
-        LOG("Weather: the game's calendar was not found, it stays as it is");
-    }
+    const int quarter = static_cast<int>(std::floor(minutes / kPart)), part = day * 4 + quarter;
+    const float since = minutes - static_cast<float>(quarter) * kPart;
+    const Sky one = within(part, since), before = within(part - 1, since + kPart);
+    return {std::max(one.rain, before.rain), std::max(one.fog, before.fog), std::max(one.snow, before.snow), 0.0f};
 }
 
-void Weather::hasten(const uint8_t* state)
+Weather::Sky Weather::now(const Sky& game, const Place& place, double minute, float passed, bool anew, bool ours)
 {
-    constexpr float kPart = 0.6f;
-    const uint8_t* const timer = g_timer && state ? *reinterpret_cast<const uint8_t* const*>(g_timer) : nullptr;
-    if (!timer)
-    {
-        return;
-    }
-    const int64_t ticks = Mem::field<int64_t>(timer, 0x10), second = Mem::field<int64_t>(timer, 0x20);
-    const double now = second > 0 ? static_cast<double>(ticks) * 1000.0 / static_cast<double>(second) : 0.0;
-    const bool sooner = Config::render.storms && GameFiles::newAncaria();
-    for (Turn& t : g_turns)
-    {
-        float& next = *reinterpret_cast<float*>(t.at);
-        if (next == t.known)
-        {
-            continue;
-        }
-        const double waits = next - now;
-        const int32_t comes = Mem::field<int32_t>(state, t.comes);
-        const bool pause = comes == 0 && waits > 1000.0 && waits < 1.0e8;
-        if (pause && sooner)
-        {
-            next = static_cast<float>(now + waits * kPart);
-        }
-        if (t.known != 0.0f || pause)
-        {
-            LOG("Weather: {} {} for {:.0f} s{}", t.name, comes ? "comes down" : "stays away", 0.001 * waits, pause && sooner ? std::format(", {:.0f} of them", 0.001 * waits * kPart) : "");
-        }
-        t.known = next;
-    }
-}
-
-Weather::Sky Weather::now(const Sky& game, const Place& place, float passed, bool anew)
-{
+    constexpr double kDay = 1440.0;
     g.place = place;
-    const Sky to = wanted(game, place);
     passed = std::clamp(passed, 0.0f, 0.25f);
+    Sky natural = game;
+    if (ours)
+    {
+        const double day = std::floor(minute / kDay);
+        const Sky due = here(at(static_cast<int>(day), static_cast<float>(minute - day * kDay)), place);
+        // On the way from a dry land into a wet one it comes as fast as by the key, not at once.
+        g.own = anew ? due : Sky{toward(g.own.rain, due.rain, passed * kComes), toward(g.own.fog, due.fog, passed * kComes), toward(g.own.snow, due.snow, passed * kComes)};
+        natural = {g.own.rain, g.own.fog, g.own.snow, game.wind};
+    }
+    const Sky to = wanted(natural, place);
     if (anew)
     {
         g.mine = to;
@@ -199,6 +222,7 @@ Weather::Sky Weather::now(const Sky& game, const Place& place, float passed, boo
             toward(g.mine.wind, to.wind, passed * kTurns)};
     }
     const float t = smooth(0.0f, 1.0f, g.share);
-    g.shown = {between(game.rain, g.mine.rain, t), between(game.fog, g.mine.fog, t), between(game.snow, g.mine.snow, t), between(game.wind, g.mine.wind, t)};
+    g.shown = {between(natural.rain, g.mine.rain, t), between(natural.fog, g.mine.fog, t), between(natural.snow, g.mine.snow, t),
+        between(natural.wind, g.mine.wind, t)};
     return g.shown;
 }

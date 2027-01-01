@@ -48,11 +48,17 @@ namespace
         constexpr float eps = 0.02f;
         auto isWhole = [](float v) { return std::fabs(v - std::round(v)) < eps; };
         float lo = std::min(e0, e1), hi = std::max(e0, e1);
-        // The game's UI image records reach half a texel past the image (FUN_00761580: u1 = (x1 + 0.5) / 256).
-        if (!exact && isWhole(lo) && isWhole(hi - 0.5f) && hi - lo > 1.0f)
+        // The game's UI image records reach half a texel past the image (FUN_00761580: u1 = (x1 + 0.5) / 256), whatever the sheet's size: in one
+        // drawn at twice the game's, as Ancaria's are, that is a whole texel of the next image, and it showed as a thin line where two pieces meet.
+        const float grid = std::max(size / 256.0f, 1.0f);
+        for (const float unit : {1.0f, grid})
         {
-            (e1 > e0 ? e1 : e0) -= 0.5f;
-            hi -= 0.5f;
+            if (!exact && isWhole(lo / unit) && isWhole(hi / unit - 0.5f) && hi - lo > unit)
+            {
+                (e1 > e0 ? e1 : e0) -= 0.5f * unit;
+                hi -= 0.5f * unit;
+                break;
+            }
         }
         // Pixels lie on whole coordinates (Direct3D 7/9) and are covered from p0 up to, not including, p1.
         const float c0 = std::ceil(p0), c1 = std::ceil(p1) - 1.0f;

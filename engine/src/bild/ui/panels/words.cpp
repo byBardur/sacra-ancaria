@@ -169,6 +169,11 @@ namespace Panels
                 L"Melhora com: %1", L"強化する能力：%1"},
             {L"Goes into a combo.", L"Può andare in una combo.", L"Passt in eine Combo.", L"Peut entrer dans un combo.", L"Puede entrar en un combo.", L"Pasuje do układu.",
                 L"Kombóba tehető.", L"Подходит для комбо.", L"Lze vložit do kombinace.", L"Pode entrar numa combinação.", L"コンボに入れられる。"},
+            {L"Press F1 to F4 here: in the game that key picks it.", L"Premi qui da F1 a F4: in partita quel tasto la sceglie.",
+                L"Drücke hier F1 bis F4: Im Spiel wählt diese Taste sie aus.", L"Appuie ici sur F1 à F4 : en jeu, cette touche le choisit.",
+                L"Pulsa aquí de F1 a F4: en la partida esa tecla lo elige.", L"Naciśnij tu F1–F4: w grze ten klawisz ją wybierze.",
+                L"Nyomj itt F1–F4-et: játék közben az a billentyű választja ki.", L"Нажми здесь F1–F4: в игре эта клавиша выберет приём.",
+                L"Stiskni tu F1 až F4: ve hře ho ta klávesa vybere.", L"Carrega aqui em F1 a F4: no jogo essa tecla escolhe-a.", L"ここでF1～F4を押すと、ゲーム中はそのキーで選べる。"},
 
             {L"Your Skills", L"Le tue abilità", L"Deine Fertigkeiten", L"Tes compétences", L"Tus habilidades", L"Twoje umiejętności", L"Képességeid", L"Твои умения", L"Tvoje dovednosti",
                 L"As tuas perícias", L"あなたの能力"},

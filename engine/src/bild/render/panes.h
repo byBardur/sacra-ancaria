@@ -23,8 +23,8 @@ namespace Panes
         size_t pane;
     };
 
-    // Once a frame: the day of the game and the hour the world is lit for. In a dungeon they are all lit.
-    void at(int day, float hour, bool dungeon);
+    // Once a frame: the day of the game and the hour the world is lit for; how strong the lamps are, 0 to 1. In a dungeon they are all lit.
+    void at(int day, float hour, bool dungeon, float lamps);
     // Those of a drawing (an entry of mixed.pak) of the static object at `x`, `y`; how many.
     size_t of(uint32_t number, int32_t x, int32_t y, Pane (&panes)[kMost]);
     // That of a drawing, if it has one. Whether it is open now is not said: its leaf is a thing of the game.

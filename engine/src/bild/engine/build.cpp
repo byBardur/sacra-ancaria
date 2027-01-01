@@ -52,6 +52,7 @@
 #include "game/treasures.h"
 #include "game/bestiary.h"
 #include "game/lost_quest.h"
+#include "game/quest_things.h"
 #include "game/quest_log.h"
 #include "game/script.h"
 #include "game/language.h"
@@ -257,6 +258,7 @@ void Sacred::installHooks()
     Saddlebags::install();
     Bestiary::install();
     LostQuest::install();
+    QuestThings::install();
     QuestLog::install();
     TitlePage::install();
     MenuPages::install();

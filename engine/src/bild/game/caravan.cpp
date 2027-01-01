@@ -63,7 +63,7 @@ namespace
 #include "game/caravan_places.inc"
 
     // How often: the clock of the game in minutes, one of which is two and a half seconds.
-    constexpr double kEvery = 16.0 * 60.0, kStays = 8.0 * 60.0, kMinute = 2.5;
+    constexpr double kEvery = 16.0 * 60.0, kStays = 4.0 * 60.0, kMinute = 2.5;
     constexpr int64_t kFirst = 1;               // a new game begins in the stretch before: whoever has just woken up has nothing to pay him with, either
     constexpr double kComesInSight = 25.0;      // seconds: so long he waits for the hero to look elsewhere
     constexpr float kFades = 1.6f;              // and his wagon takes so long to be there, or not

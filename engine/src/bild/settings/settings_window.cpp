@@ -385,6 +385,7 @@ namespace
         living(L"Falling leaves", L"Leaves", Config::render.leaves, L"With Ancaria's light: a leaf falls from a tree in autumn now and then, more when it is windy.");
         living(L"Plants give way", L"Brush", Config::render.brush, L"With Ancaria's light: bushes and flowers are brushed aside by who walks past them, and spring back.");
         living(L"Sunbeams in the houses", L"Sunbeams", Config::render.sunbeams, L"With Ancaria's light: the sun, or the moon, comes in through the windows of the house you are in, and the dust shows in it.");
+        living(L"Rain that lasts", L"Weather", Config::render.weather, L"With Ancaria's light: rains, storms and fogs of some minutes that go with you. Off: the game's own, which end whenever you come into the next part of the map.");
         living(L"Lightning in heavy rain", L"Storms", Config::render.storms, L"With Ancaria's light: in some heavy rains lightning lights the land for a moment, and the game's own thunder follows.");
         living(L"Eyes that shine in the dark", L"Eyes", Config::render.eyes, L"With Ancaria's light: wolves, goblins, the undead and demons have eyes that glow at night, as they are painted.");
         if (GameFiles::chooses())       // elsewhere all of it is there, or none

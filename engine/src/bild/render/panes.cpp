@@ -48,7 +48,7 @@ namespace
         float hour, share;
     };
     constexpr Share kShares[] = {{0.0f, 0.80f}, {3.3f, 0.58f}, {5.0f, 0.60f}, {7.0f, 0.70f}, {17.0f, 0.70f}, {19.5f, 0.92f}, {20.5f, 1.0f}, {22.0f, 0.95f}, {24.0f, 0.80f}};
-    float g_share = 1.0f, g_hour = 0.0f;
+    float g_share = 1.0f, g_hour = 0.0f, g_lamps = 1.0f;
     uint32_t g_day = 0;
 
     // When all are up who will be: so many houses, and so many rooms of each.
@@ -117,8 +117,9 @@ namespace
     }
 }
 
-void Panes::at(int day, float hour, bool dungeon)
+void Panes::at(int day, float hour, bool dungeon, float lamps)
 {
+    g_lamps = lamps;
     g_day = static_cast<uint32_t>(day);
     g_hour = hour;
     size_t i = 1;
@@ -152,7 +153,7 @@ size_t Panes::of(uint32_t number, int32_t x, int32_t y, Pane (&panes)[kMost])
             : tonight(house & 0xFFFFu, static_cast<uint32_t>(i), door ? 0u : static_cast<uint32_t>(count), where);
         const float lit = std::clamp((g_share - light.below) * 64.0f + 0.5f, 0.0f, 1.0f);       // it goes out within some minutes of the game
         const float rim = door ? 0.0f : 1.0f;                                                   // its soft edge
-        panes[i] = {0.5f * glass.x0 - rim, 0.5f * glass.y0 - rim, 0.5f * glass.x1 + rim, 0.5f * glass.y1 + rim, 1.0f - std::max(lit * light.bright, light.least)};
+        panes[i] = {0.5f * glass.x0 - rim, 0.5f * glass.y0 - rim, 0.5f * glass.x1 + rim, 0.5f * glass.y1 + rim, 1.0f - g_lamps * std::max(lit * light.bright, light.least)};
     }
     return count;
 }

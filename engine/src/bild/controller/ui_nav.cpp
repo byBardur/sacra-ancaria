@@ -641,7 +641,7 @@ namespace
     // game draws it), and the dialog over either.
     cUI_Manager* manager()
     {
-        return cUI_Manager::instance();
+        return Addr::g_pUiManager.address ? cUI_Manager::instance() : nullptr;      // the explorer has none
     }
 
     UiCanvas::Frame frameOf(cUI_Window2* window)

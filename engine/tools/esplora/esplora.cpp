@@ -1746,6 +1746,7 @@ int main(int argc, char** argv)
     s.zoom = 0.5f;
     Config::render.smaa = 3;
     Config::render.snow = 0;            // --nevicate and --manto let it snow
+    Config::render.weather = false;     // --pioggia and --nebbia say what comes down
     for (int i = 1; i < argc; ++i)
     {
         const std::string a = argv[i];

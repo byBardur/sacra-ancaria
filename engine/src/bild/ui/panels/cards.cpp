@@ -1060,7 +1060,8 @@ namespace Panels::Cards
         Draw::text(name, x + 32.0f, y + 26.0f, Draw::fit(name, kTitle.at(40.0f, 44.0f), 380.0f));
         if (level > 0)
         {
-            Draw::textRight(now, x + 380.0f, y + 30.0f, 228.0f, kPale);
+            const bool more = std::ranges::any_of(hero.skills, [id](const Hero::Skill& s) { return s.id == id && s.more > 0; });      // with what his things add
+            Draw::textRight(now, x + 380.0f, y + 30.0f, 228.0f, more ? kPale.in(Ink::Blue) : kPale);
         }
         float at = y + 76.0f;
         for (const std::wstring& s : says)
@@ -1495,7 +1496,7 @@ namespace Panels::Cards
         dealerWords(source, scene);
     }
 
-    void art(Source& source, const Hero& hero, int id, Place place)
+    void art(Source& source, const Hero& hero, int id, Place place, bool keys)
     {
         // Beside a window that stands over the page there is less room.
         const bool narrow = !place.up;
@@ -1510,6 +1511,13 @@ namespace Panels::Cards
         if (Arts::on() && Arts::inCombos(source.artNow(id)))
         {
             tips.push_back(Words::of(Word::FitsCombo));
+        }
+        if (known && keys)
+        {
+            for (std::wstring& s : Draw::wrap(Words::of(Word::KeyHere), tipStyle, w - 64.0f))
+            {
+                tips.push_back(std::move(s));
+            }
         }
         // The game's own texts run on: the first lines will do, the rest is in the book.
         if (says.size() > 5)
@@ -1576,7 +1584,7 @@ namespace Panels::Cards
         const std::wstring levelled = known ? Words::capital(Words::with(Word::Level, std::to_wstring(level))) : std::wstring();
         const float said = known ? Draw::wide(levelled, kPale) + 20.0f : 0.0f;
         Draw::text(name, x + 170.0f, y + 26.0f, Draw::fit(name, kTitle.at(40.0f, 44.0f), w - 200.0f - said));
-        Draw::textRight(levelled, x + w - 160.0f, y + 32.0f, 132.0f, kPale);
+        Draw::textRight(levelled, x + w - 160.0f, y + 32.0f, 132.0f, known && known->more ? kPale.in(Ink::Blue) : kPale);
         for (size_t i = 0; i < says.size(); ++i)
         {
             Draw::text(says[i], x + 170.0f, y + 74.0f + static_cast<float>(i) * line, lore ? lead : lead.at(26.0f, 31.0f));

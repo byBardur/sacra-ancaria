@@ -190,7 +190,7 @@ namespace Panels
             Zones::add(Spot::Skill, s.id, 1883.0f, y - 3.0f, 458.0f, tight ? row : row - 6.0f);
             const std::wstring& name = source.word(Game::SkillName + static_cast<uint32_t>(s.id));
             Draw::text(name, 1892.0f, y, Draw::fit(name, large, 340.0f));
-            Draw::textRight(std::to_wstring(s.level), 2200.0f, y, 94.0f, large);
+            Draw::textRight(std::to_wstring(s.level), 2200.0f, y, 94.0f, s.more ? large.in(Ink::Blue) : large);
             Draw::piece(hero->skillPoints > 0 ? Piece::PlusLit : Piece::PlusDark, 2305.0f, y + (tight ? 0.0f : 1.0f), plus, plus);
             if (hero->skillPoints > 0)
             {

@@ -1,4 +1,5 @@
 #include "ui/panels/facts.h"
+#include "ui/panels/curves.h"
 #include "fmt.h"
 #include "ui/panels/words.h"
 
@@ -38,6 +39,19 @@ namespace Panels
     {
         const auto found = std::find_if(skills.begin(), skills.end(), [&](const Skill& s) { return s.id == which; });
         return found == skills.end() ? 0 : found->level;
+    }
+
+    float Hero::learned(int art, float recharge) const
+    {
+        double is = recharge;
+        for (const Skill& s : skills)
+        {
+            if (const double sooner = Curves::sooner(s.id, s.level, art); sooner > 0.0)
+            {
+                is = std::max(is / (1.0 + sooner / 100.0), 1.0);
+            }
+        }
+        return static_cast<float>(is);
     }
 
     namespace

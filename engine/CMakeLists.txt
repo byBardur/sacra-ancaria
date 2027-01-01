@@ -122,6 +122,7 @@ set(DDRAWRHI_SOURCES
   src/bild/game/lasting_arts.cpp
   src/bild/game/bestiary.cpp
   src/bild/game/lost_quest.cpp
+  src/bild/game/quest_things.cpp
   src/bild/game/quest_log.cpp
   src/bild/game/script.cpp
   src/bild/game/saving.cpp

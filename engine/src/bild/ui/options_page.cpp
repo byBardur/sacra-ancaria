@@ -51,7 +51,7 @@ namespace
 
     enum Text
     {
-        Light, LightTip, Night, NightTip, Hero, HeroTip, Snow, SnowTip, SnowGame, SnowSometimes, SnowAlways, Living, LivingTip, Crowds, CrowdsTip, WithLight, Sharp, SharpTip, Edges, EdgesTip, EdgesMost, EdgesMostTip, Look, LookKey, Off, Size, SizeTip, Large, Middle, Small, Windows, WindowsTip, WindowsNew, WindowsCards, WindowsOld, Maps, MapsTip, MapsInk, MapsOld,
+        Light, LightTip, Night, NightTip, Lamps, LampsTip, Hero, HeroTip, Snow, SnowTip, SnowGame, SnowSometimes, SnowAlways, Living, LivingTip, Crowds, CrowdsTip, WithLight, Sharp, SharpTip, Edges, EdgesTip, EdgesMost, EdgesMostTip, Look, LookKey, Off, Size, SizeTip, Large, Middle, Small, Windows, WindowsTip, WindowsNew, WindowsCards, WindowsOld, Maps, MapsTip, MapsInk, MapsOld,
         Screen, Screens, ScreensTip,
         Automatic, Primary, Mode, ModeFull, ModeBorderless, ModeWindow, ModeResizable, FullTip, BorderlessTip, WindowTip, ResizableTip, Picture, PictureTip, Frames, FramesTip, AsMonitor, NoLimit, Sync, SyncTip, Films, FilmsTip, NextStart, AnimTip, By, textCount
     };
@@ -69,6 +69,12 @@ namespace
             "Wie hell die Nächte sind: nach links dunkler, nach rechts heller. Lampen und Feuer bleiben, wie sie sind.",
             "La clarté des nuits : plus sombres vers la gauche, plus claires vers la droite. Les lampes et les feux ne changent pas.",
             "Lo claras que son las noches: más oscuras hacia la izquierda, más claras hacia la derecha. Las lámparas y las hogueras no cambian."},
+        {"Lamps and torches", "Lampioni e torce", "Laternen und Fackeln", "Lanternes et torches", "Faroles y antorchas"},
+        {"How strongly lamps, lanterns, torches and lit windows shine: less to the left, until they are out; all the way to the right as usual.",
+            "Quanto fanno luce lampioni, lanterne, torce e finestre accese: meno verso sinistra, fino a spegnersi; tutto a destra come di solito.",
+            "Wie stark Lampen, Laternen, Fackeln und erleuchtete Fenster scheinen: nach links schwächer, bis sie aus sind; ganz rechts wie gewohnt.",
+            "La force des réverbères, lanternes, torches et fenêtres éclairées : plus faible vers la gauche, jusqu'à s'éteindre ; tout à droite, comme d'habitude.",
+            "La fuerza de farolas, faroles, antorchas y ventanas encendidas: menos hacia la izquierda, hasta apagarse; del todo a la derecha, como siempre."},
         {"Hero's light", "Luce dell'eroe", "Licht des Helden", "Lumière du héros", "Luz del héroe"},
         {"By night and underground a soft light goes with the hero. Off: only the moon, the lamps and the fires.",
             "Di notte e nei sotterranei una luce morbida accompagna l'eroe. Spenta: restano solo la luna, le lampade e i fuochi.",
@@ -211,6 +217,12 @@ namespace
             "Насколько светлы ночи: влево темнее, вправо светлее. Лампы и костры не меняются.",
             "Jak světlé jsou noci: doleva tmavší, doprava světlejší. Lampy a ohně se nemění.",
             "Quão claras são as noites: mais escuras para a esquerda, mais claras para a direita. As lâmpadas e as fogueiras não mudam."},
+        {"Latarnie i pochodnie", "Lámpások és fáklyák", "Фонари и факелы", "Lucerny a pochodně", "Lampiões e tochas"},
+        {"Jak mocno świecą lampy, latarnie, pochodnie i oświetlone okna: w lewo słabiej, aż zgasną; całkiem w prawo jak zwykle.",
+            "Milyen erősen világítanak a lámpák, a fáklyák és a kivilágított ablakok: balra gyengébben, míg ki nem alszanak; a jobb szélen a megszokott módon.",
+            "Насколько ярко светят фонари, лампы, факелы и окна: влево слабее, пока не погаснут; до упора вправо как обычно.",
+            "Jak silně svítí lampy, lucerny, pochodně a rozsvícená okna: doleva slaběji, až zhasnou; úplně vpravo jako obvykle.",
+            "Quanto iluminam os lampiões, as lanternas, as tochas e as janelas acesas: menos para a esquerda, até se apagarem; totalmente à direita, como de costume."},
         {"Światło bohatera", "A hős fénye", "Свет героя", "Světlo hrdiny", "Luz do herói"},
         {"Nocą i pod ziemią bohaterowi towarzyszy łagodne światło. Wyłączone: tylko księżyc, lampy i ogniska.",
             "Éjjel és a föld alatt lágy fény kíséri a hőst. Kikapcsolva: csak a hold, a lámpák és a tüzek.",
@@ -365,6 +377,8 @@ namespace
         "太陽、月、ランプ、魔法が世界を照らし、本物の影を落とします。プレイ中はF10で消したりつけたりでき、Shift+F10で天気が変わります。",
         "夜の明るさ",
         "夜の明るさです。左ほど暗く、右ほど明るくなります。ランプや火の明るさは変わりません。",
+        "街灯とたいまつ",
+        "街灯、ランタン、たいまつ、明かりのともる窓の強さです。左ほど弱くなり、左端では消えます。右端がいつもの明るさです。",
         "主人公の光",
         "夜や地下で主人公のまわりを照らす、やわらかな光です。オフにすると、月とランプと火の明かりだけになります。",
         "雪",
@@ -477,7 +491,7 @@ namespace
         bool light = false, hero = false, living = false, echo = false;
         int crowd = 0;          // 1: there, 2: and they say something
         int space = 0;          // Config::sound
-        int night = 0, snow = 0, sharpness = 0, edges = 0, size = 0;
+        int night = 0, lamps = 0, snow = 0, sharpness = 0, edges = 0, size = 0;
         Filter::Kind look = Filter::None;
         size_t monitor = 0;     // in g_monitors
         WindowMode::Kind mode = WindowMode::Kind::Borderless;
@@ -567,6 +581,7 @@ namespace
         }
         o.sharpness = Config::render.sharpness;
         o.night = Config::render.night;
+        o.lamps = Config::render.lamps;
         o.hero = Config::render.heroLight;
         o.edges = Config::render.smaa >= 3 && Config::render.worldScale > 1.0f ? 4 : std::clamp(Config::render.smaa, 0, 3);     // 4: and a larger world
         o.look = Filter::chosen();
@@ -990,12 +1005,16 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     const char* dark = g_ours.light ? nullptr : text(WithLight);
 
     // On the left what the world looks like, on which screen, and how things are picked up.
-    float top = kTop, y = box(kLeft, top, 8, l.graphics);
+    float top = kTop, y = box(kLeft, top, 9, l.graphics);
     check(0, kLeft, y, text(Light), g_ours.light, text(LightTip), WorldLight::ready() ? nullptr : later);
     y += kRow;
     Slider night = {g_ours.night, 100};
     slide(30, kLeft, y, text(Night), night, text(NightTip), dark);
     g_ours.night = night.value;
+    y += kRow;
+    Slider lamps = {g_ours.lamps, 100};
+    slide(27, kLeft, y, text(Lamps), lamps, text(LampsTip), dark);
+    g_ours.lamps = lamps.value;
     check(31, kLeft, y + kRow, text(Hero), g_ours.hero, text(HeroTip), dark);
     y += kRow;
     const char* snow[] = {text(SnowGame), text(SnowSometimes), text(SnowAlways)};
@@ -1009,7 +1028,7 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
         g_ours.edges == 4 || (Config::ddraw.nvrhi && WorldLight::larger(2.0f) > 1.0f) ? 5 : 4);
     const std::string look = std::string(Filter::says(g_ours.look, g_language)) + (g_language == kJapanese ? "" : " ") + text(LookKey);
     turn(g_ours.look, choose(29, kLeft, y + 5 * kRow, text(Look), Filter::name(g_ours.look, g_language), look.c_str()), Filter::kinds);
-    top = after(top, 8);
+    top = after(top, 9);
     y = box(kLeft, top, 5, text(Screen));
     const auto monitor = g_ours.monitor;
     const auto mode = g_ours.mode;
@@ -1107,7 +1126,7 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
         g_tipNow = g_tip;
         g_noteNow = g_note;
     }
-    const float below = leftEnd + 25.0f, room = kBox - 2 * kIn + 10;
+    const float below = leftEnd + 20.0f, room = kBox - 2 * kIn + 10;
     if (g_tipNow.empty())
     {
         write(std::string("Sacra Ancaria, ") + text(By) + (g_language == kJapanese ? "Bardur" : " Bardur"), kLeft + kIn, below, kTip, 0.55f, 0.0f, room, 0.85f * g_tipShown);
@@ -1238,6 +1257,11 @@ void OptionsPage::apply()
     {
         put(L"Render", L"Night", std::to_wstring(g_ours.night));
         Config::render.night = g_ours.night;
+    }
+    if (g_ours.lamps != g_before.lamps)
+    {
+        put(L"Render", L"Lamps", std::to_wstring(g_ours.lamps));
+        Config::render.lamps = g_ours.lamps;
     }
     if (g_ours.hero != g_before.hero)
     {

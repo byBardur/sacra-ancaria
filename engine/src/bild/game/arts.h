@@ -7,7 +7,8 @@
 //   whatever strengthens, guards, calls, binds or changes the hero takes a third of it, and is as strong and lasts as long as before.
 // At level 1 every art is what it was. Into a combo go only those that strengthen the hero.
 //
-// The recharge follows from the level whenever the hero's values are worked out: the two functions everybody asks for it answer with the new one. The strength
+// The recharge follows from the level whenever the hero's values are worked out: the two functions everybody asks for it answer with the new one, and the game goes on
+// to shorten it by what he has learned (concentration and its like, 0x566070). Nobody may write over that; when the setting changes he is worked out again. The strength
 // stands in two tables of the program's memory, which are as they were again for a network game. A savegame has nothing of it but the recharge of the combos, which
 // the game adds up when one is made: it is added up again wherever it isn't what it would be, in Vanilla too.
 namespace Arts

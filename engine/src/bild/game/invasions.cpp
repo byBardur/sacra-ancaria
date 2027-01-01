@@ -117,6 +117,7 @@ namespace
     constexpr uint32_t kDeals = 0x1000 | 0x2000 | 0x4000 | 0x4000000;      // smith, merchant, master, stable
     constexpr uint32_t kSoldier = 0x4000, kFarmer = 0x8;
     constexpr int kOnOne = 3;                   // orcs that go for the same one of the town
+    constexpr float kStrikes = 25.0f;           // tiles from the hero: some way beyond it the game lets nobody strike, who meets there only stands and looks
     // ... and for the hero; the others look for something else to do. Seven of them at level 8, twelve from 48 on.
     int onHero(uint32_t level) { return 6 + std::min(static_cast<int>(level) / 8, 6); }
     constexpr double kStuck = 9.0;              // seconds without a step or a blow, and far from whom it wants
@@ -154,6 +155,10 @@ namespace
         uint32_t level = 0;                     // ... and what he was before they came
         uint32_t lost = 0;                      // ... and who ran away from him
         double thinks = 0.0, told = 0.0, close = 0.0;   // seconds; `close`: when he last had him before his sword
+        float onColumn = 0.0f, onRow = 0.0f;    // where he got on last, and when
+        double moved = 0.0;
+        int32_t toX = 0, toY = 0;               // where he is led to, units of the world; 0: nowhere
+        double sent = 0.0;                      // ... and since when
     };
     struct Spared                               // somebody of the town whom nobody attacks meanwhile
     {
@@ -184,13 +189,26 @@ namespace
         double next = 0.0, round = 0.0, over = 0.0;         // when the next one comes, when the town was last looked round, since when it is over (0: it is not)
         double ways = 0.0;                                  // when the ways were last looked for
         bool tested = false;
+        int led = 0;                                        // how often a soldier was led on, for the log
+        double said = 0.0;                                  // ... and when it told last how it goes
     } g;
 
     std::atomic<uint32_t> g_saved{0};           // the square of the town that was last saved, 0: of none
 
     // The soldiers who got the orcs' level for the time of the fight still have the swords of their own: their blows are worth as much more. Read on any thread.
-    std::array<std::atomic<const void*>, 48> g_strong;
-    std::atomic<float> g_strength{1.0f};
+    // The dead leave the world, and the game may put the next orc where one of them was: each is known by his kind as well.
+    struct Strong
+    {
+        std::atomic<const void*> who{nullptr};
+        std::atomic<uint32_t> type{0};
+        std::atomic<float> by{1.0f};            // as many times his own
+    };
+    std::array<Strong, 48> g_strong;
+    std::atomic<const void*> g_hero{nullptr};                       // whoever turns on him strikes as he always did
+    // ... and of that so much. All of them together would win alone, thirty orcs in a minute and a half: the town is the hero's to save. They slay one for two of his, and the
+    // first few anyway; whoever is ahead of that only wounds.
+    constexpr float kFirst = 3.0f, kForOne = 0.5f, kMost = 0.6f, kLeastOf = 0.1f, kEach = 0.17f;
+    std::atomic<float> g_share{kMost};
     std::atomic<bool> g_struck{false};                              // blows are watched
     std::array<std::atomic<const void*>, 64> g_theirs;              // the orcs whom a soldier struck last
 
@@ -217,15 +235,26 @@ namespace
 
     void strengthen(const cCreature* c, uint32_t from, uint32_t to)
     {
-        g_strength = std::max(g_strength.load(), 1.0f + 0.30f * (static_cast<float>(to) - static_cast<float>(from)));
         g_struck = true;
         for (auto& free : g_strong)
         {
             const void* none = nullptr;
-            if (free.load() == c || free.compare_exchange_strong(none, c))
+            if (free.who.load() == c || free.who.compare_exchange_strong(none, c))
             {
+                free.type = c->type;
+                free.by = 1.0f + 0.30f * (static_cast<float>(to) - static_cast<float>(from));
                 return;
             }
+        }
+    }
+
+    // Whoever fell makes room for the one who comes in his place.
+    void forgetStrength(const void* c)
+    {
+        for (auto& s : g_strong)
+        {
+            const void* is = c;
+            s.who.compare_exchange_strong(is, nullptr);
         }
     }
 
@@ -233,13 +262,13 @@ namespace
     {
         for (auto& s : g_strong)
         {
-            s = nullptr;
+            s.who = nullptr;
         }
         for (auto& o : g_theirs)
         {
             o = nullptr;
         }
-        g_strength = 1.0f;
+        g_share = kMost;
         g_struck = false;
     }
 
@@ -365,7 +394,7 @@ namespace
                     {
                         const Tile* const tile = view->tileAt(m_column + c, m_row + r);
                         const int low = tile ? tile->nature & 15 : 1;       // a bridge is water that lets them through
-                        m_free[static_cast<size_t>(r * kSide + c)] = low != 1 && low != 2;
+                        m_free[static_cast<size_t>(r * kSide + c)] = low != 1 && low != 2 && !(tile->marks & 8);     // the last: nobody gets on it (004EBCEB)
                     }
                 }
             }
@@ -399,6 +428,17 @@ namespace
         {
             const int i = m_steps.empty() ? -1 : index(column, row);
             return i < 0 ? kNone : m_steps[static_cast<size_t>(i)];
+        }
+
+        // The same for whoever stands at the edge of something.
+        uint16_t around(int column, int row) const
+        {
+            uint16_t least = kNone;
+            for (int i = 0; i < 25; ++i)
+            {
+                least = std::min(least, steps(column + i % 5 - 2, row + i / 5 - 2));
+            }
+            return least;
         }
 
         // So many steps on from there; false: there is no way.
@@ -453,9 +493,11 @@ namespace
             return c >= 0 && c < kSide && r >= 0 && r < kSide ? r * kSide + c : -1;
         }
     };
-    Ways g_ways;
+    Ways g_ways, g_front;                       // to the hero, and for the soldiers to the nearest orc
 
     Place tileOf(const cObject* o) { return {static_cast<int16_t>(static_cast<float>(o->x) / kTile), static_cast<int16_t>(static_cast<float>(o->y) / kTile)}; }
+
+    float apart(const cObject* a, const cObject* b) { return gap(a, static_cast<float>(b->x) / kTile, static_cast<float>(b->y) / kTile); }
 
     void go(cCreature* c, const Place& to) { sendTo(c, static_cast<int32_t>((to.column + 0.5f) * kTile), static_cast<int32_t>((to.row + 0.5f) * kTile)); }
 
@@ -563,15 +605,16 @@ namespace
         const cObject* best = nullptr;
         float least = 24.0f;
         orc.hunts = orc.hunts || last;
-        if (!dead(hero) && hero->floor == c->floor && (g.orcs.size() < 8 || on(hero->id) < onHero(at<uint16_t>(hero, kLevel))))
+        const bool with = !dead(hero) && hero->floor == c->floor, out = with && gap(hero, column, row) > kStrikes;     // on to where he is, whoever stands in its way
+        if (with && (out || g.orcs.size() < 8 || on(hero->id) < onHero(at<uint16_t>(hero, kLevel))))
         {
             best = hero;
-            least = std::min(24.0f, last ? 1.0f : gap(hero, column, row) * (orc.hunts ? 0.35f : 1.0f));
+            least = out ? 0.0f : std::min(24.0f, last ? 1.0f : gap(hero, column, row) * (orc.hunts ? 0.35f : 1.0f));
         }
         for (const Local& l : g.locals)
         {
             const cObject* const o = still(l.id, l.object, l.type);
-            if (!o || o->floor != c->floor || Refuge::hides(l.id))
+            if (!o || o->floor != c->floor || Refuge::hides(l.id) || (with && apart(hero, o) > kStrikes + 2.0f))
             {
                 continue;
             }
@@ -584,8 +627,7 @@ namespace
                 best = o;
             }
         }
-        const uint16_t does = at<uint16_t>(c, 0x150);
-        if ((does != 0 && does != 1) || std::hypot(column - orc.column, row - orc.row) > 1.2f || (best && gap(best, column, row) < 7.0f))
+        if (at<uint16_t>(c, kDoes) > kHalts || std::hypot(column - orc.column, row - orc.row) > 1.2f || (best && gap(best, column, row) < 7.0f))
         {
             orc.column = column;
             orc.row = row;
@@ -609,7 +651,7 @@ namespace
         if (best == hero && g_ways.steps(here.column, here.row) > 15 && g_ways.on(here.column, here.row, 14, way))
         {
             go(c, way);
-            orc.target = hero->id;
+            orc.target = out ? 0 : hero->id;    // whoever is still on the way keeps nobody from him
             orc.on = true;
         }
         else if (best)
@@ -702,29 +744,52 @@ namespace
     }
 
     // The soldiers go for the orcs wherever in the town they are, and not only for the one before them.
-    void defend(double now)
+    void defend(const cCreature* hero, double now)
     {
+        const bool with = !dead(hero) && !hero->floor;
         for (Local& l : g.locals)
         {
             cObject* const is = l.behavior & kSoldier ? still(l.id, l.object, l.type) : nullptr;
             cCreature* const c = static_cast<cCreature*>(is);
             if (!c || dead(c) || c->floor || !(at<uint32_t>(c, kFlags) & kLives))
             {
+                l.moved = now;                  // far from the hero nobody moves
                 continue;
             }
             press(c);
+            const float column = static_cast<float>(c->x) / kTile, row = static_cast<float>(c->y) / kTile;
+            const uint16_t acts = at<uint16_t>(c, kActs), does = at<uint16_t>(c, kDoes);
+            if (does > kHalts || std::hypot(column - l.onColumn, row - l.onRow) > 0.7f)
+            {
+                l.onColumn = column;
+                l.onRow = row;
+                l.moved = now;
+            }
+            // Every few seconds a guard's own life looks round, finds nobody near and sends him back to his post (0054440F): not while he is led.
+            if (l.toX && !fights(acts))
+            {
+                put<uint16_t>(c, kActs, 0);
+                put<uint16_t>(c, kActs + 2, kIdles);
+                if (at<int32_t>(c, kToX) != l.toX || at<int32_t>(c, kToY) != l.toY)
+                {
+                    walk(c, l.toX, l.toY, 0, 2);
+                }
+                else if (does != 1 && now - l.sent > 0.4)
+                {
+                    l.thinks = now;             // he is there: on at once
+                }
+            }
             if (now < l.thinks)
             {
                 continue;
             }
             l.thinks = now + 1.0 + 0.07 * (l.id % 13);
-            const float column = static_cast<float>(c->x) / kTile, row = static_cast<float>(c->y) / kTile;
             const cObject* best = nullptr;
             float least = 34.0f;
             for (const Orc& o : g.orcs)
             {
                 const cObject* const foe = still(o.id, o.object, o.type);
-                if (!foe || dead(static_cast<const cCreature*>(foe)) || foe->floor)
+                if (!foe || dead(static_cast<const cCreature*>(foe)) || foe->floor || (with && apart(hero, foe) > kStrikes + 2.0f))
                 {
                     continue;
                 }
@@ -745,6 +810,28 @@ namespace
                     best = foe;
                 }
             }
+            // The game finds his way for some thirty tiles, and hardly around a house: an order to strike from farther off leaves him where he stands. So he is led
+            // to where they are, and out of wherever he does not get on; and he walks, for an order to go there is one to stand guard to him.
+            const Place here = tileOf(c);
+            const uint16_t steps = g_front.around(here.column, here.row);
+            const bool led = steps != Ways::kNone && (steps > 15 || (steps > 3 && (now - l.moved > 2.5 || (with && gap(hero, column, row) > kStrikes))));
+            if (Place way{}; led && g_front.on(here.column, here.row, 16, way) && (way.column != here.column || way.row != here.row))
+            {
+                put<uint16_t>(c, kActs, 0);
+                put<uint16_t>(c, kActs + 2, kIdles);
+                put<uint32_t>(c, kActs + 8, 0);
+                if (!l.toX || does != 1 || now - l.moved > 1.5 || gap(c, static_cast<float>(l.toX) / kTile, static_cast<float>(l.toY) / kTile) < 9.0f)
+                {
+                    l.toX = static_cast<int32_t>((way.column + 0.5f) * kTile);
+                    l.toY = static_cast<int32_t>((way.row + 0.5f) * kTile);
+                    walk(c, l.toX, l.toY, 0, 2);
+                    l.sent = now;
+                    ++g.led;
+                }
+                l.target = 0;
+                continue;
+            }
+            l.toX = 0;
             if (best && (best->id != l.target || !at<uint16_t>(c, kActs) || now - l.told > 5.0))
             {
                 put<uint32_t>(c, kPace, 2);
@@ -814,6 +901,7 @@ namespace
                 return false;
             }
             LOG("Invasions: one of the town fell, type {} at {} {}", l.type, l.column, l.row);
+            forgetStrength(o);
             bury(l);
             return true;
         });
@@ -970,7 +1058,9 @@ namespace
         {
             tell(kSacked, kAgain[language()]);
         }
-        LOG("Invasions: {} at town {}, {} of {} slain, {} of them by the soldiers, {} still there; he gets {:.2f} of it", won ? "won" : "lost", k.town, k.slain, all(), k.theirs, g.orcs.size(), won ? part() : 0.0f);
+        LOG("Invasions: {} at town {}, {} of {} slain, {} of them by the soldiers, {} still there; he gets {:.2f} of it; soldiers were led to them {} times", won ? "won" : "lost", k.town,
+            k.slain, all(), k.theirs, g.orcs.size(), won ? part() : 0.0f, g.led);
+        g.led = 0;
     }
 
     void fight(cCreature* hero, double clock, double now)
@@ -1001,6 +1091,14 @@ namespace
             k.theirs = std::min(theirs, k.slain);
             keep(k);
         }
+        const float theirsToo = static_cast<float>(g.kept.theirs), his = static_cast<float>(g.kept.slain) - theirsToo;
+        g_share = std::clamp(kLeastOf + kEach * (kFirst + kForOne * his - theirsToo), kLeastOf, kMost);
+        if (now - g.said > 30.0)
+        {
+            g.said = now;
+            const auto soldiers = std::ranges::count_if(g.locals, [](const Local& l) { return (l.behavior & kSoldier) != 0; });
+            LOG("Invasions: {} of {} slain, {} by the soldiers, who strike with {:.2f} of it; {} orcs and {} soldiers there", g.kept.slain, all(), g.kept.theirs, g_share.load(), g.orcs.size(), soldiers);
+        }
         if (g.kept.slain >= needed() || clock >= g.kept.until)
         {
             end(hero, g.kept.slain >= needed(), now);
@@ -1010,7 +1108,7 @@ namespace
         {
             lookRound(now);
         }
-        defend(now);
+        defend(hero, now);
         const int there = static_cast<int>(g.orcs.size()), number = g.kept.slain + there;
         const Place square = kTowns[g.kept.town].square;
         if (now - g.ways > 1.0)
@@ -1018,6 +1116,20 @@ namespace
             g.ways = now;
             const Place goal[] = {!dead(hero) && gap(hero, square.column, square.row) < 60.0f ? tileOf(hero) : square};
             g_ways.look(square, goal, now);
+            std::vector<Place> front;
+            const bool with = !dead(hero) && !hero->floor;
+            for (const Orc& o : g.orcs)
+            {
+                if (const cObject* const is = still(o.id, o.object, o.type); is && !is->floor && !dead(static_cast<const cCreature*>(is)) && (!with || apart(hero, is) < kStrikes))
+                {
+                    front.push_back(tileOf(is));
+                }
+            }
+            if (front.empty() && with)
+            {
+                front.push_back(tileOf(hero));  // none of them is there yet: they will be
+            }
+            g_front.look(square, front, now);
         }
         if (there < atOnce() && number < all() && now >= g.next && gap(hero, square.column, square.row) < kTown)
         {
@@ -1136,6 +1248,23 @@ namespace
     };
 }
 
+bool Invasions::wayIn(const cCreature* hero, int& column, int& row)
+{
+    const Place from = tileOf(hero);
+    uint16_t least = Ways::kNone;
+    for (int tries = 0; g.now.stage == Stage::Fight && tries < 240; ++tries)
+    {
+        const int c = from.column + rand() % 121 - 60, r = from.row + rand() % 121 - 60;
+        if (const uint16_t steps = g_front.steps(c, r); steps < least && steps > 12 && !inSight(static_cast<float>(c) + 0.5f, static_cast<float>(r) + 0.5f, hero, 250.0))
+        {
+            least = steps;
+            column = c;
+            row = r;
+        }
+    }
+    return least < 120;
+}
+
 bool Invasions::saved(int column, int row)
 {
     const uint32_t square = g_saved.load(std::memory_order_relaxed);
@@ -1149,16 +1278,23 @@ const Invasions::Now& Invasions::now()
 
 float Invasions::blow(const void* striker, const void* struck)
 {
-    if (!g_struck.load(std::memory_order_relaxed))
+    if (!striker || !g_struck.load(std::memory_order_relaxed))      // nobody: a trap, a poison
     {
         return 1.0f;
     }
-    const bool soldier = std::ranges::any_of(g_strong, [striker](const auto& s) { return s.load(std::memory_order_relaxed) == striker; });
+    const auto soldier = std::ranges::find_if(g_strong, [striker, type = static_cast<const cObject*>(striker)->type](const Strong& s)
+        { return s.who.load(std::memory_order_relaxed) == striker && s.type.load(std::memory_order_relaxed) == type; });
+    const bool is = soldier != g_strong.end();
     if (struck)
     {
-        strike(struck, soldier);
+        strike(struck, is);
     }
-    return soldier ? g_strength.load(std::memory_order_relaxed) : 1.0f;
+    if (!is || struck == g_hero.load(std::memory_order_relaxed))
+    {
+        return 1.0f;
+    }
+    const float by = soldier->by.load(std::memory_order_relaxed);
+    return struck ? by * g_share.load(std::memory_order_relaxed) : by;     // without: how well he aims
 }
 
 bool Invasions::wanted()
@@ -1209,6 +1345,7 @@ void Invasions::frame()
     }
     cObjectManager* const objects = cObjectManager::instance();
     cCreature* const hero = objects ? objects->hero() : nullptr;
+    g_hero = hero;
     float minutes = 0.0f;
     int day = 0;
     if (!hero || !WorldLight::clock(minutes, day))

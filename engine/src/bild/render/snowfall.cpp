@@ -13,8 +13,9 @@ namespace
     constexpr int kEvery = 4;               // one snowfall in so many days
     constexpr int kSectors = 100, kTiles = 64;
 
-    constexpr char kClimate[2][kSectors][kSectors + 1] = {
+    constexpr char kClimate[3][kSectors][kSectors + 1] = {
 #include "render/climate.inc"
+#include "render/rains.inc"
     };
 
     // Between the middles of the four sectors around a place (the world's pixels at zoom 1).
@@ -117,6 +118,11 @@ float Snowfall::takes(float x, float y)
 float Snowfall::painted(float x, float y)
 {
     return climate(1, x, y);
+}
+
+float Snowfall::rains(float x, float y)
+{
+    return climate(2, x, y);
 }
 
 uint32_t Snowfall::takesPicture(int column, int row)

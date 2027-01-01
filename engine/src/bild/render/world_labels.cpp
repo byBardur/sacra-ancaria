@@ -16,6 +16,7 @@
 #include "settings/config/ddraw.h"
 #include "settings/config/ui.h"
 #include "sig.h"
+#include "ui/panels/facts_game.h"
 #include "ui/panels/signs.h"
 #include "ui/ui_canvas.h"
 #include "ui/voices.h"
@@ -54,6 +55,9 @@ namespace
     Thiscall<uint32_t(const uint8_t* thing, const void* values)> g_colourAt{};
     decltype(g_colourAt)::Ptr g_origColour = nullptr;
     constexpr uint32_t kOfQuest = 0xFFFF80FF;           // the game's own for the line that rises where one falls
+    // For whom a thing is, in the second number of its values: all eight or none, for everybody. How rare it is, 0 to 15, stands in the same number.
+    constexpr size_t kValues = 0x118;
+    constexpr uint32_t kClasses = 0xC0003F, kOfSet = 0xFF15FF25, kPlain = 0xFFEFEFEF, kMagic = 0xFFA0A0FF, kRare = 0xFFF0E040, kUnique = 0xFFC19A33;
     // What the pointer is over. Called twice a frame, the second time with `writes`: then the name of the thing, or what a sign says, goes beside the pointer, 24 to
     // the right of it and 16 below whatever the size of the screen, and after it the pointer's own picture.
     Thiscall<uint32_t(void* self, IDirect3DDevice7* device, uint32_t writes)> g_pointedAt{};
@@ -303,9 +307,23 @@ namespace
         return g_origMeasure(font, edx, text);
     }
 
+    // The game gives the name of what is for one class the colour of that class, however rare it is, unless its UNIQUE_COLOR is on: a sword worth stopping for looks
+    // like any other one. With our windows a name says how good the thing is, on the ground as on its card, and the line below for whom. A rune is only for
+    // somebody and keeps that colour.
     uint32_t __fastcall hookColour(const uint8_t* thing, void* edx, const void* values)
     {
-        return t_names && (thing[0x15] & 8) ? kOfQuest : g_origColour(thing, edx, values);
+        if (t_names && (thing[0x15] & 8))
+        {
+            return kOfQuest;
+        }
+        const uint32_t color = g_origColour(thing, edx, values);
+        const uint32_t flags = reinterpret_cast<const uint32_t*>(values ? static_cast<const uint8_t*>(values) : thing + kValues)[1];
+        if (!Config::ui.panels || !(flags & kClasses) || (flags & kClasses) == kClasses || color == kOfSet || Panels::Live::isRune(*reinterpret_cast<const uint32_t*>(thing + 0x10)))
+        {
+            return color;
+        }
+        const uint32_t rare = flags >> 16 & 15;
+        return rare < 5 ? kPlain : rare < 12 ? kMagic : rare < 15 ? kRare : kUnique;
     }
 
     // The game takes a frame's part off a whole number and drops what is left over: at 60 frames a second a line was gone after four seconds or after two, at
@@ -393,8 +411,9 @@ namespace
         show(proxy, s);
     }
 
-    // The pointer is as large as the interface, and so lay over the first letters of the name; on a large screen it hid most of it. Here the name is as large as the
-    // others, begins as far from the pointer as on 1024x768, and stays on the screen.
+    // The pointer is as large as the interface, and so lay over the first letters of the name; on a large screen it hid most of it. Here the name begins where the picture
+    // of the hand ends (32 pixels of the game's; its own 24 were still under the wrist, a player's report of 1/1/2027), and stays on the screen. It is one alone, and so
+    // somewhat larger than those over the things: halfway to the size of the interface it belongs to.
     uint32_t __fastcall hookPointed(void* self, void* edx, IDirect3DDevice7* device, uint32_t writes)
     {
         DeviceProxy* const proxy = DeviceProxy::instance();
@@ -423,11 +442,11 @@ namespace
             x1 = std::max(x1, q.x1);
             y1 = std::max(y1, q.y1);
         }
-        constexpr float kEdge = 4.0f;
-        const float s = factor(), away = UiCanvas::gameScale();
+        constexpr float kEdge = 4.0f, kHand = 34.0f;
+        const float away = UiCanvas::gameScale(), s = Config::ui.labelScale > 0.0f ? factor() : std::max(factor(), std::sqrt(factor() * away));
         const float mx = static_cast<float>(UiCanvas::toPhysicalX(mouse->x)), my = static_cast<float>(UiCanvas::toPhysicalY(mouse->y));       // as the game has just read it
         const float wide = (x1 - x0) * s, high = (y1 - y0) * s;
-        float left = mx + (x0 - mx) * away, top = my + (y0 - my) * away;
+        float left = mx + std::max(x0 - mx, kHand) * away, top = my + (y0 - my) * away;
         if (left + wide > static_cast<float>(Resolution::width()) - kEdge)
         {
             left = std::max(mx - 2.0f * kEdge * s - wide, kEdge);       // to its left, where the hand is not

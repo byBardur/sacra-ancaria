@@ -7,6 +7,7 @@ namespace Config
     struct Debug
     {
         bool d3dStats = false;         // per-second D3D7 call counts in the log
+        bool passes = false;           // with D3DStats: what each of the light's passes costs the graphics card, in the log every five seconds; they run one at a time then
         bool profiler = false;         // sample the render thread, dump hot spots on exit
         int profilerIntervalUs = 500;
         bool profilerWorldOnly = false;     // drop the samples from before the world was drawn (start-up, loading)

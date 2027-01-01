@@ -276,6 +276,59 @@ namespace Panels
             return ok;
         }
 
+        const Zone* zoneAt(int x, int y);
+
+        // On the page of the arts F1 to F6 over one of them make that key its own, and anywhere else the key picks the art that has it. The game's page asks itself where the
+        // mouse is, and it has the arts elsewhere: so it is shown the mouse on the disc he points at, or on none. The same key once more takes it away again.
+        bool pageKey(const Owner& owner, cEvent* event, uint32_t& result)
+        {
+            constexpr int kBeforeF1 = 0x10E, kKeys = 6;
+            if (owner.kind != Of::Window || !owner.is(W::inventory) || !g_live || g_broken || !event || event->kind() != cEvent::key)
+            {
+                return false;
+            }
+            const auto* const said = reinterpret_cast<const uint16_t*>(event);       // after the table: 1 while it goes down, the key, its letter, Shift and the like
+            const int key = said[3] - kBeforeF1;
+            cUI_Window2* const window = UiState::window(W::inventory);
+            if (key < 1 || key > kKeys || !window)
+            {
+                return false;
+            }
+            float x = 0.0f, y = 0.0f;
+            UiCanvas::cursor(x, y);
+            Disc disc = {};
+            {
+                std::scoped_lock lock(g_lock);
+                if (g_shared.left != Scene::Left::Arts)
+                {
+                    return false;
+                }
+                if (const Zone* const zone = zoneAt(static_cast<int>(x), static_cast<int>(y)); zone && zone->spot == Spot::Art)
+                {
+                    const auto place = std::find_if(g_shared.discs.begin(), g_shared.discs.end(), [&](const Disc& d) { return d.art && d.art == zone->id; });
+                    disc = place != g_shared.discs.end() ? *place : Disc{};
+                }
+            }
+            const Fake was = t_fake;
+            t_fake = disc.art ? Fake{true, disc.x + 32, disc.y + 32} : Fake{true, kAway, kAway};
+            t_sending = true;
+            const bool ok = safely("handing on a key", [&] {
+                const bool up = !(said[2] & 1), again = up && disc.named && Live::keyOf(disc.named) == key;
+                result = window->vtable->receiveEvent(window, nullptr, event);
+                if (again)
+                {
+                    Live::freeKey(disc.named);
+                }
+                if (up)
+                {
+                    LOG("Panels: F{} on the page of the arts, art {}{}", key, disc.named, again ? ": taken away" : "");
+                }
+            });
+            t_sending = false;
+            t_fake = was;
+            return ok;
+        }
+
         void clickNow(void* packed)
         {
             const auto p = reinterpret_cast<uintptr_t>(packed);
@@ -2391,7 +2444,7 @@ namespace Panels
         cEventMouse* const mouse = cEventMouse::of(event);
         if (!mouse || t_sending)
         {
-            return false;
+            return !t_sending && pageKey(owner, event, result);
         }
         const bool down = mouse->vtable == Sacred::Addr::cEventMouseDown_vtable;
         if (down && !g_patterned && buttonOf(mouse) == 0)

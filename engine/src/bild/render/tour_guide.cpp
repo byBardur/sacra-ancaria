@@ -619,6 +619,10 @@ bool TourGuide::onFrame(bool world, double seconds)
         {
             Config::render.night = std::clamp(static_cast<int>(s.a), 0, 100);
         }
+        else if (is(s, "lamps"))    // [Render] Lamps from here on
+        {
+            Config::render.lamps = std::clamp(static_cast<int>(s.a), 0, 100);
+        }
         else if (is(s, "rain"))     // [Debug] Rain from here on: 0 to 100; -1: the game's own
         {
             Config::debug.rain = std::clamp(static_cast<int>(s.a), -1, 100);

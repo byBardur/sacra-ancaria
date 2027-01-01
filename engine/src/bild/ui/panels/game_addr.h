@@ -4,7 +4,7 @@
 #include <cstdint>
 
 // What of the game Ancaria's windows read or call, beside what engine/sacred_addr.h has already. The same code as Sacred Gear's (src/gear/engine/gear_addr.h,
-// whose notes say more), found by the same signatures: game_sigs.inc. Not one of them changes anything: two tables, three pointers, the size of a thing,
+// whose notes say more), found by the same signatures: game_sigs.inc. But for the last one they change nothing: two tables, three pointers, the size of a thing,
 // the place it would be worn in, the picture of a thing, the game's own memory for the strings it hands out.
 namespace Panels::Addr
 {
@@ -40,4 +40,7 @@ namespace Panels::Addr
     inline Sacred::Global<uint8_t> guiImages{};
     // ENG 017EEBCC: whoever keeps the particle systems, +0x18 the first of the pointers to them. An effect in the world has its own by number.
     inline Sacred::Global<void*> particleSystems{};
+    // ENG 00580D00, on the numbers of a creature (+0x3A8): the function key that picks an art, 0x10E + 1 for F1, and the art that had it has none. 0x10E: this one has none.
+    // It stands in what the hero knows and is saved with him.
+    inline Sacred::Thiscall<void(void* numbers, uint32_t art, uint32_t key)> cStats_artKey{};
 }

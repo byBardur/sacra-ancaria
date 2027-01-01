@@ -51,6 +51,24 @@ namespace Panels::Curves
         constexpr Effect kDisarming[] = {{Word::DisarmStrong, kDisarmStrong}, {Word::DisarmWeak, kDisarmWeak}};
         constexpr Effect kForging[] = {{Word::ForgeLevel, kForgeLevel}, {Word::ForgeCost, kForgeCost}, {Word::ForgeNext, kForgeNext}};
 
+        // Which arts and spells a skill makes ready sooner: the lists the same function of the game carries with it. A trap of the Dark Elf goes by two of them, and so
+        // does a machine of the Dwarf.
+        constexpr uint16_t kHeavenly[] = {13, 15, 17, 18, 19, 20, 21, 22, 1019}, kFires[] = {5, 11, 23, 24}, kWaters[] = {4, 27, 34, 35}, kEarths[] = {2, 16, 25, 26},
+            kAirs[] = {1, 28, 29, 33}, kMoons[] = {3, 7, 36, 37, 38, 39, 40, 41, 42}, kHells[] = {60, 61, 62, 63, 64, 65, 66, 67},
+            kTraps[] = {1047, 1048, 1049, 1050, 1051, 1052, 1053}, kMachines[] = {55, 56, 57, 58, 59, 1085, 1086, 1087},
+            kBites[] = {43, 1022, 1030, 1031, 1032, 1033, 1034, 1035, 1036, 1037},
+            kByNight[] = {43, 1023, 1025, 1027, 1029, 1030, 1031, 1032, 1033, 1034, 1035, 1036, 1037, 1038, 1039, 1040, 1041},
+            kInArms[] = {1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1020, 1022, 1024, 1026, 1028,
+                1042, 1043, 1044, 1045, 1046, 1054, 1057, 1058, 1059, 1060, 1061, 1062, 1063, 1064, 1065, 1066, 1067, 1068, 1069, 1070, 1071, 1072, 1073, 1074, 1075, 1076,
+                1078, 1079, 1080, 1082, 1083, 1084, 1089, 1091, 1092, 1094, 1097, 1098, 1099, 1100, 1101, 1102, 1103};
+        struct Touches
+        {
+            int skill;
+            std::span<const uint16_t> arts;
+        };
+        constexpr Touches kTouches[] = {{1, kHeavenly}, {15, kFires}, {16, kWaters}, {17, kEarths}, {18, kAirs}, {19, kMoons}, {20, kByNight}, {25, kInArms}, {26, kTraps},
+            {27, kTraps}, {28, kBites}, {29, kMachines}, {31, kMachines}, {32, kHells}};
+
         double exact(int curve, int level)
         {
             const Curve& c = g_curves[curve];
@@ -186,6 +204,23 @@ namespace Panels::Curves
     {
         const int curve = skill == 2 ? 0 : skill == 14 ? 1 : 22;
         return ready() ? exact(curve, level) / 100.0 : std::numeric_limits<double>::quiet_NaN();
+    }
+
+    double sooner(int skill, int level, int art)
+    {
+        const auto touches = std::find_if(std::begin(kTouches), std::end(kTouches), [&](const Touches& t) { return t.skill == skill; });
+        if (touches == std::end(kTouches) || std::find(touches->arts.begin(), touches->arts.end(), art) == touches->arts.end())
+        {
+            return 0.0;
+        }
+        for (const Effect& e : of(skill))
+        {
+            if (e.what == Word::ArtRecharge || e.what == Word::OwnRecharge || e.what == Word::TheseRecharge)
+            {
+                return exact(e.curve, level);
+            }
+        }
+        return 0.0;
     }
 
     std::wstring shown(const Effect& effect, int level, int hero)

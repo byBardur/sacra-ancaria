@@ -28,6 +28,7 @@ namespace Panels::Codex
         std::wstring name;                  // empty: he doesn't know it
         int rank = 0;                       // of a drawing: 1 he has it, 2 he has dug there
         bool boss = false;
+        bool fresh = false;                 // something about it he hasn't looked at
         bool operator==(const Cell&) const = default;
     };
     struct Shown
@@ -35,6 +36,8 @@ namespace Panels::Codex
         int chapter = 0, leaf = 0, leaves = 1;
         std::vector<Cell> cells;
         int known = 0, of = 0;              // in this chapter
+        uint32_t fresh = 0;                 // the chapters with something he hasn't looked at, a bit for each
+        bool freshBefore = false, freshNext = false;    // on other leaves of this one
         // The right-hand page.
         Cell chosen;
         uint32_t slain = 0;

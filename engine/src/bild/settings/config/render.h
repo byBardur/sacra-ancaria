@@ -71,6 +71,8 @@ namespace Config
         bool brush = true;
         // [Render] Sunbeams, with the light: the sun comes in through the windows of an open house, with the dust in it (render/sunbeams.h).
         bool sunbeams = true;
+        // [Render] Weather, with the light: rains and fogs that last, wherever the hero walks (render/weather.h); 0: the game's own, sector by sector.
+        bool weather = true;
         // [Render] Storms, with the light: lightning and thunder in some of the heaviest rains (render/storm.h).
         bool storms = true;
         // [Render] RainSound, with the light: the rain is heard, as loud as it falls (render/rain_sound.h).
@@ -122,10 +124,16 @@ namespace Config
         int bounce = 100;
         // [Render] SkyShade, with the light: how much darker it is where walls, roofs and trees hide a part of the sky (Volta in luce.hlsl), 0-100.
         int skyShade = 80;
+        // [Render] FigureShadows, with the light: the characters throw the shadow of their own shape on the ground (Luce::shades); false: what the light finds of them in
+        // the picture.
+        bool figureShadows = true;
         // [Render] DayColours, with the light: how much of its colour what is bright by day keeps, sand above all (faiFinale in luce.hlsl), 0-100.
         int dayColours = 100;
         // How light the nights are, 0 to 100: the moon and the sky; lamps, windows and fires are the same (Luce::night). The options page has it.
         int night = 25;
+        // [Render] Lamps, with the light: how strongly the lamps and torches of the towns, the houses and the dungeons shine, and the windows with one behind
+        // them, in percent: 0, they are out. Fires, spells, crystals and the hero's own light are the same. The options page has it.
+        int lamps = 100;
         // The soft light the hero has around by night and underground, and whoever goes along underground. The options page has it.
         bool heroLight = true;
         // [Render] SmoothWalk, with the light: whoever walks and the camera that goes along are drawn between the game's whole steps

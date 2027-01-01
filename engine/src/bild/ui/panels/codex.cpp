@@ -224,6 +224,14 @@ namespace Panels::Codex
                 }
             }
 
+            // As the one on the disc that opens the book: here is something he hasn't looked at.
+            void fresh(float x, float y)
+            {
+                Draw::layer();
+                Draw::disc(x, y, 10.0f, 0xFF15130F);
+                Draw::disc(x, y, 8.0f, 0xFFE9B04A);
+            }
+
             // Leather, each with a ribbon of its own; the open one is of the paper of the pages.
             void tabs(nvrhi::ITexture* book)
             {
@@ -267,6 +275,10 @@ namespace Panels::Codex
                     {
                         Draw::text(line, x + 21.0f, at, Draw::fit(line, style, room));
                         at += style.line;
+                    }
+                    if (what.fresh >> i & 1u)
+                    {
+                        fresh(x + 4.0f, y + 6.0f);
                     }
                     zone(x, y, w, kTabHigh, kChapter + i);
                 }
@@ -348,6 +360,10 @@ namespace Panels::Codex
                         continue;
                     }
                     rankMarks(x + 15.0f, y + 18.0f, c.rank);
+                    if (c.fresh)
+                    {
+                        fresh(x + wide - 20.0f, y + 19.0f);
+                    }
                     std::vector<std::wstring> lines = Draw::wrap(c.name, small, wide - 10.0f);
                     Style style = small;
                     if (lines.size() > 2)
@@ -373,6 +389,14 @@ namespace Panels::Codex
                     foot += L"  \xB7  " + std::to_wstring(what.leaf + 1) + L"/" + std::to_wstring(what.leaves);
                     arrow(kLeft + 30.0f, kFoot + 17.0f, false, what.over == kBefore);
                     arrow(kLeft + kLeftWide - 30.0f, kFoot + 17.0f, true, what.over == kNext);
+                    if (what.freshBefore)
+                    {
+                        fresh(kLeft + 54.0f, kFoot + 2.0f);
+                    }
+                    if (what.freshNext)
+                    {
+                        fresh(kLeft + kLeftWide - 54.0f, kFoot + 2.0f);
+                    }
                     zone(kLeft, kFoot - 14.0f, 70.0f, 62.0f, kBefore);
                     zone(kLeft + kLeftWide - 70.0f, kFoot - 14.0f, 70.0f, 62.0f, kNext);
                 }
@@ -685,10 +709,20 @@ namespace Panels::Codex
             g.leaf = (g.beast - firstOf(g.chapter)) / kOnPage;
         }
 
+        // The page on the right was open, and now another one is, or none.
+        void leavePage()
+        {
+            if (g.chapter != kDrawings && g.beast >= 0)
+            {
+                Bestiary::looked(g.beast);
+            }
+        }
+
         void close()
         {
             if (g_open.exchange(false))
             {
+                leavePage();
                 g.closed = GetTickCount();
                 Sounds::play(kTurns, 0.92f, 0.5f);
             }
@@ -732,6 +766,7 @@ namespace Panels::Codex
             {
                 if (id - kChapter != g.chapter)
                 {
+                    leavePage();
                     turnTo(id - kChapter, -1);
                     Sounds::play(kOpens, 1.0f, 0.6f);
                 }
@@ -741,6 +776,7 @@ namespace Panels::Codex
                 int& at = g.chapter == kDrawings ? g.drawing : g.beast;
                 if (at != id)
                 {
+                    leavePage();
                     at = id;
                     Sounds::play(kTurns, 1.0f, 0.55f);
                 }
@@ -776,6 +812,7 @@ namespace Panels::Codex
                 {
                     return;
                 }
+                leavePage();
                 turnTo(chapter, -1);
                 g.leaf = by > 0 ? 0 : leavesOf(chapter) - 1;
             }
@@ -791,6 +828,11 @@ namespace Panels::Codex
             s.width = Resolution::width();
             s.height = Resolution::height();
             s.by = Arrange::of(Arrange::Piece::Middle).by;
+            const std::span<const Bestiary::Beast> all = Bestiary::all();
+            for (int i = 0; i < static_cast<int>(all.size()); ++i)
+            {
+                s.fresh |= Bestiary::fresh(i) ? 1u << static_cast<int>(all[static_cast<size_t>(i)].kin) : 0;
+            }
             if (g.chapter == kDrawings)
             {
                 const std::vector<Sheets::Place>& places = Sheets::places();
@@ -813,20 +855,24 @@ namespace Panels::Codex
                 }
                 return s;
             }
-            const std::span<const Bestiary::Beast> all = Bestiary::all();
             const int first = firstOf(g.chapter), count = countOf(g.chapter);
             const auto cell = [&](int i, const Bestiary::Tally& t) {
                 const bool boss = all[static_cast<size_t>(i)].boss;
-                return Cell{i, t.slain ? Bestiary::name(i) : std::wstring(), Bestiary::rank(boss, t.slain), boss};
+                return Cell{i, t.slain ? Bestiary::name(i) : std::wstring(), Bestiary::rank(boss, t.slain), boss, Bestiary::fresh(i)};
             };
             s.of = count;
             for (int i = first; i < first + count; ++i)
             {
                 const Bestiary::Tally t = Bestiary::tally(i);
                 s.known += t.slain ? 1 : 0;
-                if ((i - first) / kOnPage == s.leaf)
+                const int leaf = (i - first) / kOnPage;
+                if (leaf == s.leaf)
                 {
                     s.cells.push_back(cell(i, t));
+                }
+                else if (Bestiary::fresh(i))
+                {
+                    (leaf < s.leaf ? s.freshBefore : s.freshNext) = true;
                 }
             }
             const int at = std::clamp(g.beast, first, first + count - 1);

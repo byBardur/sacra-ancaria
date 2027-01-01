@@ -179,7 +179,8 @@ namespace DDrawRhi::Luce
         Doorway doorway[kDoorways] = {};
     };
 
-    enum class Draw { Vertex, Pixel, MovesPixel, HiddenPixel, SkinVertex, SkinPixel, ArrayPixel, GroundVertex, GroundPixel, GroundLayerVertex, GroundLayerPixel, Count };
+    enum class Draw { Vertex, Pixel, MovesPixel, HiddenPixel, SkinVertex, SkinPixel, ArrayPixel, GroundVertex, GroundPixel, GroundLayerVertex, GroundLayerPixel, ShadeVertex, ShadePixel,
+        TouchPixel, Count };
 
     // More of the world is drawn than the picture shows: what stands beside it throws its shadow into it, a lamp or a lit window shines into
     // it, before it comes into view itself. How much on each side, in target pixels: with a frame's `art` (View::art), and the most, which
@@ -289,6 +290,14 @@ namespace DDrawRhi::Luce
     constexpr uint32_t kHidden = 254;
     nvrhi::IFramebuffer* hidden(Context::Cmd* cmd);
     void addHidden(nvrhi::FramebufferInfo& info);
+    // The shadows of the characters on the ground: each of them is drawn once more, laid down there, away from the sun or the moon (Draw::ShadePixel) and straight
+    // down (Draw::TouchPixel), and the light makes them as soft as they are high (luce.hlsl's SfumaSagome). shades(): that target, as large as the world's, emptied;
+    // null: not wanted. addShades: its format. falls: how far to the right and toward the viewer something one high throws its shadow under `view`; false: nothing
+    // throws one.
+    void shadesOn(bool on);
+    nvrhi::IFramebuffer* shades(Context::Cmd* cmd);
+    void addShades(nvrhi::FramebufferInfo& info);
+    bool falls(const View& view, float (&way)[2]);
     // The shaders that draw into them.
     nvrhi::IShader* shader(Draw which);
     // All its passes, both the full ones and the lighter, to be made ahead (pipelines.h); those of now first. False: it can't run.

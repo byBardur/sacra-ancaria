@@ -1278,7 +1278,7 @@ namespace DDrawRhi
         // The bits of a pipeline's key (Shared::PipelineKey).
         constexpr uint32_t kBlendTargetAlpha = 1u << 11;                                    // blend: the target has an alpha of its own
         constexpr uint32_t kRasterWireframe = 4, kRasterSpriteArray = 8, kRasterLight = 16, kRasterMoves = 32,  // raster, beside the cull mode
-            kRasterSunk = 64, kRasterSign = 128, kRasterHidden = 256, kRasterCovers = 512;
+            kRasterSunk = 64, kRasterSign = 128, kRasterHidden = 256, kRasterCovers = 512, kRasterShade = 1024, kRasterTouch = 2048;
 
         // What a pipeline is, all of it from its key.
         nvrhi::GraphicsPipelineDesc describe(const Shared::PipelineKey& key)
@@ -1380,6 +1380,17 @@ namespace DDrawRhi
                     .setSrcBlendAlpha(nvrhi::BlendFactor::One).setDestBlendAlpha(nvrhi::BlendFactor::InvSrcAlpha)
                     .setColorWriteMask(key.raster & kRasterCovers ? nvrhi::ColorMask::Red | nvrhi::ColorMask::Green | nvrhi::ColorMask::Blue : nvrhi::ColorMask::All);
             }
+            if (key.raster & kRasterShade)
+            {
+                // A character laid down on the ground (Luce::shades): of all that lies there the most.
+                const bool touch = (key.raster & kRasterTouch) != 0;
+                desc.VS = Luce::shader(Luce::Draw::ShadeVertex);
+                desc.PS = Luce::shader(touch ? Luce::Draw::TouchPixel : Luce::Draw::ShadePixel);
+                desc.renderState.blendState = {};
+                desc.renderState.blendState.targets[0].setBlendEnable(true).setSrcBlend(nvrhi::BlendFactor::One).setDestBlend(nvrhi::BlendFactor::One)
+                    .setBlendOp(nvrhi::BlendOp::Max).setSrcBlendAlpha(nvrhi::BlendFactor::One).setDestBlendAlpha(nvrhi::BlendFactor::One).setBlendOpAlpha(nvrhi::BlendOp::Max)
+                    .setColorWriteMask(touch ? nvrhi::ColorMask::Alpha : nvrhi::ColorMask::Red | nvrhi::ColorMask::Green | nvrhi::ColorMask::Blue);
+            }
             nvrhi::DepthStencilState& ds = desc.renderState.depthStencilState;
             ds.setDepthTestEnable(key.depth != 0).setDepthWriteEnable((key.depth & 2) != 0).setDepthFunc(compare(key.depth >> 2)).setStencilEnable(key.stencil[0] != 0);
             if (key.stencil[0])
@@ -1459,6 +1470,10 @@ namespace DDrawRhi
             Luce::addHidden(hidden);
             expect({0x1C4, kOver, 0}, hidden, kRasterLight | kRasterHidden);
             expect({0x1C4, kOver, 0}, hidden, kRasterLight | kRasterHidden | kRasterCovers);
+            nvrhi::FramebufferInfo shades;
+            Luce::addShades(shades);
+            expect({kSkinStreamFvf, 0, 0}, shades, kRasterLight | kRasterShade);
+            expect({kSkinStreamFvf, 0, 0}, shades, kRasterLight | kRasterShade | kRasterTouch);
             if (Config::render.smoothPictures)
             {
                 Moves::prepare();
@@ -1791,6 +1806,68 @@ namespace DDrawRhi
         }
         b.args.clear();
         b.words.clear();
+    }
+
+    void Device::drawShades(Context::Cmd* cmd, const Luce::View& view)
+    {
+        Shades& s = m_shades;
+        nvrhi::IFramebuffer* const fb = s.count && s.epoch == Context::epoch() ? Luce::shades(cmd) : nullptr;
+        if (fb)
+        {
+            float way[2] = {};
+            const bool falls = Luce::falls(view, way);
+            const nvrhi::TextureDesc& world = m_worldColor->getDesc();
+            for (size_t i = 0; i < s.count; ++i)
+            {
+                Shades::Group& g = s.groups[i];
+                const uint32_t n = static_cast<uint32_t>(g.args.size());
+                Context::Upload args{}, words{};
+                if (!Context::upload(n * static_cast<uint32_t>(sizeof(nvrhi::DrawIndexedIndirectArguments)), args) ||
+                    !Context::upload(n * static_cast<uint32_t>(sizeof(DrawWords)), words))
+                {
+                    continue;
+                }
+                std::memcpy(args.data, g.args.data(), n * sizeof(nvrhi::DrawIndexedIndirectArguments));
+                std::memcpy(words.data, g.words.data(), n * sizeof(DrawWords));
+                nvrhi::GraphicsState state;
+                state.framebuffer = fb;
+                state.bindings = g.bindings;
+                state.viewport.addViewport(nvrhi::Viewport(0.0f, static_cast<float>(world.width), 0.0f, static_cast<float>(world.height), 0.0f, 1.0f));
+                state.viewport.addScissorRect(nvrhi::Rect(m_worldDrawn.left, m_worldDrawn.right, m_worldDrawn.top, m_worldDrawn.bottom));
+                bindBuffers(state, g.vertices, g.indices);
+                state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(words.buffer).setSlot(3).setOffset(words.offset));
+                state.indirectParams = args.buffer;
+                for (const int down : {0, 1})
+                {
+                    if (down ? falls && Luce::lighter() : !falls)       // a weak card draws them once: under the sun their feet's own shadow holds them to the ground
+                    {
+                        continue;
+                    }
+                    if (!s.pipelines[down])
+                    {
+                        Shared::PipelineKey key = {};
+                        key.fvf = kSkinStreamFvf;
+                        key.prim = static_cast<uint32_t>(nvrhi::PrimitiveType::TriangleList);
+                        key.raster = D3DCULL_NONE | kRasterLight | kRasterShade | (down ? kRasterTouch : 0u);
+                        s.pipelines[down] = Pipelines::get(describe(key), fb->getFramebufferInfo());
+                    }
+                    if (!s.pipelines[down])
+                    {
+                        continue;
+                    }
+                    state.pipeline = s.pipelines[down];
+                    DrawWords push = {};
+                    push[offsetof(DrawConstants, stage0) / 4] = std::bit_cast<uint32_t>(down ? 0.0f : way[0]);     // ff.hlsl, SHADE
+                    push[offsetof(DrawConstants, stage1) / 4] = std::bit_cast<uint32_t>(down ? 0.0f : way[1]);
+                    cmd->mark("figures' shadows");
+                    cmd->setGraphicsState(state);
+                    cmd->setPushConstants(push.data(), sizeof(push));
+                    cmd->drawIndexedMany(g.args.data(), args.offset, n);
+                    cmd->mark(nullptr);
+                }
+            }
+        }
+        s.count = 0;
     }
 
     void Device::flushHeld()
@@ -3192,6 +3269,37 @@ namespace DDrawRhi
             a.startInstanceLocation = static_cast<uint32_t>(b.args.size());
             b.args.push_back(a);
             b.words.push_back(drawWords());
+            if (m_light)
+            {
+                Shades& s = m_shades;
+                if (s.epoch != b.epoch)
+                {
+                    s.epoch = b.epoch;
+                    s.count = 0;
+                }
+                size_t i = 0;
+                while (i < s.count && !(s.groups[i].vertices == vertices && s.groups[i].indices == indices &&
+                    std::equal(s.groups[i].bindings.begin(), s.groups[i].bindings.end(), state.bindings.begin(), state.bindings.end())))
+                {
+                    ++i;
+                }
+                if (i == s.count)
+                {
+                    ++s.count;
+                    if (i == s.groups.size())
+                    {
+                        s.groups.emplace_back();
+                    }
+                    s.groups[i].bindings = state.bindings;
+                    s.groups[i].vertices = vertices;
+                    s.groups[i].indices = indices;
+                    s.groups[i].args.clear();
+                    s.groups[i].words.clear();
+                }
+                a.startInstanceLocation = static_cast<uint32_t>(s.groups[i].args.size());
+                s.groups[i].args.push_back(a);
+                s.groups[i].words.push_back(b.words.back());
+            }
             return true;
         }
         // The color stream (slot 2) is indexed like the vertices and starts at this draw's data, so with one the mesh is
@@ -3462,6 +3570,8 @@ namespace DDrawRhi
                         o.reach * m_worldScale, o.left};
                 }
                 Luce::openings(&where[0].x, static_cast<uint32_t>(std::find_if(where.begin(), where.end(), [](const Opening& o) { return !(o.reach > 0.0f); }) - where.begin()));
+                Context::part("ombre delle figure");
+                drawShades(cmd, *view);
                 Context::part("luce");
                 picture = Luce::apply(cmd, m_worldColor, *view, m_lightFire || view->shines);
                 Context::part("copia");

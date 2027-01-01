@@ -595,7 +595,7 @@ namespace Finestre
         // of it, buio=N every Nth unknown, sopra=ID the mouse on it. ANCARIA_NOMI: the folder with the names (agenti\libro_mostri\nomi), as the game has them.
         bool g_codexShown = false;
         Panels::Codex::Shown g_codex;
-        void codexOf(const std::string& language, int chapter, int leaf, int number, int slain, int dark, int over)
+        void codexOf(const std::string& language, int chapter, int leaf, int number, int slain, int dark, int over, int fresh)
         {
             using namespace Panels::Codex;
             wchar_t folder[MAX_PATH] = {};
@@ -653,6 +653,12 @@ namespace Finestre
             g_codex.slain = static_cast<uint32_t>(slain);
             g_codex.level = 23;
             g_codex.placed = all[static_cast<size_t>(number)].placed;
+            for (int i = 0; i < fresh && i < static_cast<int>(g_codex.cells.size()); ++i)
+            {
+                g_codex.cells[static_cast<size_t>(i)].fresh = !g_codex.cells[static_cast<size_t>(i)].name.empty();
+                g_codex.fresh = 1u << chapter | 1u << (chapter + 3) % kKins;
+                g_codex.freshNext = g_codex.leaves > 1;
+            }
         }
 
         // p=lettere: the alphabets, in both fonts.
@@ -843,7 +849,14 @@ namespace Finestre
             g_scene.tight = middle + 482.0f + 122.0f * more > g_scene.rightX / k + 1863.0f && h / k - 142.0f < 1425.0f;
             std::string page = with["p"].empty() ? "zaino" : with["p"];
             const bool book = page == "abilita" || page == "libroarti", picking = page == "scegli";
-            g_scene.picks = picking ? std::vector<int>{14, 12, 19, 7, 25, 10, 22, 3} : std::vector<int>();
+            g_scene.picks.clear();
+            for (const int skill : {14, 12, 19, 7, 25, 10, 22, 3})
+            {
+                if (picking)
+                {
+                    g_scene.picks.push_back({static_cast<int>(g_scene.picks.size()), skill, {}});
+                }
+            }
             g_alphabets = page == "lettere";
             g_questsShown = page == "missioni";
             if (g_questsShown)
@@ -858,7 +871,7 @@ namespace Finestre
             g_codexShown = page == "libro";
             if (g_codexShown)
             {
-                codexOf(language, number("cap"), number("foglia"), number("n"), with.count("uccisi") ? number("uccisi") : 640, number("buio"), with.count("sopra") ? number("sopra") : Panels::Codex::kNothing);
+                codexOf(language, number("cap"), number("foglia"), number("n"), with.count("uccisi") ? number("uccisi") : 640, number("buio"), with.count("sopra") ? number("sopra") : Panels::Codex::kNothing, number("nuovi"));
             }
             g_eventShown = page == "evento";
             if (g_eventShown)

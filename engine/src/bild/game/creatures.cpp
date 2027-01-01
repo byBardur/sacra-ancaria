@@ -155,6 +155,17 @@ void Creatures::sendTo(cCreature* c, int32_t x, int32_t y)
     deliver(c, e);
 }
 
+void Creatures::walk(cCreature* c, int32_t x, int32_t y, uint32_t floor, uint32_t pace)
+{
+    put<int32_t>(c, kToX, x);
+    put<int32_t>(c, kToY, y);
+    put<uint32_t>(c, kToFloor, floor);
+    put<uint32_t>(c, kToElse, 0);
+    put<uint32_t>(c, kPace, pace);
+    put<uint16_t>(c, kDoesOn, 0);
+    put<uint16_t>(c, kDoes, 1);
+}
+
 void Creatures::use(cCreature* c, const cObject* target)
 {
     uint32_t e[17] = {static_cast<uint32_t>(g_order), 7};
@@ -164,10 +175,11 @@ void Creatures::use(cCreature* c, const cObject* target)
     deliver(c, e);
 }
 
+bool Creatures::fights(uint16_t acts) { return acts == kBlow || acts == kShot; }
+
 void Creatures::strike(cCreature* c, const cObject* target)
 {
-    const uint16_t act = at<uint16_t>(c, kActs);
-    if (act != kBlow && act != kShot)
+    if (!fights(at<uint16_t>(c, kActs)))
     {
         put<uint16_t>(c, kActs, g_shoots(c) ? kShot : kBlow);
         put<uint16_t>(c, kActs + 2, 0);

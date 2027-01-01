@@ -1,6 +1,7 @@
 // What the hero has beaten, and what he knows of it (bestiary.h).
 #include "pch.h"
 #include "game/bestiary.h"
+#include "display/resolution.h"
 #include "engine/sacred_addr.h"
 #include "game/files.h"
 #include "game/invasions.h"
@@ -16,7 +17,9 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <deque>
+#include <string>
 
 namespace
 {
@@ -95,6 +98,59 @@ namespace
         uint32_t version = 1;
     } g;
 
+    // The pages he has looked at, a bit for each beast: numbers among the variables of the scripts, which the game keeps in the savegame.
+    constexpr size_t kWords = (std::size(kBeasts) + 31) / 32;
+    constexpr DWORD kComes = 1500;              // milliseconds of the world until its savegame is asked
+    struct
+    {
+        std::array<std::atomic<uint32_t>, kWords> looked{};
+        std::array<uint32_t, kWords> kept{};
+        std::atomic<bool> known{false};
+        uint32_t loads = 0;
+        DWORD since = 0;
+    } g_pages;
+
+    void pages(bool anew, DWORD now)
+    {
+        if (const uint32_t loads = Resolution::loads(); anew || loads != g_pages.loads)
+        {
+            g_pages.loads = loads;
+            g_pages.since = now;
+            g_pages.known = false;
+        }
+        if (!GameScript::alone() || (!g_pages.known && now - g_pages.since < kComes))
+        {
+            return;
+        }
+        int fresh = 0;
+        for (size_t w = 0; w < kWords; ++w)
+        {
+            const std::string name = "sa_book_" + std::to_string(w);
+            if (!g_pages.known)
+            {
+                uint32_t knows = 0;
+                for (size_t i = 32 * w; i < std::min(32 * w + 32, std::size(kBeasts)); ++i)
+                {
+                    knows |= g.slain[i] ? 1u << i % 32 : 0;
+                }
+                int32_t kept = 0;
+                const bool there = GameScript::value(name.c_str(), kept);
+                g_pages.looked[w] = there ? static_cast<uint32_t>(kept) : knows;
+                g_pages.kept[w] = there ? static_cast<uint32_t>(kept) : ~knows;         // to be written down
+                fresh += std::popcount(knows & ~g_pages.looked[w].load());
+            }
+            if (const uint32_t looked = g_pages.looked[w]; looked != g_pages.kept[w])
+            {
+                g_pages.kept[w] = looked;
+                GameScript::keep(name.c_str(), static_cast<int32_t>(looked));
+            }
+        }
+        if (!g_pages.known.exchange(true))
+        {
+            LOG("Bestiary: {} pages of the book he hasn't looked at yet", fresh);
+        }
+    }
+
     // Whose blows are stronger; null: nobody's. The game's fights ask on a thread of their own choosing.
     std::atomic<const void*> g_strikes{nullptr};
 
@@ -117,7 +173,7 @@ namespace
         const int does = static_cast<int>(damage * more);
         if (Config::debug.uiTrace && more != 1.0f)
         {
-            LOG("Bestiary: a blow at type {}: {:.2f} by {:.3f} is {}", struck->type, damage, more, does);
+            LOG("Bestiary: a blow at type {} by type {}: {:.2f} by {:.3f} is {}", struck->type, striker ? static_cast<const cObject*>(striker)->type : 0, damage, more, does);
         }
         return does;
     }
@@ -236,12 +292,28 @@ void Bestiary::frame()
         if (const int r = rank(kBeasts[i].boss, slain); !anew && slain > was && slain - was < 40 && r > rank(kBeasts[i].boss, was))
         {
             g.news.push_back({i, r});
+            g_pages.looked[static_cast<size_t>(i) / 32] &= ~(1u << i % 32);
             if (g.news.size() > kMostNews)
             {
                 g.news.pop_front();
             }
             LOG("Bestiary: {} of type {} beaten, rank {}", slain, kTypes[kBeasts[i].first], r);
         }
+    }
+    pages(anew, now);
+}
+
+bool Bestiary::fresh(int beast)
+{
+    const auto i = static_cast<size_t>(beast);
+    return g_pages.known && i < std::size(kBeasts) && g.slain[i] && !(g_pages.looked[i / 32] >> i % 32 & 1u);
+}
+
+void Bestiary::looked(int beast)
+{
+    if (fresh(beast))
+    {
+        g_pages.looked[static_cast<size_t>(beast) / 32] |= 1u << beast % 32;
     }
 }
 

@@ -1953,7 +1953,7 @@ int Regia::test(IDirectDraw7* ddraw, IDirectDrawSurface7* target, DeviceProxy* p
     // ---- What the hand holds ----
     {
         static int s_thing = 1;
-        g_mouse.heldItem = &s_thing;
+        g_mouse.heldItem = reinterpret_cast<Sacred::cMouseItem*>(&s_thing);
         const auto [x, y] = onScreen(W::inventory, 400, 500);
         pointer(x, y);
         draw(3);
@@ -2401,7 +2401,7 @@ int Regia::test(IDirectDraw7* ddraw, IDirectDrawSurface7* target, DeviceProxy* p
             }
             // With a thing in the hand: where it may go is seen here too, and still nothing of the game's own cells.
             static int s_thing = 1;
-            g_mouse.heldItem = &s_thing;
+            g_mouse.heldItem = reinterpret_cast<Sacred::cMouseItem*>(&s_thing);
             const auto [x, y] = onScreen(W::merchant, 400, 318);
             pointer(x, y);
             draw(4);
@@ -2991,7 +2991,7 @@ int Regia::test(IDirectDraw7* ddraw, IDirectDrawSurface7* target, DeviceProxy* p
             case 6: case 7: pointer(x, y); rest(any(3000)); break;
             case 8: { const int vk = "LIMB"[any(4)]; SendMessageA(own, WM_KEYDOWN, vk, 1); SendMessageA(own, WM_CHAR, std::tolower(vk), 1); SendMessageA(own, WM_KEYUP, vk, 1 | 0xC0000000); break; }
             case 9: { const int vk = any(5) == 0 ? VK_ESCAPE : any(4) == 0 ? VK_BACK : 'A' + any(26); if (!std::strchr("LIMB", vk)) { SendMessageA(own, WM_KEYDOWN, vk, 1); if (vk != VK_ESCAPE || Panels::typing(vk)) { SendMessageA(own, WM_CHAR, std::tolower(vk), 1); } SendMessageA(own, WM_KEYUP, vk, 1 | 0xC0000000); } break; }
-            case 10: g_mouse.heldItem = any(4) == 0 ? &s_thing : nullptr; break;
+            case 10: g_mouse.heldItem = any(4) == 0 ? reinterpret_cast<Sacred::cMouseItem*>(&s_thing) : nullptr; break;
             case 11: later([n = any(4)] { Panels::Hero& hero = g_hero.now; hero.skillPoints = n; hero.newSkills = n == 3; g_hero.changed = true; }); break;
             }
             g_got.clear();

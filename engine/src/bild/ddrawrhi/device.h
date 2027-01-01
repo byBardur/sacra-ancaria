@@ -433,6 +433,24 @@ namespace DDrawRhi
             std::vector<DrawWords> words;
         };
         SkinBatch m_skinBatch;
+        // The characters of a lit world, by the buffers they are in, to be laid down on the ground once more when all of them are there (drawShades).
+        struct Shades
+        {
+            struct Group
+            {
+                nvrhi::BindingSetVector bindings;
+                nvrhi::IBuffer* vertices;
+                nvrhi::IBuffer* indices;
+                std::vector<nvrhi::DrawIndexedIndirectArguments> args;
+                std::vector<DrawWords> words;
+            };
+            std::vector<Group> groups;      // ... of which the first `count` are in use
+            size_t count = 0;
+            uint32_t epoch = 0;
+            nvrhi::GraphicsPipelineHandle pipelines[2];     // along the light, straight down
+        };
+        Shades m_shades;
+        void drawShades(Context::Cmd* cmd, const Luce::View& view);
         // [Render] InstanceSkinned: the world view's skinned pieces, held until it is drawn (flushHeld).
         struct Held
         {

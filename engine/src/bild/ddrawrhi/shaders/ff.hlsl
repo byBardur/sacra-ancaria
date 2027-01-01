@@ -323,6 +323,9 @@ VSOut vsMain(VSIn v)
     VSOut o;
 #ifdef LUCE
     float3 modelNormal = v.normal, modelAt = v.position.xyz;
+#ifdef SHADE
+    float over = 0.0;       // how high above its ground it was
+#endif
     float4 posed = 0;       // is its last pose known (1; 2 whoever walks; 0 no; -1 no, and it walks); where the bones it had begin; by what part of a pixel it is drawn beside its place
     float2 went = 0;
 #endif
@@ -408,6 +411,12 @@ VSOut vsMain(VSIn v)
             position = stands + (position - stands) * (veste.y - 4.0 * floor(veste.y * 0.25));
             modelAt = position;
         }
+#endif
+#ifdef SHADE
+        // Laid down on the ground it stands on, for its shadow (psShade): away from the sun or the moon, or straight down. How far a step up falls is
+        // in the push constants, which say nothing else here: the commands' own come with their instances.
+        over = max(position.z - depthMap.x, 0.0);
+        position = float3(position.xy - asfloat(uint2(draw.stage0, draw.stage1)) * over, depthMap.x);
 #endif
         const float4 viewPos = mul(float4(position, 1.0), worldView);
         o.position = mul(viewPos, projection);
@@ -589,12 +598,21 @@ VSOut vsMain(VSIn v)
 #endif
     // In a world drawn smaller than it is shown, what stands still in it and the characters whose last pose is known go a part of a pixel beside
     // their places, another one every frame (luce.hlsl's faiRiporta).
-#ifdef LUCE
+#ifdef SHADE
+    const float2 beside = frameAt.zw;       // it lies on what stands still
+#elif defined(LUCE)
     const float2 beside = o.ground.z == KIND_MODEL ? posed.zw : still ? frameAt.zw : 0.0;
 #else
     const float2 beside = still ? frameAt.zw : 0.0;
 #endif
     o.position.xy += o.position.w * float2(2.0, -2.0) * beside * vista.xy * target.zw / depthMap.z;
+#endif
+#ifdef SHADE
+    o.normal.w = over;
+    o.ground.w = 0.0;
+    o.position.z = 0.5 * o.position.w;
+    if ((DRAW.alphaArgs & EXTRA_ADDITIVE) != 0)
+        o.position = float4(-2, -2, 0, 1);      // light, which throws none
 #endif
     o.uv0 = texCoord(0, v);
     o.uv1 = texCoord(1, v);
@@ -1822,6 +1840,23 @@ LuceOut psLuce(VSOut i)
         o.shape.y = -max(o.shape.y, 0.5);       // KIND_INSIDE: a thickness below zero
     return o;
 }
+
+// A figure laid down on the ground (device.cpp, drawShades), for luce.hlsl's SfumaSagome: how much of the sun it keeps from there, in three parts by how high up what
+// does it is (the feet, the legs, the rest: the higher, the softer its shadow); and, straight down, how near the ground it is. Never nothing: the light asks there who
+// was drawn.
+#ifdef SHADE
+float4 psShade(VSOut i) : SV_Target0
+{
+    const float seen = psMain(i).a, there = (DRAW.alphaArgs & EXTRA_OPAQUE) != 0 ? 1.0 : seen, high = i.normal.w;
+#if SHADE > 1
+    const float near = saturate(1.0 - high / 64.0);
+    return float4(0, 0, 0, there * (0.06 + 0.94 * near * near));
+#else
+    const float legs = saturate(high / 30.0), rest = saturate((high - 30.0) / 60.0);
+    return float4(there * float3(1.0 - legs, legs - rest, rest), 0);
+#endif
+}
+#endif
 
 // What an open house hides, its front and its roof (Luce::kHidden): only their shape, on a target of half the size, where a pixel is the one of four that
 // the light looks at (luce.hlsl, prepara). What is seen all the same and stands before them says so with its alpha (render/world_statics.cpp), here with 16 more.

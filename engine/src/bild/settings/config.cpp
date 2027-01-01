@@ -330,6 +330,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.brush = readInt(ini, L"Render", L"Brush", Config::render.brush) != 0;
     Config::render.sunbeams = readInt(ini, L"Render", L"Sunbeams", Config::render.sunbeams) != 0;
     Config::render.leaves = readInt(ini, L"Render", L"Leaves", Config::render.leaves) != 0;
+    Config::render.weather = readInt(ini, L"Render", L"Weather", Config::render.weather) != 0;
     Config::render.storms = readInt(ini, L"Render", L"Storms", Config::render.storms) != 0;
     Config::render.rainSound = readInt(ini, L"Render", L"RainSound", Config::render.rainSound) != 0;
     Config::render.mountSounds = readInt(ini, L"Render", L"MountSounds", Config::render.mountSounds) != 0;
@@ -354,9 +355,11 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.groundSharpness = std::clamp(readInt(ini, L"Render", L"GroundSharpness", Config::render.groundSharpness), 0, 100);
     Config::render.bounce = std::clamp(readInt(ini, L"Render", L"Bounce", Config::render.bounce), 0, 200);
     Config::render.skyShade = std::clamp(readInt(ini, L"Render", L"SkyShade", Config::render.skyShade), 0, 100);
+    Config::render.figureShadows = readInt(ini, L"Render", L"FigureShadows", Config::render.figureShadows) != 0;
     Config::render.dayColours = std::clamp(readInt(ini, L"Render", L"DayColours", Config::render.dayColours), 0, 100);
     Config::render.heroLight = readInt(ini, L"Render", L"HeroLight", Config::render.heroLight) != 0;
     Config::render.night = std::clamp(readInt(ini, L"Render", L"Night", Config::render.night), 0, 100);
+    Config::render.lamps = std::clamp(readInt(ini, L"Render", L"Lamps", Config::render.lamps), 0, 100);
     Config::render.smoothWalk = readInt(ini, L"Render", L"SmoothWalk", Config::render.smoothWalk) != 0;
     Config::render.groundHeights = readInt(ini, L"Render", L"GroundHeights", Config::render.groundHeights) != 0;
     Config::render.groundGloss = readInt(ini, L"Render", L"GroundGloss", Config::render.groundGloss) != 0;
@@ -457,6 +460,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::controller.radial = readBool(ini, L"Controller", L"Radial", Config::controller.radial);
     Config::controller.prompts = readBool(ini, L"Controller", L"Prompts", Config::controller.prompts);
     Config::debug.d3dStats = readInt(ini, L"Debug", L"D3DStats", Config::debug.d3dStats) != 0;
+    Config::debug.passes = readInt(ini, L"Debug", L"Passes", Config::debug.passes) != 0;
     Config::debug.profiler = readInt(ini, L"Debug", L"Profiler", Config::debug.profiler) != 0;
     Config::debug.profilerIntervalUs = readInt(ini, L"Debug", L"ProfilerIntervalUs", Config::debug.profilerIntervalUs);
     Config::debug.profilerWorldOnly = readInt(ini, L"Debug", L"ProfilerWorldOnly", Config::debug.profilerWorldOnly) != 0;
@@ -531,7 +535,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     {
         SetEnvironmentVariableW(L"ANCARIA_PACK", L"-");                     // no such file: the game's own sheets (ancaria_pack.cpp)
         Config::render.luce = Config::render.wind = Config::render.footprints = Config::render.smoke = Config::render.dust = false;
-        Config::render.wildlife = Config::render.leaves = Config::render.sunbeams = Config::render.brush = Config::render.storms = Config::render.eyes = Config::render.variety = Config::render.mountSounds = Config::render.idlers = false;
+        Config::render.wildlife = Config::render.leaves = Config::render.sunbeams = Config::render.brush = Config::render.storms = Config::render.weather = Config::render.eyes = Config::render.variety = Config::render.mountSounds = Config::render.idlers = false;
         Config::render.snow = Config::render.sharpness = Config::render.smaa = Config::render.crowd = Config::render.filter = 0;
     }
     if (const std::wstring adapter = readString(ini, L"Debug", L"Adapter", L""); !adapter.empty())

@@ -223,6 +223,12 @@ namespace Panels
             Color tint;
         };
         std::vector<Ring> rings;
+        struct Key
+        {
+            float x, y;
+            std::wstring name;
+        };
+        std::vector<Key> keys;
         for (size_t r = 0; r < rows.size(); ++r)
         {
             const float top = kTop + 8.0f + static_cast<float>(r) * l.row;
@@ -250,6 +256,10 @@ namespace Panels
                 const Color tint = known ? Ink::None : rune ? 0xF2FFFFFF : 0xB8FFFFFF, ring = known ? Ink::None : rune ? 0xE6FFFFFF : 0x99FFFFFF;
                 Draw::art(hero->kind, source.artNow(id), known != nullptr, disc, top, l.disc, tint);
                 rings.push_back({disc, top, ring});
+                if (known && known->key)
+                {
+                    keys.push_back({disc, top, L"F" + std::to_wstring(known->key)});
+                }
                 const std::vector<std::wstring>& lines = said[i].lines;
                 const Style& style = said[i].style;
                 for (size_t k = 0; k < lines.size() && k < 2; ++k)
@@ -270,7 +280,7 @@ namespace Panels
                     {
                         s += time.empty() ? L"" : L" \u00B7 " + time;
                     }
-                    Draw::textCenter(s, x, state, cell, Draw::fit(s, kSmall.in(Ink::Green), cell - 8.0f));
+                    Draw::textCenter(s, x, state, cell, Draw::fit(s, kSmall.in(known->more ? Ink::Blue : Ink::Green), cell - 8.0f));    // blue: with what his things add, as on his sheet
                 }
                 else if (rune)
                 {
@@ -287,6 +297,11 @@ namespace Panels
         for (const Ring& ring : rings)
         {
             Draw::piece(Piece::DiscRing, ring.x, ring.y, l.disc, l.disc, ring.tint);
+        }
+        // Where the game's own page has them: at the lower right.
+        for (const Key& key : keys)
+        {
+            Draw::textRight(key.name, key.x, key.y + l.disc - 36.0f, l.disc + 3.0f, kSmall.at(26.0f).in(Ink::White));
         }
     }
 }

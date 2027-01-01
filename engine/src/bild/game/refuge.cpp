@@ -18,9 +18,7 @@ using namespace Creatures;
 
 namespace
 {
-    // What a creature is about (cCreature +0x150 to +0x164): 1 there is "goes to that place"; its pace is 1 for a walk and 2 for a run.
-    constexpr size_t kDoes = 0x150, kDoesOn = 0x152, kToX = 0x158, kToY = 0x15C, kToFloor = 0x160, kToElse = 0x164, kDoor = 0x124;
-    constexpr uint16_t kWaits = 6;              // of the step of its own life (+0xFE): the one that does nothing, not even wander about
+    constexpr size_t kDoor = 0x124;
     constexpr float kBefore = 350.0f;           // units from a door: from here on he goes in, as the game has it
     constexpr int kReach = 64, kSide = 2 * kReach + 1;
     constexpr uint16_t kNone = 0xFFFF;
@@ -47,7 +45,7 @@ namespace
         int column = 0, row = 0;                // of the first tile
         bool ways = false, over = false;
         double told = 0.0;
-        int toldOf = -1;
+        int toldOf = -1, out = 0;               // `out`: how often somebody came out again meanwhile
     } g;
 
     int index(int column, int row)
@@ -153,23 +151,11 @@ namespace
         return true;
     }
 
-    // As the game's own do it (004F1353).
-    void walk(cCreature* c, int32_t x, int32_t y, uint32_t floor, uint32_t pace)
-    {
-        put<int32_t>(c, kToX, x);
-        put<int32_t>(c, kToY, y);
-        put<uint32_t>(c, kToFloor, floor);
-        put<uint32_t>(c, kToElse, 0);
-        put<uint32_t>(c, kPace, pace);
-        put<uint16_t>(c, kDoesOn, 0);
-        put<uint16_t>(c, kDoes, 1);
-    }
-
     // His own life stands still meanwhile: it would send him out again.
     void hold(cCreature* c)
     {
         put<uint16_t>(c, kActs, 0);
-        put<uint16_t>(c, kActs + 2, kWaits);
+        put<uint16_t>(c, kActs + 2, kIdles);
         put<uint32_t>(c, kPace, 2);
     }
 
@@ -255,8 +241,9 @@ namespace
             const bool stands = now - p.moved > 1.5;
             if (!way || (stands && now - p.moved > 6.0 && ++p.tries > 3))
             {
-                p.phase = Phase::Stays;         // no house far and wide
+                next(p, Phase::Stays, now);     // no house far and wide
                 put<uint16_t>(c, kActs + 2, 0);
+                put<uint32_t>(c, kPace, 1);
                 break;
             }
             if (!p.toX || stands || to(c, p.toX, p.toY) < 3.5f * kTile)
@@ -307,13 +294,28 @@ namespace
             }
             break;
         case Phase::Inside:
+            if (!c->floor)                      // his own life has led him out again, among the orcs
+            {
+                if (++g.out <= 20)
+                {
+                    LOG("Refuge: one came out again, type {} at {:.0f} {:.0f}, it did {} / {} / {}", p.type, static_cast<float>(c->x) / kTile, static_cast<float>(c->y) / kTile,
+                        at<uint16_t>(c, kActs), at<uint16_t>(c, kActs + 2), at<uint16_t>(c, kDoes));
+                }
+                p.toX = 0;
+                p.tries = 0;
+                next(p, Phase::Runs, now);
+                break;
+            }
             hold(c);
-            p.thinks = now + 0.7;
-            // Not all of them on the one spot behind the door.
+            // Not all of them on the one spot behind the door: on into the house, and never back to where they came in.
             if (p.toX && p.tries < 4 && Houses::beside(p.door, true, x, y) && to(c, x, y) < 90.0f)
             {
                 ++p.tries;
-                walk(c, x + rand() % 401 - 200, y + rand() % 401 - 200, 1, 1);
+                int32_t outX = x, outY = y;
+                Houses::beside(p.door, false, outX, outY);
+                const float inX = static_cast<float>(x - outX), inY = static_cast<float>(y - outY), whole = std::max(1.0f, std::hypot(inX, inY));
+                const float on = static_cast<float>(60 + rand() % 160) / whole, aside = static_cast<float>(rand() % 241 - 120) / whole;
+                walk(c, x + static_cast<int32_t>(inX * on - inY * aside), y + static_cast<int32_t>(inY * on + inX * aside), 1, 1);
             }
             // Shut, whoever came in last; the hero may leave it open behind him, but not for long.
             if (p.door && Houses::open(p.door) && !awaited(p.door))
@@ -326,7 +328,13 @@ namespace
                 }
             }
             break;
-        default:
+        case Phase::Stays:
+            if (now - p.since > 8.0)            // the crowd before the door may be gone
+            {
+                p.toX = 0;
+                p.tries = 0;
+                next(p, Phase::Runs, now);
+            }
             break;
         }
     }
@@ -399,7 +407,7 @@ void Refuge::over()
     // Their own life goes on: by day it leads them out of the house, and they shut the door behind them.
     for (const Person& p : g.people)
     {
-        if (cObject* const o = still(p.id, p.object, p.type); o && p.phase != Phase::Stays)
+        if (cObject* const o = still(p.id, p.object, p.type))
         {
             put<uint16_t>(o, kActs + 2, 0);
             put<uint32_t>(o, kPace, 1);
@@ -419,6 +427,7 @@ void Refuge::forget()
     g.steps.clear();
     g.which.clear();
     g.ways = g.over = false;
+    g.out = 0;
 }
 
 int Refuge::running()

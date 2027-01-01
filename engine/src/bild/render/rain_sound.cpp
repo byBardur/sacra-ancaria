@@ -87,8 +87,9 @@ void RainSound::onFrame()
     {
         return;
     }
-    // Alone the drops are as soft as a wood by day (-36 LUFS at full volume); with the rush a storm comes up to it, well below its thunder.
-    const float loud[2] = {std::min(1.7f * rain, 1.0f), 0.6f * std::pow(rain, 1.3f)};
+    // Alone the drops are as soft as a wood by day (-36 LUFS at full volume), and nobody would hear them under the music; the rush (-25.5) makes a rain of them:
+    // about -30 for one as it mostly comes, -27 for a storm, which is less than its thunder.
+    const float loud[2] = {std::min(1.7f * rain, 1.0f), std::min(rain, 0.85f)};
     for (int i = 0; i < 2; ++i)
     {
         Loop& loop = g.loops[i];

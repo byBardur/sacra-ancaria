@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include "xpress.h"
 
 void registro(const char *fmt, ...);
 int aggancia_iat_pubblico(const char *dll, const char *funz, void *nuova, void **vecchia);
@@ -78,8 +79,18 @@ static RF_t o_rf;
 static SFP_t o_sfp;
 static GFS_t o_gfs;
 static CH_t o_ch;
-static RDBX_t RtlDecompressBufferEx;
+static RDBX_t RtlDecompressBufferEx;      /* NULL dove ntdll non ce l'ha (Wine, Proton): allora c'e' xpress.h */
 static PVOID g_spazio;      /* area di lavoro per XPRESS Huffman */
+
+/* un pezzo compresso: con Windows, e se non c'e' o non sa farlo con xpress.h */
+static BOOL apri_pezzo(BYTE *out, ULONG cap, BYTE *in, ULONG n)
+{
+    ULONG fatti = 0;
+    if (RtlDecompressBufferEx && RtlDecompressBufferEx(4 /* COMPRESSION_FORMAT_XPRESS_HUFF */, out, cap, in, n, &fatti, g_spazio) == 0 &&
+        fatti == cap) return TRUE;
+    fatti = 0;
+    return xpress_apri(4, out, cap, in, n, &fatti, NULL) == 0 && fatti == cap;
+}
 
 static Virtuale *trova(HANDLE h) {
     if (h == INVALID_HANDLE_VALUE || !h) return NULL;
@@ -203,10 +214,9 @@ static BOOL leggi_virtuale(Virtuale *v, DWORD pos, BYTE *out, DWORD n) {
                 v->cache_seg = -1;              /* se qui sotto qualcosa va storto, quello che c'era non vale piu' */
                 if (v->cache_cap < s->vlung) { free(v->cache); v->cache = (BYTE *)malloc(s->vlung); v->cache_cap = v->cache ? s->vlung : 0; }
                 if (v->tmp_cap < s->lung) { free(v->tmp); v->tmp = (BYTE *)malloc(s->lung); v->tmp_cap = v->tmp ? s->lung : 0; }
-                ULONG fatti = 0;
+                v->cache_seg = -1;
                 if (!v->cache || !v->tmp || !leggi_vero(v->h, s->pos, v->tmp, s->lung) ||
-                    RtlDecompressBufferEx(4 /* COMPRESSION_FORMAT_XPRESS_HUFF */, v->cache, s->vlung, v->tmp, s->lung,
-                                          &fatti, g_spazio) != 0 || fatti != s->vlung) {
+                    !apri_pezzo(v->cache, s->vlung, v->tmp, s->lung)) {
                     registro("errore di decompressione nel segmento %lu", i);
                     return FALSE;
                 }
@@ -356,7 +366,8 @@ void pacchi_installa(void) {
         fila_prepara();
     }
     HMODULE nt = GetModuleHandleA("ntdll.dll");
-    RtlDecompressBufferEx = (RDBX_t)GetProcAddress(nt, "RtlDecompressBufferEx");
+    /* ANCARIA_XPRESS=1: come dove la funzione di Windows manca, per provarlo qui */
+    RtlDecompressBufferEx = GetEnvironmentVariableA("ANCARIA_XPRESS", NULL, 0) ? NULL : (RDBX_t)GetProcAddress(nt, "RtlDecompressBufferEx");
     RGWS_t RtlGetCompressionWorkSpaceSize = (RGWS_t)GetProcAddress(nt, "RtlGetCompressionWorkSpaceSize");
     ULONG ws = 0, fs = 0;
     if (RtlGetCompressionWorkSpaceSize) RtlGetCompressionWorkSpaceSize(4, &ws, &fs);
@@ -367,5 +378,5 @@ void pacchi_installa(void) {
              aggancia_iat_pubblico("KERNEL32.dll", "GetFileSize", (void *)v_GetFileSize, (void **)&o_gfs) &
              aggancia_iat_pubblico("KERNEL32.dll", "CloseHandle", (void *)v_CloseHandle, (void **)&o_ch);
     registro("pacchetti TEXZ: agganci %s, decompressore %s; finestra viva durante le letture: %s", ok ? "ok" : "INCOMPLETI",
-             RtlDecompressBufferEx ? "ok" : "MANCANTE", g_letture_vive ? "si'" : "no");
+             RtlDecompressBufferEx ? "di Windows" : "nostro", g_letture_vive ? "si'" : "no");
 }

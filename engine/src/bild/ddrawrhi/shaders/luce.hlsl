@@ -73,6 +73,7 @@ cbuffer Ora : register(b0)
     float4 volta;                       // x: quanto si vede l'ombra larga del cielo (0: spenta); i fiocchi quando il vento è forte: y: quanti secondi hanno già caduto in più del loro tempo;
                                         // z e w: quanto il vento aggiunge adesso, al secondo, alla `deriva` e a y
     float4 avanzo;                      // il mondo si disegna su pixel interi e, mentre la vista scorre, si mostra dov'è davvero (spostata): di quanti pixel più in là; z: quanto (0: fermo)
+    float4 sagome;                      // quanto si sfuma ogni parte delle sagome dei personaggi stese a terra (SfumaSagome), in pixel a metà misura (0: non ce n'è)
 #endif
 };
 // Un passo che ne ha bisogno esiste anche asciutto (A: niente pioggia, neve, terra bagnata), asciutto di giorno (G: nemmeno lampade né finestre accese)
@@ -469,6 +470,7 @@ bool nascosto(inout float4 n, float4 g, bool dentro)
 RWTexture2D<unorm float4> UC : register(u6);
 RWTexture2D<float4> UG : register(u7);
 float4 mezza(float4 g, float a, float riga);
+static const float VIVO = 7.0 / 1024;   // un personaggio, a metà misura (Prepara): da 1 più questo in su, e di quanto in più dice quanto è grosso
 
 // quello che trovano i passi dopo; un pixel su quattro anche a metà misura, come lo leggono le ombre
 static bool sfondo = false;     // si guarda quello che c'è dietro a un disegno che si apre (Dietro)
@@ -616,6 +618,39 @@ float rampicante(int2 p, float4 f)
     return 1;
 }
 
+// Il gioco taglia una roccia larga in pezzi dritti, e l'ultimo finisce contro la terra dipinta, che la continua. Quanto ci è vicino: 1 sul taglio, 0 a
+// sessanta punti. Un lato suo vero non sta mai sulla stessa colonna per venti righe
+float taglioDritto(int2 p)
+{
+    const int2 fine = int2(dim) - 1;
+    float vicino = 0;
+    for (int l = -1; l <= 1; l += 2)
+    {
+        int x = p.x, prima = p.x;
+        uint i = 1;
+        for (; i <= 10; i++)
+        {
+            prima = x;
+            x = clamp(p.x + l * int(round(6 * i * S)), 0, fine.x);
+            if (G[int2(x, p.y)].z < 1.5) break;
+        }
+        if (i > 10) continue;
+        for (uint j = 0; j < 6 && abs(x - prima) > 1; j++)
+        {
+            const int mezzo = (x + prima) / 2;
+            if (G[int2(mezzo, p.y)].z < 1.5) x = mezzo; else prima = mezzo;
+        }
+        uint pari = 0;
+        for (int r = -2; r <= 2; r++)
+        {
+            const int y = clamp(p.y + int(round(r * 5 * S)), 0, fine.y);
+            pari += G[int2(prima, y)].z > 1.5 && G[int2(x, y)].z < 1.5;
+        }
+        if (pari > 2) vicino = max(vicino, saturate(1.5 - abs(x - p.x) / (40 * S)));
+    }
+    return vicino;
+}
+
 void imbiancaCosa(int2 p, float4 f, float quota, inout float3 c, inout float3 N)     // f: G com'è; quota: sopra la terra
 {
     // davanti può passarci del fumo, la scia di una freccia (f.w: quanto coprono): la neve sta dietro a loro. Un carro in una stalla non ne ha
@@ -733,6 +768,8 @@ void imbiancaCosa(int2 p, float4 f, float quota, inout float3 c, inout float3 N)
         // (le mura sulle rocce le dice il motore: ff.hlsl, `rocks`)
         float masso = casa > 0.5 ? step(Nt[p].z, -0.5) * smoothstep(0.30, 0.42, inclina) * (1 - smoothstep(0.86, 0.95, inclina)) * smoothstep(3, 12, quota / S)
                                  : grigio * smoothstep(0.28, 0.38, inclina) * (1 - smoothstep(0.58, 0.76, inclina)) * smoothstep(20, 60, f.x / S);
+        // (contro un taglio il rilievo, che di là non vede niente, scende come un fianco che non c'è: restava un pezzo nudo in mezzo alla neve)
+        [branch] if (casa < 0.5 && masso > 0.01) masso *= 1 - taglioDritto(p);
         float ripiano = dot(normalize(N + largo), SU) - inclina - 0.07 + 0.9 * (inclina - 0.80) + clamp(luce3 * 0.35 + dot(media3 - media9, 1.0 / 3) * 0.8, -0.20, 0.06);
         k = lerp(k, smoothstep(-0.09, 0.09, ripiano + 0.30 * (grana - 0.5) - 0.3 * (1 - m)), masso);
     }
@@ -1016,6 +1053,8 @@ void lasciaOrme(int2 p, float k, float3 larga, float3 terra, float poca, float3 
 static const float3 VIVA = float3(0.90, 0.30, 1.20);      // quella dipinta: quanto chiara, quanto contano le gobbe, quanto i colori
 // Quanto la neve dipinta dal gioco lascia scoperto: è chiara tutta intorno e senza giallo, un lichene o la sabbia no
 float nonDipinta(float3 c, float intorno) { return lerp(1, scoperto(c), smoothstep(0.50, 0.64, intorno) * (1 - smoothstep(0.04, 0.12, c.r - c.b))); }
+static const float2 GROSSI[6] = { float2(-11, 0), float2(11, 0), float2(-24, 3), float2(24, -3), float2(4, -11), float2(-4, 11) };
+
 void imbiancaTerra(int2 p, inout float4 f, float alto, float intorno, float2 acqua, float radice, float riparato, float3 g, float3 larga, inout float3 c, inout float3 t, out float ghiaccio)
 {
     ghiaccio = 0;                                           // quanto se ne vede: lì faiAcqua ci specchia le cose
@@ -1075,13 +1114,13 @@ void imbiancaTerra(int2 p, inout float4 f, float alto, float intorno, float2 acq
     const bool assi = f.z < -0.5 || f.y > 0.5;              // un ponte, un pontile: qualcosa di posato in piano
     // un fiore, un fungo, un sassolino del prato (ff.hlsl): la neve riempie i vuoti e si posa in cima, il resto ne spunta coi suoi colori
     const bool cosina = f.y > 0.2 && f.y <= 0.5 && abs(f.z) < 0.5;
-    float riva = 0, largo = (5 + 5 * nuvole(s + 613, 40)) * S, solco = 0, piatto = 0, spunta = 0;
+    float riva = 0, largo = (5 + 5 * nuvole(s + 613, 40)) * S, solco = 0, piatto = 0, spunta = 0, chiari = 0, chiari2 = 0;
     float3 legno = 0, tinta = 0, tinta2 = 0, attorno = dipinto / 9;
     for (uint r = 0; r < 8; r++)
     {
         int2 q = clamp(p + int2(round(GIRO[r] * (assi ? (r < 4 ? 2.5 : 5.5) * S : largo * float2(1.3, 0.9)))), 0, int2(dim) - 1);
         if (assi) { legno += C[q].rgb / 8; float3 h = C[q].rgb / max(dot(C[q].rgb, 1), 0.06); tinta += h / 8; tinta2 += h * h / 8; piatto += G[q].y > 0.5 || abs(G[q].z + 1) < 0.4 ? 0.125 : 0; }
-        else { float z = G[q].z; riva += z < 1.5 ? saturate(9 * z) / 8 : 0; attorno += C[q].rgb / 9; }
+        else { float z = G[q].z, l = dot(C[q].rgb, 1.0 / 3); riva += z < 1.5 ? saturate(9 * z) / 8 : 0; attorno += C[q].rgb / 9; chiari += l / 8; chiari2 += l * l / 8; }
     }
     riva = max(riva, assi ? 0 : 0.42 * smoothstep(0.13, 0.31, acqua.x + 0.12 * (nuvole(s + 613, 40) - 0.5)));
     riva *= 1 - max(tutta, orlo);
@@ -1161,6 +1200,23 @@ void imbiancaTerra(int2 p, inout float4 f, float alto, float intorno, float2 acq
             + 0.12 * clamp((chiaro - vicino) / (vicino + 0.12), -0.8, 0.8) + 0.14 * (grana - 0.5) - 0.20 * (1 - m);
         k *= lerp(1, smoothstep(0.77, 0.88, q), pendio);
     }
+    // Un muretto di lastre, una frana di sassi dipinti nel prato: per un rombo così piccolo il rilievo è quasi piatto, ma la roccia si riconosce:
+    // è grigia, e da un punto all'altro cambia tanto. Ci si posa come sugli stessi sassi quando sono un oggetto (imbiancaCosa), che spesso li
+    // continua: sulle cime chiare, non nelle fessure né sulle facce in ombra
+    const float3 misto = 0.25 * dipinto + 0.75 * attorno;
+    const float acceso = max(misto.r, max(misto.g, misto.b)), grigio = 1 - smoothstep(0.40, 0.58, (acceso - min(misto.r, min(misto.g, misto.b))) / max(acceso, 0.03));
+    float sasso = assi ? 0 : grigio * smoothstep(0.26, 0.42, sqrt(max(chiari2 - chiari * chiari, 0)) / (chiari + 0.04)) * (1 - saturate(4 * innevato)) * (1 - chiusa);
+    [branch] if (sasso > 0)
+    {
+        // Le foglie di un sottobosco, una ghiaia sono grigie e mosse anche loro, ma minute: sotto la neve erano una grana di puntini. Un sasso è grande
+        // come un passo: qui intorno c'è qualcosa di molto più chiaro o più scuro anche visto sfocato
+        float grosso = abs(vicino - intorno), nero = vicino;
+        for (uint o = 0; o < 6; o++) { const float v = media(A2, (clamp(p + GROSSI[o] * S, 0, dim - 1.0) + 0.5) / dim); grosso = max(grosso, abs(v - intorno)); nero = min(nero, v); }
+        // Il vuoto intorno alle isole e una crepa della terra sono neri, e accanto a loro qualsiasi prato pareva un sasso
+        sasso *= smoothstep(0.24, 0.38, grosso / (intorno + 0.12)) * smoothstep(0.05, 0.11, nero);
+    }
+    if (sasso > 0)
+        k = lerp(k, min(k, smoothstep(-0.22, 0.10, 0.9 * (vicino - intorno) / (intorno + 0.12) + 0.5 * (chiaro - vicino) / (vicino + 0.12) + 0.3 * (grana - 0.5) + 0.6 * (min(g.z, larga.z) - 0.97))), sasso);
     const float libera = nonDipinta(dipinto, intorno);
     k *= smoothstep(0, 0.85, resta);                        // e lì attorno è un velo, non una coperta
     k *= smoothstep(0.045, 0.085, intorno);                 // dentro un portone, una grotta dipinta: lì non ne arriva
@@ -1320,11 +1376,12 @@ void faiPrepara(uint3 id)      // A0 = la riga di terra delle case, A1 = la lumi
             const float altro = min(0.5 * (grossa(p) - 14 * S), 290 * S);       // sta tutto dietro a quello che si vede (dietro)
             // I primi numeri dopo l'1 dicono altro (mezza: un muro, chi sta in una stanza, un gradone). Quanto è grossa una persona, 1.00296, cadeva su quello
             // della stanza, e fuori nessuno faceva più ombra, né al sole né ai lampioni: solo chi è grosso, come un cavallo (30/12/2026)
+            // Chi sta fuori si riconosce da 7/1024 in su (vivo): è da lì che conta quanto è grosso (1/1/2027)
             const float grosso = altro / (600 * S);
             // Chi sta davvero in una casa aperta, invece, si guarda dal pavimento che ha intorno: a casa chiusa non lo si vede, e fuori non fa ombra
             bool sua = stanza < -0.5;
             [branch] if (!sua && (quanti.w & 512u) != 0) sua = inStanza(float2(p.x, p.y + f.x));
-            UM[p / 2] = float4(max(f.x, 0) * 0.5, max(f.x, 0) * 0.5, (f.y + altro) * 0.5, grosso > 6.0 / 1024 ? 1 + grosso : sua ? 1 + 3.0 / 1024 : 1);
+            UM[p / 2] = float4(max(f.x, 0) * 0.5, max(f.x, 0) * 0.5, (f.y + altro) * 0.5, grosso > 6.0 / 1024 ? 1 + VIVO + grosso : sua ? 1 + 3.0 / 1024 : 1 + VIVO);
         }
 #endif
         return;
@@ -1470,7 +1527,8 @@ float4 aMeta(int2 q)
 float2 partenza(float4 g, float riga) { return g.w > 0 && g.w < 1 ? float2(riga, 0) : g.xy; }
 
 // di quanto il centro dello spessore di un pezzo di casa, o di una creatura grossa, sta dietro alla sua linea di terra (metà misura)
-float dietro(float4 c) { return c.w >= 2 ? (c.w - 2) * 300 * S : c.w > 1 ? (c.w - 1) * 300 * S : 0; }
+float dietro(float4 c) { return c.w >= 2 ? (c.w - 2) * 300 * S : max(c.w - 1 - VIVO, 0) * 300 * S; }
+bool vivo(float4 c) { return c.w > 1 + 0.9 * VIVO && c.w < 1.75; }
 
 // quanto il punto s ferma un raggio che lì sta alla profondità t: niente se è lo stesso pezzo da cui parte o un'altra casa (da.w: 2 e
 // più una casa, -1 il piano di un ponte), poco se parte dalla base dipinta di quell'albero
@@ -1718,6 +1776,62 @@ bool haSagoma(float x, float alto, float riga)
 #endif
 
 // ------------------------------------------------------------------------------------------------ ombre del sole e della luna
+#ifndef BANCO
+// L'ombra dei personaggi sulla terra non si cerca nell'immagine, dove di loro si vede solo il davanti e ne veniva una macchia: il motore li disegna una volta
+// in più, stesi sulla terra su cui stanno (device.cpp, drawShades; ff.hlsl, psShade), e l'ombra è la loro sagoma vera, con le gambe, le armi, le ali. r, g, b: quanto
+// sole toglie quello che sta ai piedi, alle gambe, più su; a: chi sta dritto sopra, e quanto vicino. Il sole non è un punto: più una parte è alta più la sua ombra
+// è morbida, e così ai piedi è netta e verso la testa si perde (1/1/2027)
+// Dove ce n'è: un quadretto ogni sedici pixel interi, così la sfumatura salta gli altri, che sono quasi tutti. A0: le sagome; una lettura in mezzo a quattro pixel li vede tutti
+[numthreads(8, 8, 1)] void TrovaSagome(uint3 id : SV_DispatchThreadID)
+{
+    const uint2 q = id.xy + rett.xy;
+    if (any(q >= rett.zw)) return;
+    float4 c = 0;
+    [loop] for (uint i = 0; i < 64; i++) c = max(c, A0.SampleLevel(fermo, float2(q * 16 + 2 * uint2(i & 7, i >> 3) + 1) / dim, 0));
+    U0[q] = any(c > 0) ? 1 : 0;
+}
+int portata(float4 larga) { return min(int(ceil(2.3 * max(max(larga.x, larga.y), max(larga.z, larga.w)))), 20); }
+groupshared bool sagomeQui;
+// par.xy: il verso. A0: prima le sagome, a misura intera, poi metà del lavoro; A1: TrovaSagome
+[numthreads(8, 8, 1)] void SfumaSagome(uint3 id : SV_DispatchThreadID, uint3 gruppo : SV_GroupID, uint g : SV_GroupIndex)
+{
+    const uint2 qui = id.xy + rett.xy;
+    const float4 larga = max(sagome * (par.y > 0 ? 0.5 : 1), 0.5), giu = -0.5 / (larga * larga);     // in giù, sullo schermo, la terra è metà
+    const int n = portata(larga);
+    if (g == 0)
+    {
+        // di lato, e poi anche quello che di lato è già arrivato fin lì
+        int2 quanti2; A1.GetDimensions(quanti2.x, quanti2.y);
+        const int2 primo = gruppo.xy * 8 + rett.xy, oltre = par.y > 0 ? int2(portata(max(sagome, 0.5)), n) : int2(n, 0);
+        const int2 da = max((primo - oltre) >> 3, 0), a = min((primo + 7 + oltre) >> 3, quanti2 - 1);
+        bool c = false;
+        [loop] for (int y = da.y; y <= a.y; y++)
+            [loop] for (int x = da.x; x <= a.x; x++) c = c || A1[int2(x, y)].x > 0;
+        sagomeQui = c;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (any(qui >= rett.zw)) return;
+    [branch] if (!sagomeQui) { U0[qui] = 0; return; }
+    const float2 uv = (qui + 0.5) * 2 / dim, passo = par.xy * 2 / dim;
+    float4 tot = 0, pesi = 0;
+    [loop] for (int i = -n; i <= n; i++)
+    {
+        const float4 w = exp(giu * (i * i));
+        tot += w * A0.SampleLevel(fermo, uv + i * passo, 0);
+        pesi += w;
+    }
+    U0[qui] = tot / pesi;
+}
+// Se quel personaggio (il punto, a metà misura, in cui la sua figura tocca terra) è fra quelli disegnati così: dritto sotto di lui c'è qualcosa; su una scheda
+// debole, che al sole li disegna una volta sola, l'ombra dei suoi piedi. A4: le sagome intere
+bool haLaSua(float2 q)
+{
+    const float2 uv = (q + 0.5) * 2 / dim, d = 3 / float2(dim);
+    const float4 c = A4.SampleLevel(fermo, uv, 0) + A4.SampleLevel(fermo, uv + d, 0) + A4.SampleLevel(fermo, uv - d, 0)
+        + A4.SampleLevel(fermo, uv + float2(d.x, -d.y), 0) + A4.SampleLevel(fermo, uv + float2(-d.x, d.y), 0);
+    return (leggera ? c.x + c.w : c.w) > 0.01;
+}
+#endif
 void faiOmbraSole(uint3 id, uint3 gruppo, uint n)
 {
     const uint RAGGI = leggera ? 1 : 2, PASSI = leggera ? 18 : 34;
@@ -1777,6 +1891,7 @@ void faiOmbraSole(uint3 id, uint3 gruppo, uint n)
             if (nonLoVede(g, c)) continue;
 #ifndef BANCO
             if (suo > preso && c.w <= 1.5 && haSagoma(p.x + u.x * q, z, c.x)) continue;
+            [branch] if (suo > preso && g.w < 1 && sagome.x > 0 && vivo(c) && haLaSua(float2(p.x + u.x * q, c.x))) continue;
 #endif
             preso = max(preso, suo);
         }
@@ -2457,6 +2572,7 @@ uint prossima(inout uint2 resta)        // la prima di quelle segnate, che se ne
 Texture2D<float4> Dipinto : register(t17);      // il rilievo com'è disegnato: sul terreno z, sotto zero, è quanto luccica da bagnato (ff.hlsl, surface); sopra, la luce propria
 Texture2D<float> Piede : register(t16);         // quanto la terra lì tocca il piede di qualcosa, a 1/4
 Texture2D<float> Scoperto : register(t18);      // quanto cielo vede: SfumaVolta, a metà misura
+Texture2D<float4> Stese : register(t19);        // le ombre dei personaggi sulla terra: SfumaSagome, a metà misura
 // ------------------------------------------------------------------------------------------------ la luce che rimbalza
 // La terra illuminata rischiara a sua volta quello che ci sta sopra: i muri in ombra, il fianco delle rocce, il sotto delle chiome. Da un piano la luce
 // arriva a un'altezza h da una macchia larga quanto h, spostata verso dove guarda la superficie: basta una lettura della terra già illuminata,
@@ -2661,10 +2777,23 @@ void faiIllumina(uint3 id)
         intera1 = om;
     }
 #endif
+#ifndef BANCO
+    float sopra = 0, perso = 0;                             // quanto gli sta vicino qualcuno, dritto sopra; quanto sole gli toglie
+    [branch] if (sagome.x > 0 && ogg < 1)
+    {
+        const float4 stesa = Stese.SampleLevel(fermo, uv, 0) * (1 - ogg);
+        const float toglie = saturate(stesa.x + stesa.y + stesa.z);
+        luce *= 1 - 0.22 * toglie * om;                     // chi gli sta davanti gli copre anche un po' di cielo; dov'è già ombra no, se no si vedrebbe la sagoma
+        perso = om * toglie;
+        om -= perso;
+        intera1 = min(intera1, om);
+        sopra = saturate(1.5 * max(stesa.w, leggera ? 0.7 * stesa.x : 0));
+    }
+#endif
     om = lerp(om, 1, 0.35 * ogg);
 #ifndef BANCO
     // al piede di quello che ci poggia la terra è più scura, anche al sole: un filo, che lo tiene fermo dov'è
-    const float tocca = varia.w > 0 ? (1 - ogg) * smoothstep(0.03, 0.60, Piede.SampleLevel(fermo, uv, 0)) * varia.w : 0;
+    const float tocca = max(varia.w > 0 ? (1 - ogg) * smoothstep(0.03, 0.60, Piede.SampleLevel(fermo, uv, 0)) * varia.w : 0, sopra);
     om *= 1 - 0.55 * tocca;
     luce *= 1 - 0.50 * tocca;
 #endif
@@ -2790,6 +2919,12 @@ void faiIllumina(uint3 id)
     om += (1 - om) * 0.75 * saturate(max(calda.r, max(calda.g, calda.b)) / 1.6);
     luce += sole * (ndl * om * nube);
 #ifndef BANCO
+    // Al chiaro di luna l'ombra di qualcuno tiene il colore che ha intorno e perde solo luce: sulla neve restava la lucina dell'eroe, e pareva una macchia marrone
+    [branch] if (perso * lampade > 0)
+    {
+        const float3 W = float3(0.30, 0.58, 0.12), tutta = luce + calda + sole * (ndl * perso * nube);
+        luce = lerp(luce, max(tutta * (dot(luce + calda, W) / max(dot(tutta, W), 1e-5)) - calda, 0), saturate(lampade));
+    }
     // al chiaro di luna le cose chiare non abbagliano: la neve resta la più chiara, ma è notte; di giorno basta un terzo, perché se ne
     // veda il disegno. Conta quanto è chiaro il posto più del singolo punto, se no la neve si appiattisce
     float chiaroQui = 0.3 * dot(base, float3(0.25, 0.65, 0.10)) + 0.7 * morbida(A3, uv).w;

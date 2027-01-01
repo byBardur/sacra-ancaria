@@ -47,6 +47,7 @@
 #include "game/treasures.h"
 #include "game/bestiary.h"
 #include "game/lost_quest.h"
+#include "game/quest_things.h"
 #include "game/screenshot.h"
 #include "game/view_edge.h"
 #include "engine/sacred_addr.h"
@@ -606,6 +607,7 @@ namespace
         Saddlebags::frame();
         Bestiary::frame();
         LostQuest::frame();
+        QuestThings::frame();
         UiNav::dropOldDialog();
         WorldLight::rest();
         // The batch's last draw (the world's last statics) goes out before the world view ends: drawn after it, it

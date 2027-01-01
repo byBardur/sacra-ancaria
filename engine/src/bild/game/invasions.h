@@ -7,13 +7,15 @@
 // how many, how strong and for how much gold goes by the hero's level. Whoever has 85 of a hundred slain in ten minutes, by whatever hand, has saved the town.
 // Else they go back with what they took. The ten minutes begin when the hero is there; if he stays away, it is over without him.
 //
-// Meanwhile the soldiers go for the orcs, as strong as these are for as long as it lasts; the townspeople and the children run home and shut the door behind them
+// Meanwhile the soldiers go for the orcs, as strong as these are for as long as it lasts, and slay about one for two of the hero's; the townspeople and the children run home and shut the door behind them
 // (refuge.h), and no orc opens one. Merchants, smiths, masters and whoever has something to say are not attacked. Who falls is replaced (garrison.h).
 //
 // The hour is one for all: it goes on while they are switched off, and one that falls due then is gone by. Switching them off and on calls nobody.
 //
 // The orcs and the portals are the game's own, made by its scripts, and in no savegame (left_out.h); what stands among the variables of the scripts, which the
 // savegame keeps, is only which town, until when, how many have fallen, and when the next ones come.
+namespace Sacred { struct cCreature; }
+
 namespace Invasions
 {
     enum class Stage : uint8_t { None, Coming, Waits, Fight };
@@ -30,6 +32,9 @@ namespace Invasions
     const Now& now();
     // What a blow of his is worth meanwhile: a soldier's of the town more than ever. `struck`: whom it hits, to know in the end who slew how many. Any thread.
     float blow(const void* striker, const void* struck = nullptr);
+
+    // Where somebody who comes to help gets into the town while they fight: out of the hero's sight, and with a way to them. False: nowhere.
+    bool wayIn(const Sacred::cCreature* hero, int& column, int& row);
 
     // Whether that square is in the town that was last saved, until the next one is told of. Any thread.
     bool saved(int column, int row);

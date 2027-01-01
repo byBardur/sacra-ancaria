@@ -7,6 +7,162 @@ The whole list, in English: [CHANGELOG.md](CHANGELOG.md).
 
 ## 0.9.8 | 2027-01-01
 
+0.9.8.7
+
+it: Ombre con la tua forma | Chi sta al sole o sotto la luna fa sull'erba e sulla neve l'ombra del proprio corpo, con l'arma, il mantello e la cavalcatura: netta ai piedi, più morbida verso la testa. Vale per il tuo eroe, per la gente, per gli animali e per i draghi. | Prima era una macchia senza forma.
+en: Shadows with a shape | Whoever stands in the sun or under the moon throws the shadow of their own body on grass and snow, with weapon, cloak and mount: sharp at the feet, softer toward the head. That goes for your hero, for people, animals and dragons. | Until now it was a blot without a shape.
+de: Schatten mit Gestalt | Wer in der Sonne oder im Mondlicht steht, wirft auf Gras und Schnee den Schatten des eigenen Körpers, mit Waffe, Umhang und Reittier: scharf an den Füßen, weicher zum Kopf hin. Das gilt für Ihren Helden, für Menschen, Tiere und Drachen. | Bisher war es ein Fleck ohne Form.
+fr: Des ombres qui ont une forme | Au soleil comme sous la lune, chacun projette sur l'herbe et la neige l'ombre de son propre corps, avec l'arme, la cape et la monture : nette aux pieds, plus douce vers la tête. Cela vaut pour votre héros, pour les gens, les animaux et les dragons. | Jusqu'ici, c'était une tache sans forme.
+es: Sombras con forma | Quien está al sol o bajo la luna proyecta en la hierba y en la nieve la sombra de su propio cuerpo, con el arma, la capa y la montura: nítida en los pies y más suave hacia la cabeza. Vale para tu héroe, para la gente, los animales y los dragones. | Hasta ahora era una mancha sin forma.
+pl: Cienie, które mają kształt | Kto stoi w słońcu albo w świetle księżyca, rzuca na trawę i śnieg cień własnego ciała, z bronią, płaszczem i wierzchowcem: ostry przy stopach, łagodniejszy ku głowie. Dotyczy to twojego bohatera, ludzi, zwierząt i smoków. | Dotąd była to plama bez kształtu.
+cs: Stíny, které mají tvar | Kdo stojí na slunci nebo pod měsícem, vrhá na trávu a sníh stín vlastního těla i se zbraní, pláštěm a jízdním zvířetem: u nohou ostrý, k hlavě měkčí. Platí to pro tvého hrdinu, pro lidi, zvířata i draky. | Dosud to byla jen skvrna bez tvaru.
+ja: 姿のとおりの影 | 太陽や月の光の下に立つと、武器もマントも乗っている動物も、そのままの姿の影が草や雪の上に落ちます。足もとはくっきり、頭のほうはやわらかく。英雄も町の人も動物も竜も同じです。 | これまでは形のないしみのような影でした。
+pt: Sombras com forma | Quem está ao sol ou sob a lua projeta na grama e na neve a sombra do próprio corpo, com a arma, a capa e a montaria: nítida nos pés, mais suave perto da cabeça. Vale para o seu herói, para as pessoas, os animais e os dragões. | Até agora era uma mancha sem forma.
+
+it: La pioggia dura e si sente | Pioveva per mezzo minuto e smetteva appena cambiavi zona, così la pioggia quasi non si sentiva. Adesso piogge, temporali e nebbie durano qualche minuto e ti seguono dove vai, e la pioggia si sente. | Al nord è neve; nei deserti e sui vulcani non piove.
+en: Rain that lasts and is heard | It used to rain for half a minute and stop as soon as you came into another part of the land, so you hardly ever heard it. Now rains, storms and fogs last some minutes and go where you go, and the rain is heard. | Up north it is snow; in the deserts and on the volcanoes there is no rain.
+de: Regen, der bleibt und den man hört | Bisher regnete es eine halbe Minute und hörte auf, sobald Sie in einen anderen Teil des Landes kamen; zu hören war davon kaum etwas. Jetzt dauern Regen, Gewitter und Nebel einige Minuten und begleiten Sie, und den Regen hört man. | Im Norden fällt Schnee; in den Wüsten und auf den Vulkanen regnet es nicht.
+fr: Une pluie qui dure et qui s'entend | Il pleuvait une demi-minute, puis plus rien dès que vous changiez de région : on n'entendait presque jamais la pluie. Pluies, orages et brouillards durent maintenant quelques minutes et vous suivent, et la pluie s'entend. | Au nord, c'est de la neige ; dans les déserts et sur les volcans, il ne pleut pas.
+es: Una lluvia que dura y se oye | Llovía medio minuto y paraba en cuanto entrabas en otra zona, así que casi nunca se oía. Ahora las lluvias, las tormentas y las nieblas duran unos minutos y te acompañan, y la lluvia se oye. | En el norte es nieve; en los desiertos y en los volcanes no llueve.
+pl: Deszcz, który trwa i który słychać | Padało przez pół minuty i przestawało, gdy tylko zaczynała się inna część krainy, więc deszczu prawie nie było słychać. Teraz deszcze, burze i mgły trwają kilka minut i idą za tobą, a deszcz słychać. | Na północy pada śnieg; na pustyniach i wulkanach nie pada.
+cs: Déšť, který vydrží a je slyšet | Pršelo půl minuty a přestalo, jakmile začala jiná část kraje, takže déšť skoro nebylo slyšet. Teď deště, bouřky a mlhy trvají několik minut a jdou s tebou, a déšť je slyšet. | Na severu padá sníh; v pouštích a na sopkách neprší.
+ja: 雨がしばらく降り、音も聞こえます | これまでは三十秒ほど降っても、別の地域に入るとすぐにやんでしまい、雨音はほとんど聞こえませんでした。今は、雨も嵐も霧も数分つづき、どこへ行ってもついてきます。雨音も聞こえます。 | 北では雪になり、砂漠と火山では降りません。
+pt: Chuva que dura e que se ouve | Chovia meio minuto e parava assim que você entrava em outra parte da região, por isso quase não se ouvia. Agora chuvas, tempestades e neblinas duram alguns minutos e acompanham você, e a chuva se ouve. | No norte é neve; nos desertos e nos vulcões não chove.
+
+it: Le abilità accorciano di nuovo la ricarica | Concentrazione, la magia dei vari elementi e le altre abilità che rendono pronte prima le arti non contavano più: dalla 0.9.8.5 la mod ci riscriveva sopra il tempo intero, anche in Vanilla. Adesso contano, e le pagine mostrano il tempo giusto. | La scheda conta anche i livelli che gli oggetti danno a un'abilità, e scrive quel numero in azzurro.
+en: Skills shorten the recharge again | Concentration, the magic of each element and the other skills that make your arts ready sooner no longer counted: since 0.9.8.5 the mod wrote the full time over theirs, in Vanilla too. Now they count, and the pages show the right time. | The hero's sheet also includes the levels that your things give to a skill, and writes that number in blue.
+de: Fertigkeiten verkürzen die Regeneration wieder | Konzentration, die Magie der einzelnen Elemente und die anderen Fertigkeiten, durch die Ihre Künste früher bereit sind, zählten nicht mehr: Seit 0.9.8.5 schrieb die Mod die volle Zeit darüber, auch in Vanilla. Jetzt zählen sie, und die Seiten zeigen die richtige Zeit. | Der Heldenbogen zählt auch die Stufen mit, die Ihre Gegenstände einer Fertigkeit geben, und schreibt diese Zahl blau.
+fr: Les compétences raccourcissent de nouveau la recharge | Concentration, la magie de chaque élément et les autres compétences qui rendent vos arts prêts plus tôt ne comptaient plus : depuis la 0.9.8.5, le mod écrivait le temps entier par-dessus, même en Vanilla. Elles comptent de nouveau, et les pages affichent le bon temps. | La fiche compte aussi les niveaux que vos objets donnent à une compétence, et écrit ce nombre en bleu.
+es: Las habilidades vuelven a acortar la recarga | Concentración, la magia de cada elemento y las demás habilidades que dejan listas antes las artes ya no contaban: desde la 0.9.8.5 el mod escribía encima el tiempo entero, también en Vanilla. Ahora cuentan, y las páginas muestran el tiempo correcto. | La ficha suma también los niveles que tus objetos dan a una habilidad, y escribe ese número en azul.
+pl: Umiejętności znów skracają ładowanie | Koncentracja, magia każdego żywiołu i inne umiejętności, dzięki którym sztuki są szybciej gotowe, przestały się liczyć: od wersji 0.9.8.5 mod wpisywał na ich miejsce pełny czas, także w Vanilla. Teraz się liczą, a strony pokazują właściwy czas. | Karta bohatera dolicza też poziomy, które umiejętnościom dają twoje przedmioty, i pisze tę liczbę na niebiesko.
+cs: Dovednosti zase zkracují dobíjení | Koncentrace, magie jednotlivých živlů a další dovednosti, díky kterým jsou umění dřív připravená, přestaly platit: od verze 0.9.8.5 mod přes ně zapisoval celý čas, i ve Vanilla. Teď zase platí a stránky ukazují správný čas. | Karta hrdiny počítá i úrovně, které dovednostem dávají tvoje předměty, a to číslo píše modře.
+ja: スキルがまた回復を早めます | 集中や各属性の魔法など、戦技や魔法の回復を早めるスキルが効かなくなっていました。0.9.8.5から、このMODが元の長い時間で上書きしていたためで、Vanillaでも同じでした。今はまた効くようになり、画面にも正しい時間が出ます。 | 英雄の画面では、装備がスキルに足すレベルも数に入り、その数字が青くなります。
+pt: As habilidades voltam a encurtar a recarga | Concentração, a magia de cada elemento e as outras habilidades que deixam as artes prontas mais cedo não contavam mais: desde a 0.9.8.5 o mod escrevia o tempo inteiro por cima, também no Vanilla. Agora contam, e as páginas mostram o tempo certo. | A ficha também soma os níveis que os seus objetos dão a uma habilidade, e escreve esse número em azul.
+
+it: Lampioni e torce come vuoi tu | Nelle Opzioni c'è un cursore per la forza di lampioni, lanterne, torce e finestre accese: tutto a destra come adesso, verso sinistra sempre meno, fino a spegnerli.
+en: Lamps and torches as you like them | The Options have a slider for how strongly street lamps, lanterns, torches and lit windows shine: all the way to the right as now, less and less to the left, until they are out.
+de: Laternen und Fackeln, wie Sie sie mögen | In den Optionen regelt ein Schieber, wie stark Straßenlaternen, Fackeln und erleuchtete Fenster scheinen: ganz rechts wie bisher, nach links immer schwächer, bis sie aus sind.
+fr: Lanternes et torches à votre goût | Dans les Options, un curseur règle la force des lanternes, des torches et des fenêtres éclairées : tout à droite comme maintenant, de moins en moins vers la gauche, jusqu'à les éteindre.
+es: Faroles y antorchas a tu gusto | En Opciones hay un control para la fuerza de faroles, antorchas y ventanas encendidas: todo a la derecha, como ahora; hacia la izquierda, cada vez menos, hasta apagarlos.
+pl: Latarnie i pochodnie po twojemu | W Opcjach jest suwak siły światła latarni, pochodni i oświetlonych okien: na prawym końcu jak teraz, w lewo coraz słabiej, aż zgasną.
+cs: Lucerny a pochodně podle tebe | V nastavení je posuvník síly pouličních luceren, pochodní a rozsvícených oken: úplně vpravo jako teď, doleva čím dál slaběji, až zhasnou.
+ja: 街灯やたいまつの明るさをお好みで | オプションに、街灯、ランタン、たいまつ、明かりのついた窓の明るさを決めるつまみができました。右端が今までどおり、左へ動かすほど弱くなり、最後は消えます。
+pt: Postes e tochas do seu jeito | Nas Opções há um controle para a força dos postes, lanternas, tochas e janelas acesas: todo à direita, como agora; para a esquerda, cada vez menos, até apagar.
+
+it: Quello che una missione ti dà non si perde | Dopo certe missioni, la cosa raccolta per un'altra spariva: il diario diceva di averla, ma chi la aspettava no. Succedeva col frutto per Sisayah Rei, e già nel 2004. | Le partite in cui è già successo si aggiustano da sole appena le apri.
+en: What a quest gives you is not lost | After certain quests, the thing you had gathered for another one was gone: the logbook said you had it, but whoever was waiting for it did not see it. It happened with the fruit for Sisayah Rei, in 2004 already. | Savegames in which it has happened mend themselves as soon as you open them.
+de: Was ein Auftrag Ihnen gibt, geht nicht verloren | Nach bestimmten Aufträgen war das, was Sie für einen anderen gesammelt hatten, weg: Im Tagebuch stand es, aber wer darauf wartete, sah es nicht. So ging es mit der Frucht für Sisayah Rei, und das schon 2004. | Spielstände, in denen das schon passiert ist, reparieren sich beim Öffnen von selbst.
+fr: Ce qu'une quête vous confie ne se perd plus | Après certaines quêtes, l'objet ramassé pour une autre disparaissait : le journal disait que vous l'aviez, mais la personne qui l'attendait ne le voyait pas. C'était le cas du fruit pour Sisayah Rei, déjà en 2004. | Les parties où c'est déjà arrivé se réparent d'elles-mêmes dès que vous les ouvrez.
+es: Lo que te da una misión ya no se pierde | Tras ciertas misiones, lo que habías recogido para otra desaparecía: el diario decía que lo tenías, pero quien lo esperaba no lo veía. Pasaba con la fruta para Sisayah Rei, ya en 2004. | Las partidas en las que ya ha pasado se arreglan solas en cuanto las abres.
+pl: To, co daje zadanie, już nie ginie | Po niektórych zadaniach rzecz zebrana do innego znikała: dziennik mówił, że ją masz, ale ten, kto na nią czekał, jej nie widział. Tak było z owocem dla Sisayah Rei, już w 2004 roku. | Zapisy, w których to się już stało, naprawią się same, gdy je otworzysz.
+cs: Co ti úkol dá, už se neztratí | Po některých úkolech zmizela věc nasbíraná pro jiný úkol: deník tvrdil, že ji máš, ale ten, kdo na ni čekal, ji neviděl. Stávalo se to s ovocem pro Sisayah Rei, už v roce 2004. | Uložené hry, ve kterých se to už stalo, se opraví samy, jakmile je otevřeš.
+ja: クエストで手に入れた物がなくなりません | あるクエストのあとでは、別のクエストのために集めた物が消えていました。日誌では持っていることになっていても、待っている相手には見えなかったのです。シサヤ・レイに渡す果実がそうで、2004年からの不具合でした。 | すでにそうなったセーブデータも、開けば自動で直ります。
+pt: O que uma missão dá a você não se perde mais | Depois de certas missões, o que você tinha juntado para outra sumia: o diário dizia que estava com você, mas quem esperava por aquilo não via nada. Acontecia com a fruta para Sisayah Rei, já em 2004. | Os jogos salvos em que isso já aconteceu se consertam sozinhos assim que você os abre.
+
+it: Il colore dice quanto è raro | A terra e sotto il puntatore, anche il nome degli oggetti fatti per una sola classe ha il colore della loro rarità, come tutti gli altri.
+en: The colour tells how rare it is | On the ground and under the pointer, the names of things made for one class only have the colour of their rarity now, like all the others.
+de: Die Farbe sagt, wie selten es ist | Am Boden und unter dem Mauszeiger haben jetzt auch die Namen von Dingen, die nur für eine Klasse bestimmt sind, die Farbe ihrer Seltenheit, wie alle anderen.
+fr: La couleur dit la rareté | Au sol et sous le pointeur, le nom des objets réservés à une seule classe a lui aussi la couleur de leur rareté, comme tous les autres.
+es: El color dice lo raro que es | En el suelo y bajo el puntero, también el nombre de los objetos hechos para una sola clase tiene el color de su rareza, como todos los demás.
+pl: Kolor mówi, jak rzadki jest przedmiot | Na ziemi i pod kursorem także nazwy przedmiotów przeznaczonych tylko dla jednej klasy mają teraz kolor swojej rzadkości, jak wszystkie inne.
+cs: Barva říká, jak je věc vzácná | Na zemi i pod ukazatelem mají teď i názvy věcí určených jen jedné třídě barvu své vzácnosti, jako všechny ostatní.
+ja: 名前の色で珍しさがわかります | 地面にあるときもカーソルを合わせたときも、ひとつの職業専用の品の名前が、ほかの品と同じように珍しさの色になりました。
+pt: A cor diz o quanto é raro | No chão e sob o ponteiro, o nome dos objetos feitos para uma só classe também tem agora a cor da raridade, como todos os outros.
+
+it: Le rocce spuntano dalla neve | I muretti e i sassi dipinti a terra adesso si vedono anche quando nevica: la neve si ferma sulle cime e lascia fuori le fessure e le facce in ombra. | Prima li copriva del tutto.
+en: Rocks show through the snow | Low walls and stones painted into the ground can be seen when it snows, too: the snow lies on their tops and leaves the cracks and the faces in the shade. | Until now it buried them.
+de: Felsen ragen aus dem Schnee | Niedrige Mauern und Steine, die in den Boden gemalt sind, sieht man nun auch, wenn es schneit: Der Schnee liegt auf den Kuppen und lässt Spalten und Schattenseiten frei. | Bisher deckte er sie ganz zu.
+fr: Les rochers percent la neige | Les murets et les pierres peints sur le sol se voient désormais aussi quand il neige : la neige se pose sur leurs sommets et laisse les fissures et les faces à l'ombre. | Jusqu'ici, elle les recouvrait entièrement.
+es: Las rocas asoman entre la nieve | Los muretes y las piedras pintados en el suelo ahora se ven también cuando nieva: la nieve se queda en lo alto y deja libres las grietas y las caras en sombra. | Hasta ahora los cubría por completo.
+pl: Skały wystają ze śniegu | Niskie murki i kamienie namalowane na ziemi widać teraz także wtedy, gdy pada śnieg: leży na ich szczytach, a szczeliny i zacienione ściany zostają odkryte. | Dotąd zakrywał je całkowicie.
+cs: Skály vyčnívají ze sněhu | Nízké zídky a kameny namalované na zemi jsou teď vidět, i když sněží: sníh leží na jejich vrcholcích a praskliny i zastíněné stěny nechává volné. | Dosud je úplně zakryl.
+ja: 雪の中から岩が顔を出します | 地面に描かれた低い石垣や石が、雪の日にも見えるようになりました。雪は上のほうに積もり、割れ目や陰になった面は残ります。 | これまでは、すっかり埋もれていました。
+pt: As rochas aparecem na neve | Os muros baixos e as pedras pintados no chão agora também são vistos quando neva: a neve fica no alto deles e deixa livres as fendas e as faces na sombra. | Até agora ela os cobria por completo.
+
+it: I tasti F1-F4 scelgono di nuovo le arti | Nella pagina delle arti, passa sopra un'arte e premi da F1 a F4: in gioco quel tasto la sceglie, e sull'arte c'è scritto quale. Premilo di nuovo lì sopra e si toglie. | Era così nel 2004, e con la pagina nuova non andava più.
+en: F1 to F4 pick your arts again | On the page of the combat arts, point at an art and press F1 to F4: in the game that key picks it, and the art shows which one. Press it there again and it is taken away. | It was so in 2004, and with the new page it no longer worked.
+de: F1 bis F4 wählen wieder Ihre Künste | Zeigen Sie auf der Seite der Kampfkünste auf eine Kunst und drücken Sie F1 bis F4: Im Spiel wählt diese Taste sie aus, und auf der Kunst steht, welche es ist. Noch einmal dort gedrückt, ist sie wieder frei. | So war es 2004, und mit der neuen Seite ging es nicht mehr.
+fr: F1 à F4 choisissent de nouveau vos arts | Sur la page des arts de combat, pointez un art et appuyez sur F1 à F4 : en jeu, cette touche le choisit, et l'art indique laquelle. Appuyez-y de nouveau au même endroit pour la retirer. | C'était ainsi en 2004, et la nouvelle page l'avait perdu.
+es: F1 a F4 vuelven a elegir tus artes | En la página de las artes de combate, señala un arte y pulsa de F1 a F4: en el juego esa tecla la elige, y el arte muestra cuál es. Si la pulsas otra vez ahí, se quita. | Así era en 2004, y con la página nueva ya no funcionaba.
+pl: F1-F4 znów wybierają sztuki | Na stronie sztuk walki wskaż sztukę i naciśnij od F1 do F4: w grze ten klawisz ją wybierze, a na sztuce widać który. Naciśnij go tam jeszcze raz, a zniknie. | Tak było w 2004 roku, a na nowej stronie przestało działać.
+cs: F1 až F4 zase vybírají tvá umění | Na stránce bojových umění ukaž na umění a stiskni F1 až F4: ve hře ho ta klávesa vybere a na umění je napsáno která. Stiskni ji tam znovu a zmizí. | Tak to bylo v roce 2004 a s novou stránkou to přestalo fungovat.
+ja: F1からF4で技を選べるようになりました | 技のページで技にカーソルを合わせ、F1からF4のどれかを押すと、ゲーム中はそのキーでその技を選べます。どのキーかは技に表示され、同じ場所でもう一度押すと外れます。 | 2004年にはできたことですが、新しいページでは効かなくなっていました。
+pt: F1 a F4 voltam a escolher suas artes | Na página das artes de combate, aponte para uma arte e pressione de F1 a F4: no jogo essa tecla a escolhe, e a arte mostra qual é. Pressione de novo ali e ela sai. | Era assim em 2004, e com a página nova não funcionava mais.
+
+it: Un'interfaccia più pulita | Il nome di quello che punti resta accanto alla mano anche con l'interfaccia grande, e fra i pezzi della barra e delle cornici non c'è più nessuna righina chiara.
+en: A cleaner interface | The name of what you point at stays beside the hand with a large interface, too, and the thin light lines between the pieces of the bar and the frames are gone.
+de: Eine sauberere Oberfläche | Der Name dessen, worauf Sie zeigen, bleibt auch bei großer Oberfläche neben der Hand, und die dünnen hellen Linien zwischen den Teilen der Leiste und der Rahmen sind weg.
+fr: Une interface plus nette | Le nom de ce que vous pointez reste à côté de la main, même avec une grande interface, et les fines lignes claires entre les pièces de la barre et des cadres ont disparu.
+es: Una interfaz más limpia | El nombre de lo que señalas queda junto a la mano también con la interfaz grande, y ya no hay líneas claras entre las piezas de la barra y de los marcos.
+pl: Czystszy interfejs | Nazwa tego, co wskazujesz, zostaje obok dłoni także przy dużym interfejsie, a cienkie jasne linie między częściami paska i ramek zniknęły.
+cs: Čistší rozhraní | Název toho, na co ukazuješ, zůstává vedle ruky i při velkém rozhraní a tenké světlé čáry mezi díly lišty a rámů zmizely.
+ja: すっきりした画面表示 | 画面表示を大きくしても、指したものの名前が手に重ならず横に出ます。バーや枠の部品のあいだに見えていた細い光の線もなくなりました。
+pt: Uma interface mais limpa | O nome do que você aponta fica ao lado da mão também com a interface grande, e as linhas claras entre as peças da barra e das molduras sumiram.
+
+### Sacra Ancaria
+
+it: Le scoperte si annunciano | Quando fra il bottino c'è il disegno di un tesoro, te lo dice un annuncio, e così il primo passo in uno dei posti nuovi, come l'Armeria dimenticata. Prima era una riga che spariva con quella dopo.
+en: What you find is told | When there is a treasure drawing among the spoils, an announcement tells you, and so it is with your first step into one of the new places, such as the Forgotten Armoury. Until now it was a line that went with the next one.
+de: Was Sie entdecken, wird gemeldet | Liegt unter der Beute eine Schatzzeichnung, sagt es Ihnen eine Meldung, und ebenso beim ersten Schritt in einen der neuen Orte, etwa die Vergessene Rüstkammer. Bisher war es eine Zeile, die mit der nächsten verschwand.
+fr: Vos découvertes sont annoncées | Quand un dessin de trésor se trouve dans le butin, une annonce vous le dit, tout comme votre premier pas dans l'un des nouveaux lieux, par exemple l'Armurerie oubliée. Jusqu'ici, c'était une ligne qui partait avec la suivante.
+es: Lo que descubres se anuncia | Cuando en el botín hay un dibujo de un tesoro, te lo dice un anuncio, y también tu primer paso en uno de los lugares nuevos, como la Armería olvidada. Antes era una línea que desaparecía con la siguiente.
+pl: Odkrycia są ogłaszane | Gdy wśród łupów jest rysunek skarbu, mówi ci o tym ogłoszenie; tak samo przy pierwszym kroku w jedno z nowych miejsc, na przykład do Zapomnianej zbrojowni. Dotąd była to linijka, która znikała z następną.
+cs: Objevy se ohlašují | Když je mezi kořistí nákres pokladu, řekne ti to oznámení, a stejně tak první krok na jedno z nových míst, třeba do Zapomenuté zbrojnice. Dosud to byl řádek, který zmizel s dalším.
+ja: 見つけたことをお知らせします | 戦利品に宝の絵があるとき、そして忘れられた武器庫のような新しい場所に初めて足を踏み入れたとき、お知らせが出ます。これまでは、次の行が出ると消えてしまう一行だけでした。
+pt: O que você descobre é anunciado | Quando há um desenho de tesouro entre os espólios, um anúncio avisa você, e também no seu primeiro passo em um dos lugares novos, como o Arsenal esquecido. Antes era uma linha que sumia com a seguinte.
+
+it: Il Libro dice che cosa c'è da leggere | Un pallino d'oro sulla pagina, sulla linguetta e sul bottone segna le bestie di cui c'è qualcosa di nuovo da leggere. Resta nella partita salvata.
+en: The Book shows what there is to read | A golden dot on the page, its tab and the button marks the beasts of which there is something new to read. It stays in the savegame.
+de: Das Buch zeigt, was es zu lesen gibt | Ein goldener Punkt auf der Seite, ihrem Reiter und dem Knopf markiert die Bestien, über die es etwas Neues zu lesen gibt. Er bleibt im Spielstand erhalten.
+fr: Le Livre montre ce qu'il y a à lire | Un point doré sur la page, son onglet et le bouton signale les bêtes dont il y a quelque chose de nouveau à lire. Il reste dans la partie sauvegardée.
+es: El Libro muestra lo que hay para leer | Un punto dorado en la página, en su pestaña y en el botón señala las bestias de las que hay algo nuevo que leer. Se queda en la partida guardada.
+pl: Księga pokazuje, co jest do przeczytania | Złota kropka na stronie, jej zakładce i przycisku oznacza bestie, o których jest coś nowego do przeczytania. Zostaje w zapisie gry.
+cs: Kniha ukazuje, co je ke čtení | Zlatá tečka na stránce, její záložce a tlačítku označuje bestie, o kterých je co nového číst. Zůstává v uložené hře.
+ja: 読むものがあれば本が教えます | 新しく読めることがある獣には、ページと見出しとボタンに金色の点がつきます。点はセーブデータに残ります。
+pt: O Livro mostra o que há para ler | Um ponto dourado na página, na aba e no botão marca as feras sobre as quais há algo novo para ler. Ele fica no jogo salvo.
+
+it: Il mercante ambulante resta dieci minuti | Prima ne restava venti, troppi. Arriva spesso come prima.
+en: The Travelling Merchant stays ten minutes | It was twenty before, too long. He comes as often as he did.
+de: Der fahrende Händler bleibt zehn Minuten | Bisher waren es zwanzig, zu viel. Er kommt so oft wie vorher.
+fr: Le marchand ambulant reste dix minutes | C'était vingt auparavant, trop longtemps. Il vient aussi souvent qu'avant.
+es: El mercader ambulante se queda diez minutos | Antes eran veinte, demasiado. Viene tan a menudo como antes.
+pl: Wędrowny kupiec zostaje dziesięć minut | Dotąd było to dwadzieścia, za długo. Przyjeżdża tak samo często.
+cs: Potulný kupec zůstává deset minut | Dřív to bylo dvacet, moc dlouho. Přijíždí stejně často.
+ja: 旅の商人は十分だけ町にいます | これまでの二十分は長すぎました。来る回数は変わりません。
+pt: O mercador ambulante fica dez minutos | Antes eram vinte, tempo demais. Ele vem com a mesma frequência.
+
+it: Il giullare canta più chiaro | Più di cinquanta canzoni del giullare, quelle in cui le parole si capivano meno, sono cantate di nuovo. Le parole sullo schermo sono le stesse.
+en: The jester sings more clearly | More than fifty of the jester's songs, those whose words were hardest to make out, have been sung anew. The words on the screen are the same.
+de: Der Spielmann singt deutlicher | Mehr als fünfzig Lieder des Spielmanns, deren Worte man am schlechtesten verstand, sind neu gesungen. Die Worte auf dem Bildschirm sind dieselben.
+fr: Le ménestrel chante plus clairement | Plus de cinquante chansons du ménestrel, celles dont on comprenait le moins les paroles, sont chantées à nouveau. Les paroles à l'écran sont les mêmes.
+es: El juglar canta más claro | Más de cincuenta canciones del juglar, aquellas cuya letra se entendía peor, se han vuelto a cantar. La letra en pantalla es la misma.
+pl: Grajek śpiewa wyraźniej | Ponad pięćdziesiąt pieśni grajka, tych, w których najtrudniej było zrozumieć słowa, zaśpiewano na nowo. Słowa na ekranie są te same.
+cs: Šašek zpívá zřetelněji | Přes padesát šaškových písní, ve kterých bylo slovům nejhůř rozumět, je nazpívaných znovu. Slova na obrazovce jsou stejná.
+ja: 道化師の歌が聞き取りやすくなりました | 言葉が聞き取りにくかった五十曲あまりを、歌い直しました。画面に出る歌詞は同じです。
+pt: O jogral canta mais claro | Mais de cinquenta canções do jogral, aquelas cuja letra menos se entendia, foram cantadas de novo. As palavras na tela são as mesmas.
+
+it: Invasioni più giuste | Per resistere agli orchi i soldati della città colpiscono più forte, e qualche volta quella forza passava a un orco: un colpo solo bastava quasi a ucciderti. Non succede più. | I soldati corrono dove sono gli orchi, da tutta la città, e a chi cade ne segue presto un altro. Ne abbattono circa uno ogni due dei tuoi: la città la salvi tu. Chi si rifugia in casa ci resta.
+en: Fairer invasions | To stand up to the orcs, the soldiers of a town strike harder, and now and then that strength went over to an orc: a single blow was nearly enough to kill you. That no longer happens. | Soldiers run to where the orcs are, from all over the town, and whoever falls is soon followed by another. They slay about one for every two of yours: saving the town is up to you. People who take refuge in their houses stay there.
+de: Gerechtere Überfälle | Damit sie den Orks standhalten, schlagen die Soldaten einer Stadt härter zu, und manchmal ging diese Kraft auf einen Ork über: Ein einziger Schlag hätte fast gereicht, Sie zu töten. Das passiert nicht mehr. | Die Soldaten laufen aus der ganzen Stadt dorthin, wo die Orks sind, und auf jeden, der fällt, folgt bald ein anderer. Auf zwei Orks, die Sie erschlagen, kommt etwa einer von ihnen: Die Stadt retten Sie. Wer sich ins Haus flüchtet, bleibt dort.
+fr: Des invasions plus justes | Pour tenir tête aux orques, les soldats d'une ville frappent plus fort, et cette force passait parfois à un orque : un seul coup suffisait presque à vous tuer. Cela n'arrive plus. | Les soldats accourent de toute la ville là où sont les orques, et celui qui tombe est bientôt remplacé. Ils en abattent environ un pour deux des vôtres : c'est à vous de sauver la ville. Ceux qui se réfugient chez eux y restent.
+es: Invasiones más justas | Para resistir a los orcos, los soldados de una ciudad golpean más fuerte, y a veces esa fuerza pasaba a un orco: un solo golpe casi bastaba para matarte. Ya no ocurre. | Los soldados corren desde toda la ciudad adonde están los orcos, y al que cae pronto le sigue otro. Abaten más o menos uno por cada dos tuyos: la ciudad la salvas tú. Quien se refugia en casa se queda allí.
+pl: Sprawiedliwsze najazdy | Żeby stawić czoła orkom, żołnierze miasta uderzają mocniej, a czasem ta siła przechodziła na orka: jeden cios prawie wystarczał, żeby cię zabić. To się już nie zdarza. | Żołnierze biegną z całego miasta tam, gdzie są orkowie, a po poległym wkrótce przychodzi następny. Na dwóch orków zabitych przez ciebie przypada mniej więcej jeden zabity przez nich: miasto ratujesz ty. Kto schroni się w domu, już w nim zostaje.
+cs: Spravedlivější nájezdy | Aby vojáci města skřetům odolali, bijí silněji, a občas ta síla přešla na skřeta: jediná rána tě skoro stačila zabít. Už se to nestává. | Vojáci běží z celého města tam, kde jsou skřeti, a po padlém brzy přijde další. Na dva skřety, které zabiješ ty, připadá asi jeden jejich: město zachraňuješ ty. Kdo se schová doma, zůstane tam.
+ja: 襲来が公平になりました | オークに立ち向かうため、町の兵士はいつもより強く打ちます。その力がときどきオークに移り、一撃で倒されかけることがありました。もう起こりません。 | 兵士は町じゅうからオークのいる所へ駆けつけ、倒れた兵士のあとには、まもなく別の兵士が来ます。兵士が倒すのは、あなたが二体倒すごとに一体ほど。町を救うのはあなたです。家に逃げ込んだ人は、そのまま家にいます。
+pt: Invasões mais justas | Para enfrentar os orcs, os soldados de uma cidade batem mais forte, e às vezes essa força passava para um orc: um único golpe quase bastava para matar você. Isso não acontece mais. | Os soldados correm de toda a cidade para onde estão os orcs, e quem cai é logo seguido por outro. Eles abatem mais ou menos um para cada dois seus: quem salva a cidade é você. Quem se refugia em casa fica lá.
+
+it: La barra fa posto allo zaino | Se hai ingrandito la barra in basso col tasto K, adesso si stringe finché zaino, scheda dell'eroe o diario sono aperti, poi torna grande. Prima ne copriva un pezzo.
+en: The bar makes room for the backpack | If you have made the bar at the bottom larger with K, it now draws in while the backpack, the hero's sheet or the logbook is open, and grows back afterwards. Until now it covered a part of them.
+de: Die Leiste macht dem Rucksack Platz | Haben Sie die Leiste unten mit K vergrößert, zieht sie sich jetzt zusammen, solange Rucksack, Heldenbogen oder Tagebuch offen sind, und wird danach wieder groß. Bisher verdeckte sie einen Teil davon.
+fr: La barre fait de la place au sac | Si vous avez agrandi la barre du bas avec K, elle se resserre tant que le sac, la fiche du héros ou le journal est ouvert, puis reprend sa taille. Jusqu'ici, elle en cachait une partie.
+es: La barra deja sitio a la mochila | Si has agrandado la barra de abajo con K, ahora se encoge mientras están abiertos la mochila, la ficha del héroe o el diario, y luego vuelve a crecer. Hasta ahora tapaba una parte.
+pl: Pasek robi miejsce plecakowi | Jeśli pasek na dole masz powiększony klawiszem K, teraz zwęża się, gdy otwarty jest plecak, karta bohatera lub dziennik, a potem znów rośnie. Dotąd zasłaniał ich część.
+cs: Lišta udělá místo batohu | Pokud máš spodní lištu zvětšenou klávesou K, teď se stáhne, dokud je otevřený batoh, list hrdiny nebo deník, a pak zase vyroste. Dosud jejich část zakrývala.
+ja: バーが荷物に場所をゆずります | Kキーで下のバーを大きくしていても、荷物、英雄の情報、日誌を開いているあいだは小さくなり、閉じると元の大きさに戻ります。これまでは一部が隠れていました。
+pt: A barra abre espaço para a mochila | Se você aumentou a barra de baixo com K, agora ela se encolhe enquanto a mochila, a ficha do herói ou o diário estão abertos, e depois volta a crescer. Até agora ela cobria uma parte deles.
+
+## 0.9.8 | 2027-01-01
+
 0.9.8.6
 
 it: L'abilità nuova si sceglie nella scheda | Quando sceglievi un'abilità nuova tornava la scheda del 2004, e spostando il mouse fuori dall'elenco ricompariva la nostra. Adesso le abilità da scegliere stanno al posto delle tue, ognuna con quello che ti darebbe. «Indietro» riporta alle tue.

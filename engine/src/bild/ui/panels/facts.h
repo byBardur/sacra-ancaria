@@ -126,13 +126,15 @@ namespace Panels
     {
         struct Skill
         {
-            int id = 0, level = 0;
+            int id = 0, level = 0;              // what it does goes by: with what his things add to it
+            int more = 0;                       // ... and that alone
             bool operator==(const Skill&) const = default;
         };
         struct Known
         {
             int id = 0, level = 0, more = 0;    // more: levels out of what he wears
-            float recharge = 0.0f;              // of the table, in seconds
+            float recharge = 0.0f;              // in seconds, before his pace divides it: as the game has it, with what he has learned
+            int key = 0;                        // the function key that picks it, F1 to F6; 0: none
             int whole() const { return level + more; }          // what the numbers go by; of the recharge `more` counts half
             bool operator==(const Known&) const = default;
         };
@@ -167,6 +169,9 @@ namespace Panels
         std::wstring experience, hit, weapon, arts;
 
         int skill(int id) const;                // its level, 0: not his
+        // An art's recharge out of the table, in seconds -> with what he has learned, as the game has it (0x565DC0): every skill that touches it divides it, and leaves
+        // a second at least. His pace divides what is left of it.
+        float learned(int art, float recharge) const;
         const Known* art(int id) const;         // of two arts with one disc (pageArt) either will do: as he has it now
         bool operator==(const Hero&) const = default;
     };

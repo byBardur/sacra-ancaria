@@ -31,6 +31,8 @@ namespace Snowfall
     float takes(float x, float y);
     // How much of the ground there the game has painted as snow, 0..1.
     float painted(float x, float y);
+    // How much it rains there, 0..1: nothing in the deserts, on the volcanoes and on the sea, where the game itself has no weather.
+    float rains(float x, float y);
     // The first at the corners of the game's picture of one of the world's hundred by hundred sectors (MINIMAP, its column and its row: the map in the
     // corner is put together from them, like bricks), 0..255 each: top left, top right, bottom left, bottom right, from the lowest byte on.
     uint32_t takesPicture(int column, int row);

@@ -369,6 +369,10 @@ namespace
     bool tableFilled(const uint8_t* light) { return (light[0x10] & 0x20) || light[0x9E0C]; }
 
     // One of the numbers the game keeps of its weather, 0..1; `most`: as large as it gets.
+    // How much of their light the lamps give for what [Render] Lamps says. The picture shows a light of half the strength at more than six tenths of what it
+    // showed before; what is set is what is seen.
+    float lampsShine() { return std::pow(0.01f * static_cast<float>(Config::render.lamps), 1.4f); }
+
     float skyNow(const uint8_t* light, size_t at, float most)
     {
         const int32_t whole = *reinterpret_cast<const int32_t*>(light + at);
@@ -1168,6 +1172,7 @@ namespace
         s_all.clear();
         s_ids.clear();
         const float s = g.scale / g.zoom;       // target pixels per pixel of the game
+        const float lamps = lampsShine();
         g_candles.begin(secondsNow());
 
         // The game's lights at static objects. A flame (a miniature) shines where it is drawn, an invisible light from the
@@ -1233,6 +1238,15 @@ namespace
                 lamp.green *= burns;
                 lamp.blue *= burns;
             }
+            // [Render] Lamps. A flame low over the ground, and wide, is a fire: that one is no lamp.
+            const float strong = flame && lamp.radius > 395.0f * s && lamp.height < 60.0f * s ? 1.0f : lamps;
+            if (strong < 0.004f)
+            {
+                continue;
+            }
+            lamp.red *= strong;
+            lamp.green *= strong;
+            lamp.blue *= strong;
             // Candles beside each other, two lights at one lantern: one light, as strong as the strongest.
             const auto same = std::find_if(s_all.begin(), s_all.end(), [&](const Candidate& c) {
                 return std::abs(c.lamp.x - lamp.x) < 40.0f * s && std::abs(c.lamp.row - lamp.row) < 40.0f * s &&
@@ -1291,6 +1305,10 @@ namespace
         // The torches the crowd carries.
         for (const Torch& t : g.torches)
         {
+            if (lamps < 0.004f)
+            {
+                break;
+            }
             Luce::Lamp lamp = {};
             lamp.x = t.x * g.scale;
             lamp.row = t.row * g.scale;
@@ -1298,7 +1316,7 @@ namespace
             if (t.radius > 0.0f)
             {
                 // By day it burns too, but one hardly sees that it lights something.
-                const float dark = 0.25f + 0.75f * nightLevel(g.hour * 60.0f) / 255.0f;
+                const float dark = lamps * (0.25f + 0.75f * nightLevel(g.hour * 60.0f) / 255.0f);
                 lamp.radius = t.radius * s;
                 lamp.red = t.color[0] * dark;
                 lamp.green = t.color[1] * dark;
@@ -1308,9 +1326,9 @@ namespace
                 continue;
             }
             lamp.radius = 270.0f * s;
-            lamp.red *= 0.75f;
-            lamp.green *= 0.75f;
-            lamp.blue *= 0.75f;
+            lamp.red *= 0.75f * lamps;
+            lamp.green *= 0.75f * lamps;
+            lamp.blue *= 0.75f * lamps;
             lamp.phase = Luce::Lamp::Torch + static_cast<float>(t.id % 397u) * 7.31f;
             add(s_all, lamp, false);
         }
@@ -1907,7 +1925,6 @@ void WorldLight::install()
     {
         LOG("Luce: the game's clock was not found; the hour comes from the night's level");
     }
-    Weather::install();
     Patch::begin();
     const bool hooked = Patch::hook(g_origDrawModel, Addr::cObject3D_drawModel, &hookDrawModel, "cObject3D::drawModel (Luce)");
     if (lit && Addr::groundColor)
@@ -2048,6 +2065,7 @@ float WorldLight::beginFrame(cWorldView* view, IDirect3DDevice7* device, float w
     Luce::sharpness(sharpness, sharpness * static_cast<float>(Config::render.groundSharpness) * 0.01f);
     Luce::bounce(static_cast<float>(Config::render.bounce) * 0.01f);
     Luce::skyShade(static_cast<float>(Config::render.skyShade) * 0.01f);
+    Luce::shadesOn(Config::render.figureShadows);
     Luce::colours(static_cast<float>(Config::render.dayColours) * 0.01f);
     Luce::night(0.2f + 0.008f * static_cast<float>(Config::render.night));      // at 0 there still is a night to see
     shifts();
@@ -2834,13 +2852,26 @@ namespace
         const float here = placed ? takes(w * 0.5f, h * 0.5f) : 0.0f;
         v.painted = placed ? Snowfall::painted((w * 0.5f + v.originX) / v.art, (h * 0.5f + v.originY) / v.art) : 0.0f;
         // The game's weather, or what a key asked for.
-        Weather::hasten(light);
         const Weather::Sky sky = Weather::now({Config::debug.rain >= 0 ? 0.01f * static_cast<float>(Config::debug.rain) : now(0x1C, 1200.0f), now(0x17C, 80.0f),
-            now(0x9154, 1200.0f), windOf(v.hour)}, {placed ? here : 1.0f, v.painted, v.dungeon}, passed, anew);
+            now(0x9154, 1200.0f), windOf(v.hour)},
+            {placed ? here : 1.0f, v.painted, placed ? Snowfall::rains((w * 0.5f + v.originX) / v.art, (h * 0.5f + v.originY) / v.art) : 1.0f, v.dungeon}, g.minute, passed, anew,
+            Config::render.weather && Config::debug.rain < 0);
         v.rain = v.dungeon ? 0.0f : sky.rain;
         v.fog = v.dungeon ? 0.0f : sky.fog;
         v.snow = v.dungeon ? 0.0f : sky.snow;
         v.wind = sky.wind;
+        // Where snow lies what comes down is snow: no rain on white ground. `v.cover` is still the last frame's.
+        if (const float lies = placed && !anew ? std::clamp((v.cover * here - 0.20f) / 0.25f, 0.0f, 1.0f) : 0.0f; lies > 0.0f)
+        {
+            v.snow = std::max(v.snow, v.rain * lies);
+            v.rain *= 1.0f - lies;
+        }
+        if (static DWORD s_told = 0; Config::debug.d3dStats && GetTickCount() - s_told > 5000)
+        {
+            s_told = GetTickCount();
+            LOG("Sky: day {}, {:.2f} h, rain {:.2f} (the game's {:.2f}), fog {:.2f} ({:.2f}), snow {:.2f} ({:.2f}), wind {:.2f}", g.day, std::fmod(g.minute / 60.0, 24.0), v.rain,
+                now(0x1C, 1200.0f), v.fog, now(0x17C, 80.0f), v.snow, now(0x9154, 1200.0f), v.wind);
+        }
         // Ancaria's own snowfalls. Where one comes down the game's rain is snow too.
         const Weather::Kind asked = Weather::asked();
         const Snowfall::Wish wish = asked == Weather::Natural ? Snowfall::Wish::Calendar : asked == Weather::Snow ? Snowfall::Wish::Snow
@@ -2916,7 +2947,7 @@ const Luce::View* WorldLight::endFrame()
     g.hour = std::fmod(g.hour + ahead + 24.0f, 24.0f);
     v.hour = g.hour;
     // Around midnight the clock can be a day ahead of the hour shown.
-    Panes::at(g.day + (target - g.hour > 12.0f ? 1 : target - g.hour < -12.0f ? -1 : 0), v.hour, v.dungeon);
+    Panes::at(g.day + (target - g.hour > 12.0f ? 1 : target - g.hour < -12.0f ? -1 : 0), v.hour, v.dungeon, lampsShine());
     v.wildlife = Config::render.wildlife;
     const bool anew = calendarNow(target);
     weatherNow(light, v, passed, anew);
@@ -3005,6 +3036,21 @@ const Luce::View* WorldLight::endFrame()
             const auto known = std::count_if(v.lamp, v.lamp + v.lamps, [](const Luce::Lamp& l) { return l.wall >= 0.0f; });
             LOG("Luce: {:.2f} h, {} lamps ({} of the map's list), {} roots, {} prints in the snow, {} smokes, {:.3f} ms on the graphics card{}", v.hour, v.lamps, known, v.roots,
                 v.prints, v.puffs, Luce::milliseconds(), others);
+            if (Config::debug.passes)
+            {
+                Luce::profile(true);
+                DDrawRhi::Context::timeParts(true);
+                std::string costs;
+                for (const auto& [name, ms] : DDrawRhi::Context::parts())
+                {
+                    costs += std::format("{} {:.3f}, ", name, ms);
+                }
+                for (const auto& [name, ms] : Luce::profiled())
+                {
+                    costs += ms > 0.0f ? std::format("; {} {:.3f}", name, ms) : "";
+                }
+                LOG("Luce: passes: {}", costs);
+            }
         }
     }
     return &v;

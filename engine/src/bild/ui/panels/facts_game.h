@@ -7,7 +7,7 @@
 
 struct IDirect3DDevice7;
 
-// What Ancaria's windows show, out of the running game. Its memory is read, never written, and every read is guarded: what can't be read stays empty.
+// What Ancaria's windows show, out of the running game. Its memory is read, never written (but for freeKey), and every read is guarded: what can't be read stays empty.
 // All of this runs on the thread the game draws on, which is the one it plays on.
 namespace Panels::Live
 {
@@ -60,6 +60,14 @@ namespace Panels::Live
     // Once a frame while a window of ours is open: looks at the hero, at what he wears, at these containers and at these things, wherever they are. The label of a
     // thing is asked for a few at a time; of the one the mouse is on, at once.
     void refresh(std::span<const int> containers, std::span<const uint32_t> things, uint32_t hovered);
+
+    // The function key that picks an art of the hero's, F1 to F6, or 0; and what the game's page of the arts forgets to do: to take it away again. For the thread the game
+    // handles its events on.
+    int keyOf(int art);
+    void freeKey(int art);
+
+    // Of a type of Items.pak: it is a rune.
+    bool isRune(uint32_t type);
 
     // A thing that is in none of those windows, what a mount of his wears: with its label, read at once if it isn't known yet. Null: there is no such thing.
     const Thing* labelled(uint32_t id);

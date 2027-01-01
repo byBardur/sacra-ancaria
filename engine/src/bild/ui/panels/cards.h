@@ -33,7 +33,8 @@ namespace Panels::Cards
     void plain(bool on);
     // What the game's sheet says of one of its lower rows; its right edge, and as near to `y` as the screen lets it.
     void detail(Source& source, Detail of, float right, float y);
-    void art(Source& source, const Hero& hero, int id, Place place);
+    // `keys`: it stands on the page on which an art he knows can be given a key.
+    void art(Source& source, const Hero& hero, int id, Place place, bool keys = false);
     // What one of the smith's three buttons adds, beside what the thing before him has now (null: nothing lies there).
     void work(Source& source, int button, const Thing* thing, Place place);
     // The button that makes it, the smith's or the combo master's: what the game says of it (the number of that text), what he asks for, -1: nothing yet.

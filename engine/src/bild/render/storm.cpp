@@ -117,11 +117,11 @@ Storm::Flash Storm::now(float rain, float passed, bool asked)
         g.asked = g.first = asked;
         g.heavy = false;        // the rain that is left of it is looked at anew
     }
-    // The game's rains have 600 to 1200 drops: the half with the most of them, and of those two in three.
+    // The game's rains have 600 to 1200 drops: the half with the most of them, and of those two in three. Of Ancaria's own (weather.h) only the thunderstorms pour.
     const bool heavy = every > 0 || asked || rain > (g.heavy ? 0.60f : 0.74f);
     if (heavy && !g.heavy)
     {
-        g.storm = every > 0 || asked || roll() < 0.67f;
+        g.storm = every > 0 || asked || Config::render.weather || roll() < 0.67f;
         g.wait = every > 0 ? static_cast<float>(every) : asked ? 2.5f + 1.5f * roll() : 3.0f + 9.0f * roll();
     }
     g.heavy = heavy;

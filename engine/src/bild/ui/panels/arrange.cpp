@@ -91,6 +91,7 @@ namespace Panels::Arrange
         // How far the bar goes to either side of its middle, in the game's layout: farther with every place for weapons and arts the hero wins (measureBar).
         constexpr float kBarMiddle = 512.0f, kBarLeast = 286.0f, kBarEnd = 28.0f;    // the half round with the potions and the buttons; what stands out beside the last place
         std::atomic<float> g_barHalf{kBarLeast};
+        std::atomic<float> g_barMost{kMost};        // never larger than that, while a window is open which it would lie on (roomForBar)
 
         float wide() { return static_cast<float>(Resolution::width()); }
         float high() { return static_cast<float>(Resolution::height()); }
@@ -162,7 +163,7 @@ namespace Panels::Arrange
             bool shown = true, own = false;
             Box box() const { return {x, y, from.w * by, from.h * by}; }
         };
-        Put put(Piece p);
+        Put put(Piece p, float barMost = g_barMost);
 
         Box natural(Piece p)
         {
@@ -199,7 +200,7 @@ namespace Panels::Arrange
 
         float within(float at, float size, float screen) { return size >= screen ? 0.5f * (screen - size) : std::clamp(at, 0.0f, screen - size); }
 
-        Put put(Piece p)
+        Put put(Piece p, float barMost)
         {
             const Kind& kind = kindOf(p);
             Put out;
@@ -225,7 +226,7 @@ namespace Panels::Arrange
             const float k = line();
             out.own = true;
             out.shown = o.shown;
-            out.by = std::min(o.by, mostOf(p));
+            out.by = std::min(o.by, p == Piece::Bar ? barMost : mostOf(p));
             const auto at = [&](float from, float size, float screen, float a, float d) {
                 const float edge = o.set ? a * screen + d * k : from + a * size, now = within(edge - a * size * out.by, size * out.by, screen);
                 return from + std::round(now - from);       // whole pixels from where it was: the game's pictures are made for those
@@ -235,6 +236,60 @@ namespace Panels::Arrange
             out.y = at(out.from.y, out.from.h, high(), ay, o.dy);
             out.side = ax;
             return out;
+        }
+
+        // Made larger the bar grows up into the windows, and the game draws it over them: over the corner of the backpack, the last rows of the hero's sheet and the
+        // foot of the book (a player's report, 1/1/2027). While one of them is open the bar is as large as fits below it, and then as large as he wants it again. Not
+        // if they would lie on each other even at the size the game has: then it is he who has put them so.
+        float roomForBar()
+        {
+            struct Solid
+            {
+                W window;
+                Piece piece;
+                float x, y;                     // where the piece begins in the game's layout (natural)
+                float left, top, right, bottom; // what of it is not to be covered
+            };
+            static constexpr Solid kSolids[] = {
+                {W::inventory, Piece::Pack, 0.0f, 340.0f, 0.0f, 354.0f, 654.0f, 658.0f},
+                {W::stats, Piece::Sheet, 652.0f, 0.0f, 652.0f, 0.0f, 917.0f, 680.0f},
+                {W::questbook, Piece::Middle, 0.0f, 0.0f, 129.0f, 0.0f, 895.0f, 640.0f},
+            };
+            constexpr float kRound = 76.0f, kRoundTop = 659.0f, kPlacesTop = 692.0f, kFoot = 768.0f, kTop = 648.0f;     // the half round with the potions; the round places beside it
+            const float wanted = put(Piece::Bar, kMost).by, unit = UiCanvas::gameScale(), half = g_barHalf;
+            if (wanted <= 1.0f)
+            {
+                return kMost;
+            }
+            const auto free = [&](float by) {
+                const Put bar = put(Piece::Bar, by);
+                const float k = unit * bar.by, middle = bar.x + half * k;
+                for (const Solid& s : kSolids)
+                {
+                    if (!UiState::shown(s.window))
+                    {
+                        continue;
+                    }
+                    const Put at = put(s.piece);
+                    const float w = unit * at.by, left = at.x + (s.left - s.x) * w, top = at.y + (s.top - s.y) * w, right = at.x + (s.right - s.x) * w, bottom = at.y + (s.bottom - s.y) * w;
+                    const auto meets = [&](float beside, float from) {
+                        return middle - beside * k < right && middle + beside * k > left && bar.y + (from - kTop) * k < bottom && bar.y + (kFoot - kTop) * k > top;
+                    };
+                    if (meets(kRound, kRoundTop) || meets(half, kPlacesTop))
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            };
+            for (float by = wanted; by > 0.995f; by -= 0.01f)
+            {
+                if (free(by))
+                {
+                    return by;
+                }
+            }
+            return free(1.0f) ? 1.0f : kMost;
         }
 
         // --- The page.
@@ -715,6 +770,11 @@ namespace Panels::Arrange
         if (who)
         {
             measureBar();
+        }
+        if (const float most = who && !g_open && wanted() ? roomForBar() : kMost; most != g_barMost.exchange(most))
+        {
+            ++g_now;
+            UiAnchor::rearranged();         // the button for a new level belongs to the bar and stands beside the portrait
         }
         if (!g_open)
         {

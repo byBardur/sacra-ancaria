@@ -818,6 +818,15 @@ second; SacredBild makes that `[Net] JoinTimeout`, 30 s by default); loading may
   from lParam. Keys are fixed (Quickstart.pdf): Esc, Tab, I, F, C, L, M, O, S, H, N, P, A (collect all), F8 / F9,
   numpad +/-, Space Q W E R (potions), B (heal hirelings), 1-5 weapon slots, 6-0 select the active combat art (the
   right mouse button uses it), Ctrl+click attacks in place, Shift+click on the ground walks.
+- The function keys: `sacredWndProc` gives F1 to F12 the codes 0x10F to 0x11A, and only when they come up does the world
+  (`0x618D8A`) hand them to `cUI_Manager`. F8 and F9 load and save; F1 to F4 pick combat arts, which Quickstart.pdf leaves
+  out. `cUI_SpellTab` (the page of the arts in the inventory's window, vtable `0x896610`, receiveEvent `0x6C1F30`) has
+  its cells in a vector at `+0x2CC` / `+0x2D0`, 0x10 bytes each: `+0` flags (1: he knows it), `+4` / `+6` x and y, `+8`
+  the art, `+0xC` its key. On its page F1 to F6 over a cell (it asks where the mouse is) give that art the key, drawn
+  at the lower right of the cell; elsewhere on it, and with the page closed F1 to F4 alone, the art with that key goes to
+  the taskbar (`0x6C1AE0`, an engine event 0x2B). The key is kept in what the hero knows (numbers `+0x102`, 0x16 bytes
+  each, `+9` the number of the key; `0x580C80` reads it, `0x580D00` sets it and takes it from the others) and saved with
+  him. The same key once more over its art clears the cell only: with the page opened again it is back.
 - World pick `0x626C50` (thiscall on the world view, `(x, y, excludeId, int32 outRect[3])` -> id): the view's pick
   list is a std::vector of 0x1C-byte entries at `+0x96B24` / `+0x96B28` (id, x, y, int16 w, h, in screen pixels),
   rebuilt by the renderer each frame and guarded by the CRITICAL_SECTION at `+0x96B0C`; more than 1000 entries give
@@ -948,6 +957,14 @@ What Sacred Gear's Lua API stands on. The code is in `gear/` (`src/gear/engine/g
 - **Walking**: +0x150 = 1 "go there", +0x152 = 0, +0x158 / +0x15C where to (units of the world), +0x160 which floor, +0x164 = 0, +0x1F8 the pace (1 walks, 2 runs). Whoever clears +0xFC
   afterwards takes that back. +0xFC / +0xFE are what its own life has it do (6 nothing, 7 to a door, 2 in, 5 inside, 3 out again). Without 0x4000000 of its flags, far from the hero,
   nobody moves at all. +0x64 is what is shown: 0 / 1 standing, 14 walking, 40 running.
+- **An order to go (4) is none to whoever has a behavior**: it only sets +0xFC = 2 and the place at +0x104 / +0x108, and what does +0xFC = 2 (`0x004EE030`) asks the behavior (+0x1F4) first: a guard (0x4000) goes
+  to `0x004EF150`, which has him stand guard where he is. To lead one, write +0x150 as above, with +0xFC = 0 and +0xFE = 6.
+- **A guard is called back to his post**: with +0xFC = 0 his own life (`0x00542B20`) looks round every few seconds, and where it finds nobody it sets +0xFC = 2 (`0x0054440F`), which sends him home (+0x2B9).
+  Whoever leads one has to put that back at every step.
+- +0x150 = 2 is the one step in which a walk ends (`0x00546690`: back to 0), not something he does.
+- **Which tiles are closed** to a creature (`0x004EBCA0`, thiscall (creature; place, tile)): nature & 15 = 1 or 2, or bit 8 of the tile's marks (+0x1E); bit 4 there: a door stands on it, and its record
+  says whether it is open. Whoever stands on a closed tile finds no way at all (`0x004F7710`).
+- **Nobody strikes far from the hero**: in an invasion, measured, soldiers and orcs two tiles apart at 31 to 40 tiles from the hero never struck a blow, at 29 they did.
 - **A blow**: `0x0056B130` does it, with ebx who strikes and esi who is struck. How well he strikes (`[esp+0x124]`) and how well the other one parries (`[esp+0x198]`) go to `0x0043EEE0`
   (types; strikes, parries, 1.0, 0.5, out) at `0x0056C103`, and what comes out is held against a die of 1001; at `0x0056DAAB` the damage, all taken off, is cut to a whole number.
 - **Taking one away**: `0x005FC8B0` thiscall (objects; id), then `0x005FBDB0` (id, 1, 0, 0). `src/bild/game/left_out.h` does it, and keeps what is ours out of a savegame.
@@ -1185,6 +1202,22 @@ the steps he couldn't reach it without going in again. From outside only who hal
 - What opens under the pressed button on the large map is the Tab's map, with a twelfth of the world's pixels, in a window of 700x525 (ENG 006CA756, 006CCBD0). A sign of ours has to be
   placed by that one's measure in there, and by the sheet's outside of it (`render/world_map.cpp`).
 
+## Things the quests give
+
+- What a quest gives the hero to carry is no object: it is an entry of eight bytes (type, the text of its name) in the first list of his container (`[0x00AD4448] + number * 0x1180`: first, end,
+  room), which the log shows and the savegame keeps. ENG 005D8280 (this: the list; type, name, whether to tell) adds one, 1160 (word) is the container's kind and has to be 1 to 16.
+- It adds nothing when one of the same type is there, **or one whose name is 0**: it compares each name with 0 instead of with the new one. The key of quest 10260 (type 4609, the urns of the oasis)
+  has no name and is never taken away: from then on each thing of a quest is lost, without a word. Four quests ask for the thing itself (`HasItem`) and can't be finished then: 402 (6029), 601
+  (6033), 154 (17630), 204 (17640). `src/bild/game/quest_things.cpp` writes -1 for that 0, which shows the same text, and gives back what such a quest has lost.
+
+## What a foe drops
+
+- ENG 00559BF0, described in `docs/GearDrops.md`. What it says of sets, more exactly: row 1 of the rarities (weight 9 of 10,000, ten times that by the level) is a piece of a set. In six of ten
+  cases one of the sets (type manager +0x563244, 0x70 bytes each: up to eleven types, +0x2C how many) for the hero's class is taken whose first piece has a level (record +0x94) he has, in the other four
+  any one of the 65; then one of its pieces, one he wears only half as often, and only if 0.8 times its level (+0x99) is below his. If not, it is a thing of quality 14 instead.
+- Each class has eight sets of its own and the six for everybody; dwarf and daemon five and the six, none of them below level 6. That makes a piece in 300 to 500 foes, two in three of them for
+  the hero's own class.
+
 ## The narrator of the heroes' page
 
 ENG 0070F982, in the drawing of the game's own window: half a second after the mouse has come to rest on a statue it asks for a sound (ENG 0067A7A0: what happens, ten numbers) with 9, 0x44, the
@@ -1242,6 +1275,10 @@ longest pause in seconds at -0x11 and -0xD, how long at -9 and -5, how much at -
 ticks, +0x20 ticks a second): rain `0xAD77B4`, fog `0xAD77B0`, snow `0xAD77B8`; flags `0xAD77AC`; the random numbers are the table `0x95FA84` (256), its index
 `0xAD77C0`. Event 0x24 (vtable `0x890928`), read by `0x419A70`, sets what the world goes towards: WorldState +0x20 rain, +0x178 fog, +0x9158 snow. `Weather::hasten`
 shortens the pauses.
+
+Nobody who walks ever had his rain: each time the hero comes into another region of 64 by 64 tiles, every 15 to 30 seconds of running, `0x6252F1` sends the event with code 1 and
+`0x419ADC` sets rain, fog and snow to 0, while the flag that it rains stays and the count goes on: up to ten minutes of a rain nobody sees, then the pause. And only 305 of the regions have a
+rain in their table, in stripes one or two wide, 1,030 a fog, 45 snow. With `[Render] Weather=1` the calendar is ours (`render/rains.inc`, `render/weather.cpp`) and goes by the land, not by the region.
 
 The whirlwind (28, `0x524D80`-`0x524E80`) makes object 0x33A with effect 0x35, the gust of wind (29, `0x525072`-`0x525279`) one to twenty of object 0x33F with effect 0x37, both in
 the color of `groundColor` (`0x41BA00`: WorldState + 0x9DC8 + 4 * (nature / 16)); nobody else asks for it. The sixteen are set at `0x418EF3`: 1 sand EFEFC0, 2 snow E0E0EF, 3 and 4

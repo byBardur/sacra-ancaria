@@ -231,8 +231,9 @@ namespace Panels
         const int things = known && level > known->more ? known->more : 0;
         const float pace = isSpell(art) ? hero.spellPace : hero.artPace;
         float more = 0.0f;
-        const float value = source.artRecharge(source.artNow(art), level - things, &more);
-        return value > 0.0f && pace > 0.0f ? seconds((value + more * static_cast<float>(things + (socketed ? 1 : 0))) / pace) : std::wstring();
+        const int now = source.artNow(art);
+        const float value = source.artRecharge(now, level - things, &more);
+        return value > 0.0f && pace > 0.0f ? seconds(hero.learned(now, value + more * static_cast<float>(things + (socketed ? 1 : 0))) / pace) : std::wstring();
     }
 
     int withAgility(const Hero& hero, bool attack, int level)
@@ -384,7 +385,8 @@ namespace Panels
                 if (const Zone* zone = Zones::find(Spot::Art, scene.overId); zone && hero && (scene.left == Scene::Left::Arts || scene.left == Scene::Left::Combos))
                 {
                     drawChosen(zone->left, zone->top, zone->wide, zone->high);
-                    Cards::art(source, *hero, scene.overId & 0xFFFF, scene.above != Scene::Above::None ? Cards::kAside : overPack(scene, zone->left - 36.0f, 636.0f));
+                    Cards::art(source, *hero, scene.overId & 0xFFFF, scene.above != Scene::Above::None ? Cards::kAside : overPack(scene, zone->left - 36.0f, 636.0f),
+                        scene.left == Scene::Left::Arts);
                 }
                 break;
             case Spot::Combo:

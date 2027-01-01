@@ -26,6 +26,8 @@ namespace Panels::Curves
     std::wstring shown(const Effect& effect, int level, int hero);
     // Its first points give the most: not so what goes straight on.
     bool bends(int skill);
+    // By how much of a hundred a skill at this level makes that art ready sooner, not rounded; 0: it has nothing to do with it.
+    double sooner(int skill, int level, int art);
     // What Weapon Lore, Magic Lore and Ballistics add to damage, not rounded: 1.155 for 115.5%. Not a number: the file doesn't have it.
     double more(int skill, int level);
 }

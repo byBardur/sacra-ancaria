@@ -10,6 +10,7 @@
 //   wheel N SEC       so many notches closer (below 0: farther)
 //   sky N SEC         [Render] SkyShade is that from here on
 //   night N SEC       [Render] Night is that from here on
+//   lamps N SEC       [Render] Lamps is that from here on
 //   look N SEC        [Debug] Look is that from here on: what the light reads, in place of the picture; 0: the picture again
 //   key VK SEC        a key, by its number; shift VK SEC with Shift held; down VK SEC ... up VK SEC: held between them (Alt: 18)
 //   film PATH         one of the game's films, movie\act1.wmv, as between two acts: four seconds of it

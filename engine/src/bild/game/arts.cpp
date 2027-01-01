@@ -1,14 +1,17 @@
 // The heroes' arts (arts.h).
 #include "game/arts.h"
 #include "engine/sacred_addr.h"
+#include "fmt.h"
 #include "game/creatures.h"
 #include "game/files.h"
 #include "game/language.h"
 #include "game/script.h"
+#include "game/things.h"
 #include "log.h"
 #include "patch.h"
 #include "sacred/mouse.h"
 #include "sacred/object.h"
+#include "settings/config/debug.h"
 #include "settings/config/game.h"
 #include "sig.h"
 #include "ui/note.h"
@@ -18,6 +21,7 @@
 #include <cmath>
 #include <cstring>
 #include <iterator>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -114,6 +118,7 @@ namespace
     };
     std::vector<Piece> g_pieces;
     bool g_installed = false, g_now = false;
+    bool g_stale = false;                                   // the tables have changed since the hero's values were last worked out for it
     uint32_t g_frames = 0;
 
     template <class T>
@@ -211,6 +216,7 @@ namespace
                 written += Patch::write(p.at, (is ? p.is : p.was).data(), p.size);
             }
             g_now = is;
+            g_stale = true;
             LOG("Arts: {}, {} of {} numbers of the tables", is ? "they recharge sooner and hurt less with every level" : "as the game has them", written, g_pieces.size());
         }
     }
@@ -299,31 +305,12 @@ namespace
         return std::fabs(std::exchange(said, is) - is) > 0.02f;
     }
 
-    // What was worked out before it was on, or in the other mode: the hero's arts, and his combos, which the game adds up only when they are made.
+    // His combos, whose recharge the game adds up once, when one is made: out of the table alone, as here. That of the arts is never written here: the game divides it by
+    // what he has learned (concentration and its like), and works it out again with all his values (Arts::frame).
     void mend(cCreature* hero)
     {
         const uintptr_t stats = reinterpret_cast<uintptr_t>(hero) + Creatures::kStats;
         const auto put = [](uintptr_t at, float value) { std::memcpy(reinterpret_cast<void*>(at), &value, sizeof(value)); };
-        const uintptr_t first = get<uintptr_t>(stats + kKnown), last = get<uintptr_t>(stats + kKnown + 4);
-        for (uintptr_t at = first; first && at + kKnownSize <= last && at < first + kKnownSize * 256; at += kKnownSize)
-        {
-            const int art = get<uint16_t>(at + kKnownArt);
-            const uintptr_t row = art ? record(art) : 0;
-            const uint32_t level = get<uint8_t>(at + kKnownLevel), more = get<uint8_t>(at + kKnownMore);
-            if (!row)
-            {
-                continue;
-            }
-            const float own = waits(row, isSpell(art), level), all = waits(row, isSpell(art), level + more), is = all > own ? own + (all - own) * 0.5f : own;
-            if (const float was = get<float>(at + kKnownWaits); std::fabs(was - is) > 0.02f && was > 0.0f)
-            {
-                put(at + kKnownWaits, is);
-                if (news(static_cast<size_t>(art), is))
-                {
-                    LOG("Arts: {} of level {}+{} recharges in {:.2f} s and not in {:.2f}", art, level, more, is, was);
-                }
-            }
-        }
         const uintptr_t from = get<uintptr_t>(stats + kCombos), to = get<uintptr_t>(stats + kCombos + 4);
         for (uintptr_t at = from; from && at + kComboSize <= to && at < from + kComboSize * 16; at += kComboSize)
         {
@@ -342,11 +329,37 @@ namespace
             {
                 put(at + kComboWaits, is);
                 put(at + kComboDone, get<float>(at + kComboDone) * is / was);
-                if (news(10000 + (at - from) / kComboSize, is))
+                if (news((at - from) / kComboSize, is))
                 {
                     LOG("Arts: combo {} of {} arts recharges in {:.2f} s and not in {:.2f}", (at - from) / kComboSize + 1, steps, is, was);
                 }
             }
+        }
+    }
+
+    // For a test: what the table says of each of his arts, and what the game has made of it.
+    void told(cCreature* hero)
+    {
+        if (!Config::debug.uiTrace)
+        {
+            return;
+        }
+        const uintptr_t stats = reinterpret_cast<uintptr_t>(hero) + Creatures::kStats, first = get<uintptr_t>(stats + kKnown), last = get<uintptr_t>(stats + kKnown + 4);
+        std::string all;
+        for (uintptr_t at = first; first && at + kKnownSize <= last && at < first + kKnownSize * 256; at += kKnownSize)
+        {
+            const int art = get<uint16_t>(at + kKnownArt);
+            const uint32_t level = get<uint8_t>(at + kKnownLevel), more = get<uint8_t>(at + kKnownMore);
+            if (const uintptr_t row = art ? record(art) : 0)
+            {
+                const float own = waits(row, isSpell(art), level), whole = waits(row, isSpell(art), level + more);
+                all += Fmt::format(" {}:{}+{} {:.2f}>{:.2f}", art, level, more, own + (whole - own) * 0.5f, get<float>(at + kKnownWaits));
+            }
+        }
+        static std::string s_told;
+        if (std::exchange(s_told, all) != all)
+        {
+            LOG("Arts: by the table > as he has them:{}", all);
         }
     }
 }
@@ -419,8 +432,18 @@ void Arts::frame()
     }
     settle();
     cObjectManager* const objects = cObjectManager::instance();
-    if (cCreature* const hero = objects ? objects->hero() : nullptr; hero && ++g_frames % 30 == 0)
+    cCreature* const hero = objects ? objects->hero() : nullptr;
+    if (!hero)
+    {
+        return;
+    }
+    if (std::exchange(g_stale, false))
+    {
+        Things::anew(reinterpret_cast<uint8_t*>(hero) + Creatures::kStats);
+    }
+    if (++g_frames % 30 == 0)
     {
         mend(hero);
+        told(hero);
     }
 }

@@ -3,6 +3,7 @@
 #include "engine/sacred_addr.h"
 #include "game/creatures.h"
 #include "game/files.h"
+#include "game/happenings.h"
 #include "game/language.h"
 #include "game/script.h"
 #include "game/treasures.h"
@@ -59,6 +60,20 @@ namespace
 #include "game/doors_places.inc"
     constexpr int kCount = static_cast<int>(std::size(kDoors));
 
+    // Below the name of the place: it is one of those that came with the mod.
+    constexpr const char* kNew[kLanguages] = {
+        "A new place, which Ancaria did not have before.",
+        "Un luogo nuovo, che ad Ancaria prima non c'era.",
+        "Ein neuer Ort, den es in Ancaria bisher nicht gab.",
+        "Un lieu nouveau, qui n'existait pas en Ancaria.",
+        "Un lugar nuevo, que antes no existía en Ancaria.",
+        "Nowe miejsce, którego dotąd nie było w Ancarii.",
+        "Új hely, amely eddig nem volt Ancariában.",
+        "Новое место, которого раньше не было в Анкарии.",
+        "Nové místo, které v Ancarii dosud nebylo.",
+        "Um lugar novo, que antes não existia em Ancaria.",
+        "アンカリアに新しく加わった場所だ。",
+    };
     constexpr const char* kNames[kCount][kLanguages] = {
         {"Forgotten Mine", "Miniera dimenticata", "Vergessene Mine", "Mine oubliée", "Mina olvidada", "Zapomniana kopalnia", "Elfeledett bánya",
             "Забытая шахта", "Zapomenutý důl", "Mina esquecida", "忘れられた鉱山"},
@@ -87,6 +102,7 @@ namespace
     constexpr int kArmoury = 1;
     constexpr size_t kLevel = 0x3FE;            // of the hero
     constexpr float kJump = 12.0f;              // more tiles than that from one frame to the next is no walk
+    constexpr double kNewsAgain = 300.0;        // seconds after which the name of a room is news again
     constexpr double kHalts = 0.15;             // seconds: who halts on the steps of a mouth goes in, and not who crosses them on his way
 
     enum class Phase
@@ -110,6 +126,7 @@ namespace
         double moved = 0.0;                     // when he last did
         float column = 0.0f, row = 0.0f;        // where he was in the last frame
         bool felt[kCount] = {};
+        double told[kCount] = {};               // when its name was among the news
         double peopled[kCount] = {-1.0e9, -1.0e9, -1.0e9, -1.0e9, -1.0e9, -1.0e9};
     } g;
 
@@ -280,7 +297,16 @@ void Doors::frame()
         {
             people(static_cast<int>(g.door - kDoors), objects, hero);
             treasure(static_cast<int>(g.door - kDoors), hero);
-            Note::show(kNames[g.door - kDoors][language()]);
+            // In and out again is no news.
+            if (double& told = g.told[g.door - kDoors]; told <= 0.0 || now - told > kNewsAgain)
+            {
+                told = now;
+                Happenings::announce(Happenings::wide(kNames[g.door - kDoors][language()]), kNew[language()]);
+            }
+            else
+            {
+                Note::show(kNames[g.door - kDoors][language()]);
+            }
         }
         break;
     case Phase::Brightens:

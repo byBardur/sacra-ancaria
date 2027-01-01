@@ -56,10 +56,10 @@ namespace Panels
         constexpr uintptr_t kRecordCount = 0x563000, kRecords = 0x563004, kRecordSize = 0x102, kRecordKind = 0x24;
         // A creature: the text of its name, what it wears, and the block of its numbers.
         constexpr uintptr_t kName = 0x3C, kWorn = 0x1A4, kBlock = 0x3A8, kBlockSize = 0x138;
-        constexpr size_t kAttributes = 0x10, kSkills = 0x24, kSkillLevels = 0x2C, kSkillPoints = 0x42, kNewSkills = 0x44, kGold = 0x46, kLevel = 0x56, kAttack = 0x5A, kDefense = 0x5E,
+        constexpr size_t kAttributes = 0x10, kSkills = 0x24, kSkillLevels = 0x2C, kSkillMore = 0x34, kSkillPoints = 0x42, kNewSkills = 0x44, kGold = 0x46, kLevel = 0x56, kAttack = 0x5A, kDefense = 0x5E,
             kResistances = 0x66, kAdds = 0xA6, kResistanceTimes = 0xE2, kAttackTimes = 0xE6, kDefenseTimes = 0xEA, kSpellPace = 0xEE, kArtPace = 0xF2, kKnown = 0x102, kCombos = 0x10E,
             kHealthMost = 0x4D4 - kBlock, kHealth = 0x4D8 - kBlock;
-        constexpr size_t kKnownSize = 0x16, kComboSize = 0x26;
+        constexpr size_t kKnownSize = 0x16, kKnownKey = 0x09, kKnownWaits = 0x0A, kComboSize = 0x26;
         // The two tables of the arts: how large a record of theirs is.
         constexpr size_t kArtRecord = 0x78, kSpellRecord = Growth::kRecord;
         // An item: the records of what is in its sockets, its own values, the classes it is made for.
@@ -1196,7 +1196,7 @@ namespace Panels
                 {
                     if (b[kSkills + i] > 0 && b[kSkills + i] < 0x32)
                     {
-                        h.skills.push_back({b[kSkills + i], b[kSkillLevels + i]});
+                        h.skills.push_back({b[kSkills + i], std::min(b[kSkillLevels + i] + b[kSkillMore + i], 255), b[kSkillMore + i]});
                     }
                 }
                 h.health = in<int32_t>(b, kHealth);
@@ -1287,6 +1287,19 @@ namespace Panels
                 }
             }
 
+            // For a test: is an art's recharge with what he has learned the one that the game has?
+            void check(const Hero& h, const Hero::Known& k)
+            {
+                float half = 0.0f;
+                const float table = artRecharge(k.id, k.level, &half), ours = h.learned(k.id, table + half * static_cast<float>(k.more));
+                static std::unordered_map<int, float> s_said;
+                if (float& said = s_said[k.id]; std::fabs(std::exchange(said, k.recharge) - k.recharge) > 0.005f)
+                {
+                    LOG("Windows: art {} of level {}+{}: {:.3f} s in the table, {:.3f} here, {:.3f} in the game{}", k.id, k.level, k.more, table, ours, k.recharge,
+                        std::fabs(ours - k.recharge) > 0.005f * k.recharge ? ", NOT THE SAME" : "");
+                }
+            }
+
             void readArts(const uint8_t* b, Hero& h)
             {
                 h.known.clear();
@@ -1299,10 +1312,14 @@ namespace Panels
                 }
                 for (size_t at = 0; at < size; at += kKnownSize)
                 {
-                    const int art = in<uint16_t>(all, at + 4), level = all[at + 6], more = all[at + 7];
+                    const int art = in<uint16_t>(all, at + 4), level = all[at + 6], more = all[at + 7], key = all[at + kKnownKey];
                     if (art && level && record(art))
                     {
-                        h.known.push_back({art, level, more, artRecharge(art, level + more, nullptr)});
+                        h.known.push_back({art, level, more, sane(in<float>(all, at + kKnownWaits), 100000.0f), key <= 6 ? key : 0});
+                        if (Config::debug.uiTrace)
+                        {
+                            check(h, h.known.back());
+                        }
                     }
                 }
             }
@@ -1953,6 +1970,7 @@ namespace Panels
         }
         missing -= Addr::guiImages.address ? 0 : 1;     // and without this the potions that last
         missing -= Addr::particleSystems.address ? 0 : 1;       // and without this what an art left in the world
+        missing -= Addr::cStats_artKey.address ? 0 : 1;         // and without this an art keeps its key until another one gets it
         const bool own = Sacred::Addr::g_pObjectManager.address && Sacred::Addr::cObjectManager_hero.address && Sacred::Addr::textResources_instance.address &&
             Sacred::Addr::textResources_get.address && Sacred::Addr::cCreature_horseTip.address && Sacred::Addr::rtDynamicCast.address;
         if (missing || !own)
@@ -2078,6 +2096,29 @@ namespace Panels
             }
             foes.resize(still);
             return longest;
+        }
+    }
+
+    int Live::keyOf(int art)
+    {
+        const uintptr_t hero = heroObject();
+        const uintptr_t from = hero ? get<uintptr_t>(hero + kBlock + kKnown) : 0, to = hero ? get<uintptr_t>(hero + kBlock + kKnown + 4) : 0;
+        for (uintptr_t at = from; from && at + kKnownSize <= to && at < from + 128 * kKnownSize; at += kKnownSize)
+        {
+            if (get<uint16_t>(at + 4) == art)
+            {
+                return get<uint8_t>(at + kKnownKey);
+            }
+        }
+        return 0;
+    }
+
+    void Live::freeKey(int art)
+    {
+        constexpr uint32_t kNone = 0x10E;
+        if (const uintptr_t hero = heroObject(); hero && Addr::cStats_artKey.address)
+        {
+            Addr::cStats_artKey(reinterpret_cast<void*>(hero + kBlock), static_cast<uint32_t>(art), kNone);
         }
     }
 
@@ -2516,6 +2557,11 @@ namespace Panels
     void Live::refresh(std::span<const int> containers, std::span<const uint32_t> things, uint32_t hovered)
     {
         g_game.refresh(containers, things, hovered);
+    }
+
+    bool Live::isRune(uint32_t type)
+    {
+        return kindOf(type) == Kind::Rune;
     }
 
     const Thing* Live::labelled(uint32_t id)
