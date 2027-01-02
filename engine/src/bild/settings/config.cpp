@@ -434,6 +434,8 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::sound.space = std::clamp(readInt(ini, L"Sound", L"Space", Config::sound.space), 0, 2);
     Config::game.autoSave = std::clamp(readInt(ini, L"Game", L"AutoSave", Config::game.autoSave), -1, 240);
     Config::game.arts = std::clamp(readInt(ini, L"Game", L"Arts", Config::game.arts), -1, 2);
+    Config::game.namesToggle = readInt(ini, L"Game", L"NamesToggle", Config::game.namesToggle) != 0;
+    Config::game.namesOn = readInt(ini, L"Game", L"NamesOn", Config::game.namesOn) != 0;
     Config::net.relay = readInt(ini, L"Net", L"Relay", Config::net.relay) != 0;
     Config::net.port = readInt(ini, L"Net", L"Port", Config::net.port);
     Config::net.hosts = ascii(readString(ini, L"Net", L"Hosts", L""));

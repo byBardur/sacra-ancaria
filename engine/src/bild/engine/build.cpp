@@ -1,6 +1,7 @@
 #include "build.h"
 #include "controller/click_walk.h"
 #include "controller/key_play.h"
+#include "controller/names_toggle.h"
 #include "controller/ready.h"
 #include "display/zoom.h"
 #include "controller/controller.h"
@@ -201,6 +202,7 @@ void Sacred::installHooks()
     Controller::install();
     ClickWalk::install();
     KeyPlay::install();
+    NamesToggle::install();
     Ready::install();
     Zoom::install();
     WorldLabels::install();

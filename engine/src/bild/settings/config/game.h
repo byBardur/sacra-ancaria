@@ -18,6 +18,9 @@ namespace Config
         // The arts recharge sooner with their levels, what hurts grows less in strength, and only what strengthens the hero goes into a combo (game/arts.h).
         // For GameFiles::adds.
         int arts = -1;
+        // A tap of Alt (L3) switches the names over everything on or off; holding it shows them as ever (controller/names_toggle.h). `namesOn`: how it was left.
+        bool namesToggle = false;
+        bool namesOn = false;
     };
     inline Game game;
 }
