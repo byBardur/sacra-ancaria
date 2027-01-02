@@ -86,7 +86,7 @@ namespace SacraAncaria
             return (uint)h & 0x7FFFFFFF;
         }
         // What the beasts are as a kind, in the languages the recipe has no word for; in any other they are what they are in English.
-        static readonly Dictionary<string, string> kind = new Dictionary<string, string> { {"pl", "Bestia wierzchowa"}, {"cz", "Jízdní bestie"}, {"jp", "騎乗魔獣"}, {"pt", "Fera de montaria"} };
+        static readonly Dictionary<string, string> kind = new Dictionary<string, string> { {"pl", "Bestia wierzchowa"}, {"cz", "Jízdní bestie"}, {"jp", "騎乗魔獣"}, {"pt", "Fera de montaria"}, {"ru", "Верховое животное"} };
         static string Kind(Recipe r, string language) { string l = language.ToLowerInvariant(), t; return r.mount.TryGetValue(l, out t) || kind.TryGetValue(l, out t) ? t : r.mount["us"]; }
         public static string Words(Recipe r, string language) { return Kind(r, language) + "|" + string.Join("|", r.beasts.Select(x => x.type + x.name)); }      // all that Texts adds
         // Without a recipe the same texts, put in order: the Portuguese of the language pack has one number twice and lacks another, which comes from `own`.
