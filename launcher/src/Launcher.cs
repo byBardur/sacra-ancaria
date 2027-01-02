@@ -710,7 +710,7 @@ namespace SacraAncaria
             return new FontFamily(Plain);
         }
         // Those of the game have none for Polish, Czech and Japanese: there the whole text takes others, or a word would be written with two kinds of letters.
-        static bool Lacks(string code) { return code == null || code == "pl" || code == "cs" || code == "ja"; }
+        static bool Lacks(string code) { return code == null || code == "pl" || code == "cs" || code == "ja" || code == "ru"; }
         FontFamily Letter(string code) { return code == "ja" ? new FontFamily("Yu Gothic UI, Meiryo UI, MS UI Gothic, Segoe UI") : Lacks(code) ? new FontFamily(Plain) : Game("ANTQS__.TTF", "AntiquaSSK"); }
     }
 

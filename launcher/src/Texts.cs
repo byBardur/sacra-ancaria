@@ -9,8 +9,8 @@ namespace SacraAncaria
 {
     public static partial class Texts
     {
-        public static readonly string[] Codes = { "en", "it", "de", "fr", "es", "pl", "cs", "ja", "pt" };
-        public static readonly string[] Names = { "English", "Italiano", "Deutsch", "Français", "Español", "Polski", "Čeština", "日本語", "Português" };
+        public static readonly string[] Codes = { "en", "it", "de", "fr", "es", "pl", "cs", "ja", "pt", "ru" };
+        public static readonly string[] Names = { "English", "Italiano", "Deutsch", "Français", "Español", "Polski", "Čeština", "日本語", "Português", "Русский" };
         public static int Lang;
         public static string Code { get { return Codes[Lang]; } }
         public static void Choose(string code) { int i = Array.IndexOf(Codes, (code ?? "").ToLowerInvariant()); Lang = i < 0 ? 0 : i; }

@@ -21,7 +21,7 @@ namespace SacraAncaria
     public static class Languages
     {
         // The folders the game has for them, in the order of Texts.Codes. It knows a few more: who has one of those keeps it, under its own name.
-        public static readonly string[] Folders = { "us", "it", "de", "fr", "sp", "pl", "cz", "jp", "pt" };
+        public static readonly string[] Folders = { "us", "it", "de", "fr", "sp", "pl", "cz", "jp", "pt", "ru" };
         public static readonly string[] Spoken = { "us", "it", "de", "sp" };                         // of the others the pack has only the texts
         public static string Code(string folder) { int i = Array.IndexOf(Folders, folder); return i < 0 ? null : Texts.Codes[i]; }
         public static string Name(string folder) { string c = Code(folder); return c != null ? Texts.Names[Array.IndexOf(Texts.Codes, c)] : folder == "hu" ? "Magyar" : folder == "ru" ? "Русский" : folder.ToUpperInvariant(); }
@@ -252,7 +252,8 @@ namespace SacraAncaria
         // ------------------------------------------------------------------ whose they are
 
         static readonly string[] Words = { "us en uk gb eng usa english englisch inglese anglais ingles", "it ita italian italiano italienisch italien", "de ge ger deu german deutsch tedesco allemand aleman", "fr fra fre french francais franzosisch francese frances", "sp es esp spa spanish espanol castellano spanisch spagnolo espagnol",
-            "pl pol polish polski polnisch polacco polonais", "cz cs cze ces czech cesky cestina tschechisch ceco tcheque", "jp ja jpn jap japanese japanisch giapponese japonais 日本語", "pt br por bra ptbr portuguese portugues brazilian brasileiro brasil portugiesisch portoghese portugais" };
+            "pl pol polish polski polnisch polacco polonais", "cz cs cze ces czech cesky cestina tschechisch ceco tcheque", "jp ja jpn jap japanese japanisch giapponese japonais 日本語", "pt br por bra ptbr portuguese portugues brazilian brasileiro brasil portugiesisch portoghese portugais",
+            "ru rus russian russisch russo russe ruso rosyjski rusky rustina ロシア語" };
         static int Word(string w) { return Array.FindIndex(Words, l => l.Split(' ').Contains(w)); }
         // The language a folder is called after. Two letters count only if they are the whole name: «it» in a sentence is not Italian.
         static string Of(string folder)
