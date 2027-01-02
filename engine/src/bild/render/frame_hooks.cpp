@@ -36,10 +36,12 @@
 #include "game/carryover.h"
 #include "game/arena.h"
 #include "game/arts.h"
+#include "game/balance.h"
 #include "game/garrison.h"
 #include "game/invasions.h"
 #include "game/returns.h"
 #include "game/saddlebags.h"
+#include "game/shared_chest.h"
 #include "game/stables.h"
 #include "game/steeds.h"
 #include "game/doors.h"
@@ -56,6 +58,7 @@
 #include "ui/ui_state.h"
 #include "ui/ui_windows.h"
 #include "ui/panels/panels.h"
+#include "settings/config/camera.h"
 #include "settings/config/ddraw.h"
 #include "settings/config/debug.h"
 #include "settings/config/display.h"
@@ -74,6 +77,7 @@
 #include "sacred/engine.h"
 #include "sacred/render.h"
 #include "sacred/ui.h"
+#include "sacred/world.h"
 
 #include <windows.h>
 #include <intrin.h>
@@ -515,6 +519,10 @@ namespace
             proxy->beginLineBatch(WorldLight::weather());
         }
         g_origWeatherRender(self, edx, device, a, b, c);
+        if (!Config::camera.shake)
+        {
+            static_cast<Sacred::WorldState*>(self)->shakeX = static_cast<Sacred::WorldState*>(self)->shakeY = 0;     // set anew in every frame, just now
+        }
         if (lines)
         {
             proxy->endLineBatch();
@@ -598,6 +606,7 @@ namespace
         Garrison::frame();
         Arena::frame();
         Arts::frame();
+        Balance::frame();
         Doors::frame();
         Treasures::frame();
         Fishing::frame();
@@ -605,6 +614,7 @@ namespace
         Steeds::frame();
         Stables::frame();
         Saddlebags::frame();
+        SharedChest::frame();
         Bestiary::frame();
         LostQuest::frame();
         QuestThings::frame();

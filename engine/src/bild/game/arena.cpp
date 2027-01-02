@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <deque>
@@ -40,6 +41,8 @@ namespace
         int16_t column, row;
     };
     constexpr float kPitColumn = 3297.5f, kPitRow = 2721.5f, kPit = 9.8f;           // its middle, and from there to the fence
+    constexpr float kCorner = 11.2f, kCornerColumn = 3302.0f, kCornerRow = 2725.0f; // in the south-east it is farther: seven tiles there were no longer in the pit for us
+    constexpr float kGone = 14.0f;              // from there on he is not in it any more: nobody gets over the fence, a portal takes him much farther
     constexpr Place kMasterAt{Arena::kColumn, Arena::kRow}, kOutside{3290, 2692}, kInside{3299, 2723}, kGallery{3293, 2717};
     // The portal opens in the mouth of the gallery, as large as its arch: anywhere else the bars of the fence are before it. They come out one beside the other.
     constexpr float kArch = 50.0f;
@@ -53,6 +56,11 @@ namespace
     constexpr int kLeastForce = 4, kMostForce = 20000, kFirstForce = 100;
     constexpr double kLasts[kRounds] = {14.0, 24.0, 42.0};                          // seconds of blows
     constexpr int kBeginner = 10;                                                   // the hero's level
+    // How hard they strike: nobody takes more than that of his health with one blow, in hundredths of all he has. How much they stand follows him, this did not: at
+    // level 25 a fight against minotaurs cost him all his health ten times over. The blows are reckoned on threads of the game's own choosing.
+    constexpr int kMostOfHim = 4;
+    std::atomic<const void*> g_fought{nullptr};                                     // the hero, while they fight him
+    std::atomic<int> g_most{0};
     constexpr double kBlow = 2.5, kSure = 4.0;                                      // how long after one he still strikes; after so many seconds of it, it is known how hard
     constexpr double kDarkens = 0.45, kDark = 0.35, kBrightens = 0.6;
     constexpr size_t kGold = 0x3EE;
@@ -366,7 +374,11 @@ namespace
             std::ranges::any_of(g.portals, [id](const Portal& p) { return standsIn(p, id); });
     }
 
-    bool inPit(const cObject* o) { return gap(o, kPitColumn, kPitRow) < kPit; }
+    bool inPit(const cObject* o)
+    {
+        const float far_ = gap(o, kPitColumn, kPitRow);
+        return far_ < kPit || (far_ < kCorner && o->x / kTile >= kCornerColumn && o->y / kTile >= kCornerRow);
+    }
 
     // Over somebody's head, in parts of the picture.
     bool over(const WorldLight::Sight& s, const cObject* o, float& x, float& y)
@@ -820,7 +832,7 @@ namespace
             lose("the hero fell", now);
             return;
         }
-        g.away = inPit(hero) ? 0.0 : g.away + passed;
+        g.away = gap(hero, kPitColumn, kPitRow) < kGone ? 0.0 : g.away + passed;
         if (g.away > 0.8)
         {
             lose("the hero is not in the pit any more", now);
@@ -965,6 +977,11 @@ bool Arena::fights(const void* creature)
         (g.kept.state != Nothing && std::ranges::find(g.fallen, creature) != g.fallen.end());
 }
 
+int Arena::blow(const void* striker, const void* struck, int does)
+{
+    return striker && struck && struck == g_fought.load(std::memory_order_relaxed) ? std::min(does, g_most.load(std::memory_order_relaxed)) : does;
+}
+
 Arena::Words Arena::onTheMap()
 {
     const int wait = rests();
@@ -1011,14 +1028,18 @@ void Arena::frame()
     int day = 0;
     if (!hero || !WorldLight::clock(minutes, day))
     {
+        g_fought = nullptr;
         forget();
         return;
     }
     if (!wanted() || !GameScript::there() || !GameScript::alone())
     {
+        g_fought = nullptr;
         drop();
         return;
     }
+    g_most = std::max(hero->maxHealth * kMostOfHim / 100, 1);
+    g_fought = g.kept.state == Fighting && g.round ? hero : nullptr;
     shine(g.portals, now, kLanterns, &ours);
     glow(now);
     hearStands(now);

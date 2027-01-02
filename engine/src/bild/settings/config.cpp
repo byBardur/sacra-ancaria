@@ -272,6 +272,7 @@ void ConfigFile::load(const std::wstring& gameDir)
         camera.zoomMax = std::clamp(static_cast<float>(_wtof(readString(ini, L"Camera", L"ZoomMax", L"2").c_str())), 1.0f, 2.5f);
         camera.zoomSpeed = std::clamp(readInt(ini, L"Camera", L"ZoomSpeed", camera.zoomSpeed), 10, 1000);
         camera.zoomWheel = readBool(ini, L"Camera", L"ZoomWheel", camera.zoomWheel);
+        camera.shake = readBool(ini, L"Camera", L"Shake", camera.shake);
         camera.originalScale = std::clamp(static_cast<float>(_wtof(readString(ini, L"Camera", L"OriginalScale", L"0").c_str())), 0.0f, 1.0f);
         if (Instance::automation())
         {
@@ -356,6 +357,9 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.bounce = std::clamp(readInt(ini, L"Render", L"Bounce", Config::render.bounce), 0, 200);
     Config::render.skyShade = std::clamp(readInt(ini, L"Render", L"SkyShade", Config::render.skyShade), 0, 100);
     Config::render.figureShadows = readInt(ini, L"Render", L"FigureShadows", Config::render.figureShadows) != 0;
+    Config::render.figureLight = std::clamp(readInt(ini, L"Render", L"FigureLight", Config::render.figureLight), 0, 100);
+    Config::render.blades = readInt(ini, L"Render", L"Blades", Config::render.blades) != 0;
+    Config::render.trails = readInt(ini, L"Render", L"Trails", Config::render.trails) != 0;
     Config::render.dayColours = std::clamp(readInt(ini, L"Render", L"DayColours", Config::render.dayColours), 0, 100);
     Config::render.heroLight = readInt(ini, L"Render", L"HeroLight", Config::render.heroLight) != 0;
     Config::render.night = std::clamp(readInt(ini, L"Render", L"Night", Config::render.night), 0, 100);
@@ -433,6 +437,9 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::sound.space = std::clamp(readInt(ini, L"Sound", L"Space", Config::sound.space), 0, 2);
     Config::game.autoSave = std::clamp(readInt(ini, L"Game", L"AutoSave", Config::game.autoSave), -1, 240);
     Config::game.arts = std::clamp(readInt(ini, L"Game", L"Arts", Config::game.arts), -1, 2);
+    Config::game.balance = std::clamp(readInt(ini, L"Game", L"Balance", Config::game.balance), -1, 2);
+    Config::game.hard = readBool(ini, L"Game", L"Hard", Config::game.hard);
+    Config::game.chest = std::clamp(readInt(ini, L"Game", L"SharedChest", Config::game.chest), -1, 2);
     Config::net.relay = readInt(ini, L"Net", L"Relay", Config::net.relay) != 0;
     Config::net.port = readInt(ini, L"Net", L"Port", Config::net.port);
     Config::net.hosts = ascii(readString(ini, L"Net", L"Hosts", L""));
@@ -478,6 +485,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::debug.fish = readInt(ini, L"Debug", L"Fish", Config::debug.fish);
     Config::debug.steeds = readInt(ini, L"Debug", L"Steeds", Config::debug.steeds);
     Config::debug.bags = readInt(ini, L"Debug", L"Bags", Config::debug.bags);
+    Config::debug.chest = readInt(ini, L"Debug", L"Chest", Config::debug.chest);
     Config::debug.lightBlink = std::max(readInt(ini, L"Debug", L"LightBlink", Config::debug.lightBlink), 0);
     Config::debug.weatherRound = std::max(readInt(ini, L"Debug", L"WeatherRound", Config::debug.weatherRound), 0);
     Config::debug.fright = std::clamp(readInt(ini, L"Debug", L"Fright", Config::debug.fright), 0, 60);

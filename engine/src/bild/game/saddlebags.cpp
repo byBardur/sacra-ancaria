@@ -6,6 +6,7 @@
 #include "game/happenings.h"
 #include "game/language.h"
 #include "game/script.h"
+#include "game/shared_chest.h"
 #include "game/steeds.h"
 #include "game/things.h"
 #include "log.h"
@@ -31,6 +32,8 @@ namespace
     constexpr size_t kContainer = 0x1180, kCells = 0x18, kCell = 12, kColumnsAt = 0x115C, kRowsAt = 0x115E, kLeft = 0x1164, kTop = 0x1166;
     constexpr size_t kWindowChest = 0x154, kWindowShows = 0x158;
     constexpr int kFirstTop = 20, kEach = 32;           // lines of the game's screen: where the cells of the chest begin in its window, and how high one is
+    constexpr int kAllCells = 256;                      // of a container; beyond them are other numbers of its own, up to its columns and rows
+    constexpr int kDeepest = 18;                        // rows of 20 cells before those two
     constexpr int kSlack = 1;                           // metres more, before they close again: neither of the two stands quite still
 
     // A message to the game's windows (005C9A07, as a chest opens). What it doesn't say here is 0.
@@ -51,6 +54,9 @@ namespace
     uintptr_t g_windows = 0;
     Thiscall<void(void* windows, Message* message, uint32_t, uint32_t)> g_send{};
     Thiscall<uint32_t(void* containers, uint32_t from, uint32_t to, uint32_t id, uint32_t who)> g_move{};       // a click with Shift
+    Thiscall<uint32_t(uint8_t* container, uint32_t w, uint32_t h, uint16_t* cell, uint32_t byRows)> g_room{};
+    Thiscall<uint32_t(uint8_t* container, uint32_t id, uint32_t)> g_take{};
+    Thiscall<uint32_t(uint8_t* container, uint32_t cell, uint32_t id, uint32_t w, uint32_t h, uint32_t)> g_put{};
 
 #define CHEST "8D 4C 24 7C E8 ?? ?? ?? ?? BB ?? ?? ?? ?? B8 01 00 00 00 89 5C 24 14 89 44 24 1C 89 74 24 20 89 7C 24 24"
     const Sig::Entry kSigs[] = {
@@ -61,6 +67,9 @@ namespace
         {"a message is sent", CHEST, 0x45, Sig::Take::Rel32, &g_send},                              // 008092F0
         {"a message's text goes", CHEST, 0x5D, Sig::Take::Rel32, &g_noText},                        // 00416710
         {"from one container to another", "53 8B D9 8B 4C 24 08 55 56 66 83 F9 20 57 73 1A", 0, Sig::Take::Match, &g_move},         // 005DECC0
+        {"a container's room, for bags", "8A 44 24 10 53 55 56 57 8B F9", 0, Sig::Take::Match, &g_room},                            // 005DABA0
+        {"out of a container", "6A 01 53 8B CE E8 ?? ?? ?? ?? 8B 44 24 18 8B 4C 24 14 6A 01 55 57 53 50 E8", 6, Sig::Take::Rel32, &g_take},         // 005DEDE2 -> 005DA630
+        {"into a container", "6A 01 53 8B CE E8 ?? ?? ?? ?? 8B 44 24 18 8B 4C 24 14 6A 01 55 57 53 50 E8", 25, Sig::Take::Rel32, &g_put},           // ... -> 005D9F00
     };
 #undef CHEST
 
@@ -118,28 +127,25 @@ namespace
 
     uint8_t* chestWindow() { return reinterpret_cast<uint8_t*>(UiState::window(W::chest)); }
 
-    // How many rows are in use, and how many things lie there.
+    // How many rows are in use, and how many things lie there. Of the cells a thing lies on the first has its number, its width and its height; each of the others has the mark that it is taken,
+    // no number, and the column and the row of the first (005D9BE0).
     int used(int place, int* things = nullptr)
     {
         uint8_t* const c = container(numberOf(place));
-        const int cells = c ? std::min<int>(at<uint16_t>(c, kColumnsAt) * at<uint16_t>(c, kRowsAt), 256) : 0;
-        int rows = 0;
-        std::vector<uint32_t> lies;             // every cell a thing lies on has its number
+        const int columns = c ? at<uint16_t>(c, kColumnsAt) : 0, cells = std::min<int>(c ? columns * at<uint16_t>(c, kRowsAt) : 0, kAllCells);
+        int rows = 0, count = 0;
         for (int i = 0; i < cells; ++i)
         {
             uint8_t* const cell = c + kCells + static_cast<size_t>(i) * kCell;
             if (cell[4] & 1)
             {
-                if (const uint32_t id = at<uint32_t>(cell, 0); things && std::ranges::find(lies, id) == lies.end())
-                {
-                    lies.push_back(id);
-                }
-                rows = std::max(rows, i / std::max<int>(at<uint16_t>(c, kColumnsAt), 1) + std::max<int>(cell[6], 1));
+                count += at<uint32_t>(cell, 0) ? 1 : 0;
+                rows = i / columns + 1;
             }
         }
         if (things)
         {
-            *things = static_cast<int>(lies.size());
+            *things = count;
         }
         return rows;
     }
@@ -157,14 +163,81 @@ namespace
         return false;
     }
 
-    // As large as it is to be, and its cells where the window of the chest has its last ones.
+    decltype(g_move)::Ptr g_origMove = nullptr;
+
+    // What lies below the last of so many rows goes up where there is room for it. From 0.9.8.5 to 0.9.8.7 the rows in use were counted wrong (the row of a thing's first cell was taken for a
+    // height): the saddlebags grew by themselves, past the window of the chest and past their own cells, and what was put in there was out of reach.
+    void gather(int place, int fits)
+    {
+        uint8_t* const c = container(numberOf(place));
+        cObjectManager* const objects = cObjectManager::instance();
+        if (!c || !objects)
+        {
+            return;
+        }
+        struct Low
+        {
+            uint32_t id, w, h;
+            int ends;
+        };
+        std::vector<Low> low;
+        for (int i = 0; i < kDeepest * Saddlebags::kColumns; ++i)
+        {
+            uint8_t* const cell = c + kCells + static_cast<size_t>(i) * kCell;
+            const uint32_t id = at<uint32_t>(cell, 0);
+            const int ends = i / Saddlebags::kColumns + cell[6];
+            if (id && (cell[4] & 1) && ends > fits && cell[5] - 1u < 8u && cell[6] - 1u < 8u)
+            {
+                if (const cObject* const o = objects->object(id); o && o->id == id)
+                {
+                    low.push_back({id, cell[5], cell[6], ends});
+                }
+            }
+        }
+        uint16_t& rows = at<uint16_t>(c, kRowsAt);
+        at<uint16_t>(c, kColumnsAt) = Saddlebags::kColumns;
+        const auto up = [&](const Low& t, int into) {
+            uint16_t cell = 0;
+            rows = static_cast<uint16_t>(into);
+            if (!(g_room(c, t.w, t.h, &cell, 0) & 0xFF))
+            {
+                return false;
+            }
+            rows = kDeepest;
+            g_take(c, t.id, 1);
+            rows = static_cast<uint16_t>(into);
+            g_put(c, cell, t.id, t.w, t.h, 1);
+            return true;
+        };
+        for (const Low& t : low)
+        {
+            const char* where = "further up";
+            if (!up(t, fits))
+            {
+                if (t.ends <= Saddlebags::kChestRows)
+                {
+                    continue;           // within reach where it is
+                }
+                if (!up(t, Saddlebags::kChestRows))
+                {
+                    const cCreature* const hero = objects->hero();
+                    rows = kDeepest;
+                    where = hero && (g_origMove(*g_containers, nullptr, static_cast<uint32_t>(numberOf(place)), hero->id, t.id, hero->id) & 0xFF) ? "in the backpack" : "where nobody reaches it";
+                }
+            }
+            LOG("Saddlebags: {} of number {} ended in row {}, now it is {}", t.id, place, t.ends, where);
+        }
+        rows = Saddlebags::kChestRows;
+        rows = static_cast<uint16_t>(std::max(fits, used(place)));
+    }
+
+    // As large as it is to be, or as what lies there needs, and its cells where the window of the chest has its last ones.
     void lay(const Steeds::Steed& s)
     {
         uint8_t* const c = container(numberOf(s.place));
         uint8_t* const chest = container(Saddlebags::kChest);
-        const int rows = std::max(Saddlebags::rows(s.bags, s.rank), used(s.place));
-        at<uint16_t>(c, kColumnsAt) = Saddlebags::kColumns;
-        at<uint16_t>(c, kRowsAt) = static_cast<uint16_t>(rows);
+        gather(s.place, Saddlebags::rows(s.bags, s.rank));
+        const int rows = at<uint16_t>(c, kRowsAt);
         at<uint16_t>(c, kLeft) = at<uint16_t>(chest, kLeft);
         at<uint16_t>(c, kTop) = static_cast<uint16_t>(kFirstTop + (Saddlebags::kChestRows - rows) * kEach);
     }
@@ -198,7 +271,6 @@ namespace
     }
 
     // The game names the chest by its number.
-    decltype(g_move)::Ptr g_origMove = nullptr;
     uint32_t __fastcall hookMove(void* containers, void* edx, uint32_t from, uint32_t to, uint32_t id, uint32_t who)
     {
         if (shows(g.place))
@@ -207,7 +279,17 @@ namespace
             from = (from & 0xFFFF) == Saddlebags::kChest ? bags : from;
             to = (to & 0xFFFF) == Saddlebags::kChest ? bags : to;
         }
-        return g_origMove(containers, edx, from, to, id, who);
+        else if (SharedChest::shown())
+        {
+            from = (from & 0xFFFF) == Saddlebags::kChest ? SharedChest::kContainer : from;
+            to = (to & 0xFFFF) == Saddlebags::kChest ? SharedChest::kContainer : to;
+        }
+        const uint32_t went = g_origMove(containers, edx, from, to, id, who);
+        if (!(went & 0xFF))
+        {
+            LOG("Saddlebags: {} doesn't go from container {} to {}", id, from & 0xFFFF, to & 0xFFFF);
+        }
+        return went;
     }
 
     bool within(const Steeds::Steed& s, int metres) { return !s.stable && (s.ridden || s.away <= metres); }
@@ -272,6 +354,11 @@ bool Saddlebags::use(uint32_t thing, int grade)
     }
     if (rows(grade, s.rank) < used(s.place))
     {
+        gather(s.place, rows(grade, s.rank));           // closer together it may still fit
+    }
+    if (rows(grade, s.rank) < used(s.place))
+    {
+        lay(s);
         tell(title, say(TooSmall));
         return false;
     }
@@ -377,14 +464,20 @@ void Saddlebags::close()
     }
 }
 
+bool Saddlebags::showing() { return g.installed && shows(g.place); }
+
 Saddlebags::Shown Saddlebags::shown()
 {
     Shown s;
-    if (g.installed && shows(g.place))
+    if (showing())
     {
         s.place = g.place;
         s.container = numberOf(g.place);
         s.rows = at<uint16_t>(container(s.container), kRowsAt);
+    }
+    else if (SharedChest::shown())
+    {
+        s.container = SharedChest::kContainer;
     }
     return s;
 }

@@ -11,6 +11,9 @@
 #include "engine/sacred_addr.h"
 #include "render/device_proxy.h"
 #include "render/footprints.h"
+#include "render/world_light.h"
+#include "render/arms.h"
+#include "render/trails.h"
 #include "sacred/render.h"
 #include "log.h"
 
@@ -36,8 +39,17 @@ namespace
         IDirectDrawSurface7* texture = nullptr;
         DDraw9::Skin::Mesh* mesh = nullptr;     // ... and for --eroe-scheda
         DDraw9::Skin::Indices* indices = nullptr;
+        // "ERO3" (agenti\\personaggi\\strumenti\\banco.py): with the bones of the game's own model, and a pose for every moment.
+        std::vector<DDraw9::Skin::Vertex> bound;
+        std::vector<WORD> order;
+        uint32_t who = 0, bones = 0;
+        size_t palette = 0;                     // where its first one is in g_poses, in floats
     };
     std::vector<Part> g_parts;
+    std::vector<float> g_poses;                 // ERO3: of every moment the palettes of all parts
+    size_t g_poseFloats = 0;                    // ... so many of a moment
+    uint32_t g_moments = 0;
+    float g_rate = 30.0f;
     std::ifstream g_moves;                      // --moto
 
     // The file has her in her pose, without bones. For --eroe-scheda every vertex hangs on one of a few made up, each turned
@@ -83,6 +95,12 @@ namespace
 
     bool makeSkinned(IDirect3DDevice7* real, Part& p)
     {
+        if (p.bones)
+        {
+            p.mesh = DDraw9::Skin::createMesh(real, p.bound.data(), static_cast<uint32_t>(p.bound.size()));
+            p.indices = p.mesh ? DDraw9::Skin::createIndices(real, p.order.data(), static_cast<uint32_t>(p.order.size())) : nullptr;
+            return p.indices != nullptr;
+        }
         const uint32_t n = static_cast<uint32_t>(p.vertices.size() / 8);
         std::vector<DDraw9::Skin::Vertex> out(n);
         std::vector<WORD> order(n);
@@ -136,8 +154,15 @@ namespace
             const DDrawRhi::AncariaPack::Picture* const picture = DDrawRhi::AncariaPack::find(p.name);
             if (!picture)
             {
-                LOG("Esplora: no picture {}", p.name);
-                return nullptr;
+                // The game's own.
+                const uint32_t own = Dati::texture(p.name);
+                Sacred::cTexture* const t = own ? (*Sacred::Addr::g_pTextureManager)->get(own) : nullptr;
+                if (!t || !t->surface)
+                {
+                    LOG("Esplora: no picture {}", p.name);
+                    return nullptr;
+                }
+                return t->surface;
             }
             desc.dwWidth = picture->width / 2;
             desc.dwHeight = picture->height / 2;
@@ -179,6 +204,43 @@ bool Gioco::Hero::load(const std::string& path)
     std::ifstream f(path, std::ios::binary);
     char magic[4];
     uint32_t parts = 0;
+    if (f.read(magic, 4) && std::memcmp(magic, "ERO3", 4) == 0)
+    {
+        f.read(reinterpret_cast<char*>(&parts), 4);
+        f.read(reinterpret_cast<char*>(&g_moments), 4);
+        f.read(reinterpret_cast<char*>(&g_rate), 4);
+        if (!f || parts > 2048 || g_moments == 0 || !(g_rate > 0.0f))
+        {
+            return false;
+        }
+        g_parts.resize(parts);
+        g_poseFloats = 0;
+        for (Part& p : g_parts)
+        {
+            char name[32] = {};
+            uint32_t head[4];
+            if (!f.read(name, sizeof(name)) || !f.read(reinterpret_cast<char*>(head), sizeof(head)) || head[1] > 65535 || head[2] > 65535 || head[3] > 256)
+            {
+                g_parts.clear();
+                return false;
+            }
+            p.name.assign(name, strnlen(name, sizeof(name)));
+            p.who = head[0];
+            p.bones = head[3];
+            p.bound.resize(head[1]);
+            p.order.resize(head[2]);
+            static_assert(sizeof(DDraw9::Skin::Vertex) == 52);
+            f.read(reinterpret_cast<char*>(p.bound.data()), std::streamsize(p.bound.size() * sizeof(DDraw9::Skin::Vertex)));
+            f.read(reinterpret_cast<char*>(p.order.data()), std::streamsize(p.order.size() * sizeof(WORD)));
+            p.palette = g_poseFloats;
+            g_poseFloats += size_t(p.bones) * 12;
+        }
+        g_poses.resize(g_poseFloats * g_moments);
+        f.read(reinterpret_cast<char*>(g_poses.data()), std::streamsize(g_poses.size() * sizeof(float)));
+        settings.heroOnCard = true;
+        return static_cast<bool>(f);
+    }
+    f.seekg(0);
     if (!f.read(magic, 4) || (std::memcmp(magic, "EROE", 4) != 0 && std::memcmp(magic, "ERO2", 4) != 0) ||
         !f.read(reinterpret_cast<char*>(&parts), 4) || parts > 256)
     {
@@ -303,6 +365,57 @@ void Gioco::Hero::sign(IDirect3DDevice7* d)
     d->SetTransform(D3DTRANSFORMSTATE_WORLD, &before);
 }
 
+namespace
+{
+    // Where a weapon was in the moments before this one, for the arc it leaves (render/trails.h).
+    void trail(IDirect3DDevice7* d, const Part& p)
+    {
+        size_t weapon = 0, kind = 0;
+        for (const Part& one : g_parts)
+        {
+            const bool is = one.name.find("SWORD") != std::string::npos || one.name.find("AXE_") != std::string::npos;
+            if (&one == &p && !is)
+            {
+                return;
+            }
+            if (&one == &p)
+            {
+                kind = static_cast<size_t>(std::clamp(Gioco::settings.blades[weapon % 4], 0, 6));
+                break;
+            }
+            weapon += is;
+        }
+        // Its point is what is farthest from the hand, and the hand is where its bones have their middle.
+        float point[3] = {}, far2 = 0.0f;
+        for (const auto& v : p.bound)
+        {
+            const float* const x = reinterpret_cast<const float*>(&v);
+            const float r2 = x[0] * x[0] + x[1] * x[1] + x[2] * x[2];
+            if (r2 > far2)
+            {
+                far2 = r2;
+                std::copy(x, x + 3, point);
+            }
+        }
+        const uint64_t who = static_cast<uint64_t>(&p - g_parts.data()) + 1;
+        const auto last = static_cast<int64_t>(std::max(0.0, Gioco::settings.heroMoment) * g_rate + 1e-4);
+        for (int64_t back = std::min<int64_t>(last, static_cast<int64_t>(0.3f * g_rate)); back >= 0; --back)
+        {
+            const float* const m = g_poses.data() + static_cast<size_t>((last - back) % g_moments) * g_poseFloats + p.palette;
+            float hilt[3], tip[3];
+            for (int r = 0; r < 3; ++r)
+            {
+                hilt[r] = m[9 + r];
+                tip[r] = m[r * 3] * point[0] + m[r * 3 + 1] * point[1] + m[r * 3 + 2] * point[2] + m[9 + r];
+            }
+            const float way[3] = {tip[0] - hilt[0], tip[1] - hilt[1], tip[2] - hilt[2]};
+            Trails::swing(who, static_cast<double>(last - back) / g_rate, hilt, tip, way, Arms::color(static_cast<int>(kind)));
+        }
+        const float here[3] = {};
+        Trails::draw(d, who, static_cast<double>(last) / g_rate, here, 1.0f);
+    }
+}
+
 void Gioco::Hero::model(IDirectDraw7* ddraw, IDirect3DDevice7* d)
 {
     struct State { D3DRENDERSTATETYPE what; DWORD value, before; };
@@ -345,8 +458,18 @@ void Gioco::Hero::model(IDirectDraw7* ddraw, IDirect3DDevice7* d)
     d->LightEnable(0, TRUE);
     static uint32_t poses = 1;
     ++poses;
+    int held = 0;
     for (Part& p : g_parts)
     {
+        if (settings.blades[0])
+        {
+            bool weapon = false;
+            for (const char* word : {"SWORD", "AXE_", "MAGIERSTAB"})
+            {
+                weapon = weapon || p.name.find(word) != std::string::npos;
+            }
+            WorldLight::nextHolds(weapon ? settings.blades[held++ % 4] : 0);
+        }
         if (!p.texture)
         {
             p.texture = upload(ddraw, p);
@@ -383,7 +506,10 @@ void Gioco::Hero::model(IDirectDraw7* ddraw, IDirect3DDevice7* d)
         DeviceProxy* proxy = settings.heroOnCard ? DeviceProxy::instance() : nullptr;
         if (proxy)
         {
-            if (!p.indices)
+            if (p.bones)
+            {
+            }
+            else if (!p.indices)
             {
                 makeBones();
             }
@@ -402,9 +528,20 @@ void Gioco::Hero::model(IDirectDraw7* ddraw, IDirect3DDevice7* d)
                 draw.bones = kBones;
                 draw.paletteId = settings.heroDances ? poses : 1;
                 draw.who = settings.heroUnknown ? 0 : 1 + static_cast<uint64_t>(&p - g_parts.data());
+                if (p.bones)
+                {
+                    const uint32_t moment = static_cast<uint32_t>(std::max(0.0, settings.heroMoment) * g_rate + 1e-4) % g_moments;
+                    draw.palette = g_poses.data() + moment * g_poseFloats + p.palette;
+                    draw.bones = p.bones;
+                    draw.paletteId = poses * 4096 + static_cast<uint32_t>(&p - g_parts.data());
+                }
                 draw.normals = draw.normalizeSkinned = true;
                 if (DDraw9::Skin::draw(proxy->real(), draw))
                 {
+                    if (settings.trails && p.bones)
+                    {
+                        trail(d, p);
+                    }
                     continue;
                 }
             }

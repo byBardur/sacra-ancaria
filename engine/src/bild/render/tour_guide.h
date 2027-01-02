@@ -11,6 +11,7 @@
 //   sky N SEC         [Render] SkyShade is that from here on
 //   night N SEC       [Render] Night is that from here on
 //   lamps N SEC       [Render] Lamps is that from here on
+//   figurelight N SEC [Render] FigureLight is that from here on
 //   look N SEC        [Debug] Look is that from here on: what the light reads, in place of the picture; 0: the picture again
 //   key VK SEC        a key, by its number; shift VK SEC with Shift held; down VK SEC ... up VK SEC: held between them (Alt: 18)
 //   film PATH         one of the game's films, movie\act1.wmv, as between two acts: four seconds of it
@@ -24,6 +25,8 @@
 //   ends 0|1 SEC      [Render] AnimationEnds is that from here on
 //   idlers 0|1 SEC    [Render] Idlers is that from here on
 //   hero 0|1 SEC      the hero, with mount and light, is left out of the picture from here on, or no more
+//   quake N SEC       the earth quakes so hard, 1 to 100 (a meteor's is 30), and the view trembles
+//   shake 0|1 SEC     [Camera] Shake is that from here on
 //   script HEX...     a line of the game's scripts, byte by byte, given to its interpreter (game/script.h)
 //   fallen SEC        until the hero has no health left, or the seconds are over
 //   glide X Y SEC     the pointer goes there as a hand takes it; grab, drop: the button goes down, or up, where it is

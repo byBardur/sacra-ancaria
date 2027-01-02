@@ -295,6 +295,9 @@ namespace DDrawRhi::Luce
     // null: not wanted. addShades: its format. falls: how far to the right and toward the viewer something one high throws its shadow under `view`; false: nothing
     // throws one.
     void shadesOn(bool on);
+    // How much more the light makes of the characters than of anything else, each 0..1: the shadow of their own arms and of whoever stands before them (x), the
+    // dark between their parts (y), what each thing they wear is made of (z), the light along their edge (w). [Render] FigureLight.
+    void figureLight(const float (&parts)[4]);
     nvrhi::IFramebuffer* shades(Context::Cmd* cmd);
     void addShades(nvrhi::FramebufferInfo& info);
     bool falls(const View& view, float (&way)[2]);

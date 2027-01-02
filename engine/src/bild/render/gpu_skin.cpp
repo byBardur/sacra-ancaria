@@ -3,6 +3,7 @@
 #include "granny_mesh.h"
 #include "footprints.h"
 #include "angler.h"
+#include "arms.h"
 #include "idlers.h"
 #include "steed_figure.h"
 #include "ddraw9/skin.h"
@@ -530,6 +531,10 @@ namespace
             std::memcpy(&p->palette[size_t(b) * kPaletteFloats], binding + Binding::matrix, kPaletteFloats * sizeof(float));
         }
         boundsSamples(*p);
+        if (normals && bones && Arms::waits())
+        {
+            Arms::posed(*static_cast<void**>(bones), mesh, static_cast<const float*>(info->positions), info->vertexCount, info->bones.data(), kInfluences, p->palette.data());
+        }
         D3DStats::count(D3DStats::CSkinDeferred);
 
         std::scoped_lock lock(g_mutex);
@@ -702,7 +707,12 @@ namespace
                 SteedFigure::piece(real, draw, reinterpret_cast<const float(*)[3]>(s_points.data()), s_points.size());
             }
         }
-        return Skin::draw(real, draw);
+        const bool drawn = Skin::draw(real, draw);
+        if (drawn && normals)
+        {
+            Arms::piece(real);
+        }
+        return drawn;
     }
 }
 

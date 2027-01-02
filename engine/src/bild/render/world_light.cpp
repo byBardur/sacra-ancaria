@@ -43,6 +43,7 @@
 #include "render/saddle.h"
 #include "render/shoal.h"
 #include "render/smoke.h"
+#include "render/arms.h"
 #include "render/brush.h"
 #include "render/variety.h"
 #include "render/snowfall.h"
@@ -766,6 +767,13 @@ namespace
         return 2.0f * static_cast<float>(which | when << 4);
     }
 
+    // [Render] Blades: a weapon that holds an element shines (ff.hlsl, bladeShines). Which (1-6) and where in its 256 seconds it is ride on the glow, where the aura of
+    // whoever wears it would: the weapon is a thing of its own, and has none.
+    float blade(int which)
+    {
+        return which > 0 ? 2.0f * static_cast<float>(which << 14 | (static_cast<uint32_t>(std::fmod(secondsNow(), 256.0) * 64.0) & 0x3FFF)) : 0.0f;
+    }
+
     // The battle mage's gust and his whirlwind lift the ground he stands on: the game knows a color for each kind of it, and nothing of the snow of ours
     // that lies there. As much of that as there is it lifts too, in the color the game has for its own.
     uint32_t __fastcall hookGroundColor(void* self, void* edx, uint32_t nature)
@@ -958,7 +966,8 @@ namespace
                 own.blue *= 0.58f;
                 own.powder = 0.0f;
             }
-            const float shines = glow + aura(object, flagsHigh);
+            DeviceProxy* const hides = Crowd::instead(object->id) || leftOut(object) ? DeviceProxy::instance() : nullptr;
+            const float held = blade(Arms::drawn(hides ? nullptr : object)), worn_ = aura(object, flagsHigh), shines = glow + (held > 0.0f ? held : worn_);
             const Mounts::Kind* beast = Mounts::of(type);
             model(ground, shines, beside ? x : 0.0f, beside ? y : 0.0f,
                 dressed(own, eyesNow(object->id, beast && beast->embers), standsX, standsY), aside.walks);
@@ -972,7 +981,6 @@ namespace
             Idlers::drawn(object);
             Angler::drawn(object, standsX, standsY, ground);
             SteedFigure::drawn(object, standsX, standsY, ground);
-            DeviceProxy* const hides = Crowd::instead(object->id) || leftOut(object) ? DeviceProxy::instance() : nullptr;
             if (hides)
             {
                 hides->unseen(true);
@@ -985,6 +993,7 @@ namespace
             Idlers::drawn(nullptr);
             Angler::drawn(nullptr, 0.0f, 0.0f, 0.0f);
             SteedFigure::drawn(nullptr, 0.0f, 0.0f, 0.0f);
+            Arms::drawn(nullptr);
             g.underIce = false;
             if (fish)
             {
@@ -1925,6 +1934,7 @@ void WorldLight::install()
     {
         LOG("Luce: the game's clock was not found; the hour comes from the night's level");
     }
+    Arms::install();
     Patch::begin();
     const bool hooked = Patch::hook(g_origDrawModel, Addr::cObject3D_drawModel, &hookDrawModel, "cObject3D::drawModel (Luce)");
     if (lit && Addr::groundColor)
@@ -2066,6 +2076,13 @@ float WorldLight::beginFrame(cWorldView* view, IDirect3DDevice7* device, float w
     Luce::bounce(static_cast<float>(Config::render.bounce) * 0.01f);
     Luce::skyShade(static_cast<float>(Config::render.skyShade) * 0.01f);
     Luce::shadesOn(Config::render.figureShadows);
+    float parts[4];
+    const bool spare = !Config::render.luceAuto || g_pace.now() < LightPace::kLast;     // the last step leaves it out: the card has nothing to give
+    for (int i = 0; i < 4; ++i)
+    {
+        parts[i] = spare ? Config::render.figureParts[i] * static_cast<float>(Config::render.figureLight) * 0.01f : 0.0f;
+    }
+    Luce::figureLight(parts);
     Luce::colours(static_cast<float>(Config::render.dayColours) * 0.01f);
     Luce::night(0.2f + 0.008f * static_cast<float>(Config::render.night));      // at 0 there still is a night to see
     shifts();
@@ -2147,6 +2164,7 @@ void WorldLight::began(bool lit, bool starved)
     g.light.shines = false;
     model(0.0f, 0.0f);
     Smoke::begin();
+    Arms::begin();
     // The wind of the last frame (weatherNow), harder in rain and snow, none under the ground. No harder than a tree has room for (kBend).
     g.blows = Config::render.wind && !g.light.dungeon;
     const double t = secondsNow();
@@ -2381,6 +2399,11 @@ void WorldLight::somebody(uint32_t id, float moves, float ground)
 void WorldLight::something(float ground)
 {
     model(ground, 0.0f);
+}
+
+void WorldLight::nextHolds(int element)
+{
+    model(g.ground, blade(element), g.besideX, g.besideY, g.look, g.walks);
 }
 
 float WorldLight::pointedAt(const void* object)

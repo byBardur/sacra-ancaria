@@ -17,6 +17,7 @@
 #include "render/world_light.h"
 #include "rhi/rhi.h"
 #include "settings/config.h"
+#include "settings/config/camera.h"
 #include "settings/config/ddraw.h"
 #include "settings/config/display.h"
 #include "settings/config/game.h"
@@ -51,9 +52,9 @@ namespace
 
     enum Text
     {
-        Light, LightTip, Night, NightTip, Lamps, LampsTip, Hero, HeroTip, Snow, SnowTip, SnowGame, SnowSometimes, SnowAlways, Living, LivingTip, Crowds, CrowdsTip, WithLight, Sharp, SharpTip, Edges, EdgesTip, EdgesMost, EdgesMostTip, Look, LookKey, Off, Size, SizeTip, Large, Middle, Small, Windows, WindowsTip, WindowsNew, WindowsCards, WindowsOld, Maps, MapsTip, MapsInk, MapsOld,
+        Light, LightTip, Night, NightTip, Lamps, LampsTip, Hero, HeroTip, Figures, FiguresTip, Snow, SnowTip, SnowGame, SnowSometimes, SnowAlways, Living, LivingTip, Crowds, CrowdsTip, WithLight, Sharp, SharpTip, Edges, EdgesTip, EdgesMost, EdgesMostTip, Look, LookKey, Off, Size, SizeTip, Large, Middle, Small, Windows, WindowsTip, WindowsNew, WindowsCards, WindowsOld, Maps, MapsTip, MapsInk, MapsOld,
         Screen, Screens, ScreensTip,
-        Automatic, Primary, Mode, ModeFull, ModeBorderless, ModeWindow, ModeResizable, FullTip, BorderlessTip, WindowTip, ResizableTip, Picture, PictureTip, Frames, FramesTip, AsMonitor, NoLimit, Sync, SyncTip, Films, FilmsTip, NextStart, AnimTip, By, textCount
+        Automatic, Primary, Mode, ModeFull, ModeBorderless, ModeWindow, ModeResizable, FullTip, BorderlessTip, WindowTip, ResizableTip, Picture, PictureTip, Frames, FramesTip, AsMonitor, NoLimit, Sync, SyncTip, Films, FilmsTip, Shake, ShakeTip, NextStart, AnimTip, By, textCount
     };
     // English, Italian, German, French, Spanish.
     constexpr const char* kTexts[textCount][5] = {
@@ -81,6 +82,12 @@ namespace
             "Nachts und unter der Erde begleitet den Helden ein sanftes Licht. Aus: nur Mond, Lampen und Feuer.",
             "La nuit et sous terre, une douce lumière accompagne le héros. Sinon : seulement la lune, les lampes et les feux.",
             "De noche y bajo tierra, una luz suave acompaña al héroe. Si no: solo la luna, las lámparas y las hogueras."},
+        {"Characters", "Personaggi", "Figuren", "Personnages", "Personajes"},
+        {"How much the light shapes heroes, people and beasts: metal shines, cloth does not, arms and cloaks shade the body. All the way to the left: as before.",
+            "Quanto la luce modella eroi, gente e mostri: il metallo brilla, la stoffa no, braccia e mantelli fanno ombra sul corpo. Tutto a sinistra: come prima.",
+            "Wie stark das Licht Helden, Leute und Bestien formt: Metall glänzt, Stoff nicht, Arme und Umhänge werfen Schatten auf den Körper. Ganz links: wie zuvor.",
+            "À quel point la lumière modèle héros, gens et monstres : le métal brille, le tissu non, bras et capes font de l'ombre sur le corps. Tout à gauche : comme avant.",
+            "Cuánto modela la luz a héroes, gentes y monstruos: el metal brilla, la tela no, los brazos y las capas dan sombra al cuerpo. Del todo a la izquierda: como antes."},
         {"Snow", "Neve", "Schnee", "Neige", "Nieve"},
         {"Now and then: about one night in four, even where the adventure begins. Never in deserts, jungles, on volcanoes or indoors.",
             "Ogni tanto: circa una notte su quattro, anche dove comincia l'avventura. Mai nei deserti, nella giungla, sui vulcani e al chiuso.",
@@ -197,6 +204,12 @@ namespace
             "Die Logos, das Intro und die Filme zwischen den Akten in 4K, 60 Bilder pro Sekunde. Aus: die Originale.",
             "Les logos, l'introduction et les films entre les actes en 4K, 60 images par seconde. Sinon : les originaux.",
             "Los logotipos, la introducción y los vídeos entre los actos en 4K, 60 imágenes por segundo. Si no: los originales."},
+        {"Camera shake", "Telecamera che trema", "Kamerawackeln", "Caméra qui tremble", "Temblor de la cámara"},
+        {"The picture trembles at explosions and meteors, and when the earth quakes. Off: it always stays still.",
+            "L'immagine trema con esplosioni e meteore, e quando la terra si scuote. Spento: resta sempre ferma.",
+            "Das Bild wackelt bei Explosionen und Meteoren und wenn die Erde bebt. Aus: Es bleibt immer ruhig.",
+            "L'image tremble aux explosions, aux météores et quand la terre tremble. Sinon : elle reste toujours immobile.",
+            "La imagen tiembla con las explosiones y los meteoros, y cuando tiembla la tierra. Si no: se queda siempre quieta."},
         {"From the next start of the game.", "Dal prossimo avvio del gioco.", "Ab dem nächsten Start des Spiels.", "Au prochain démarrage du jeu.",
             "Desde el próximo inicio del juego."},
         {"The hero bends down for what is picked up.", "L'eroe si china per raccogliere.", "Der Held bückt sich beim Aufheben.", "Le héros se penche pour ramasser.",
@@ -229,6 +242,12 @@ namespace
             "Ночью и под землёй героя сопровождает мягкий свет. Выключено: только луна, лампы и костры.",
             "V noci a pod zemí hrdinu provází jemné světlo. Vypnuto: jen měsíc, lampy a ohně.",
             "À noite e debaixo da terra, uma luz suave acompanha o herói. Desligada: só a lua, as lâmpadas e as fogueiras."},
+        {"Postacie", "Szereplők", "Персонажи", "Postavy", "Personagens"},
+        {"Jak mocno światło rzeźbi bohaterów, ludzi i potwory: metal lśni, tkanina nie, ramiona i płaszcze rzucają cień na ciało. Całkiem w lewo: jak dawniej.",
+            "Mennyire formálja a fény a hősöket, az embereket és a szörnyeket: a fém csillog, a szövet nem, a karok és a köpenyek árnyékot vetnek a testre. Teljesen balra: mint korábban.",
+            "Насколько свет лепит героев, людей и чудовищ: металл блестит, ткань нет, от рук и плащей на теле тень. Влево до упора: как раньше.",
+            "Jak moc světlo modeluje hrdiny, lidi a nestvůry: kov se leskne, látka ne, paže a pláště vrhají stín na tělo. Úplně vlevo: jako dřív.",
+            "O quanto a luz modela heróis, pessoas e monstros: o metal brilha, o tecido não, braços e capas fazem sombra no corpo. Totalmente à esquerda: como antes."},
         {"Śnieg", "Hó", "Снег", "Sníh", "Neve"},
         {"Czasami: mniej więcej co czwartą noc, także tam, gdzie zaczyna się przygoda. Nigdy na pustyniach, w dżungli, na wulkanach ani we wnętrzach.",
             "Néha: nagyjából minden negyedik éjjel, ott is, ahol a kaland kezdődik. Soha sivatagban, dzsungelben, vulkánon vagy zárt térben.",
@@ -359,6 +378,12 @@ namespace
             "Логотипы, вступление и ролики между актами в 4K, 60 кадров в секунду. Выключено: оригиналы.",
             "Loga, intro a filmy mezi akty ve 4K, 60 snímků za sekundu. Vypnuto: originály.",
             "Os logotipos, a introdução e os filmes entre os atos em 4K, 60 quadros por segundo. Desligado: os originais."},
+        {"Drżenie kamery", "Kamerarázkódás", "Тряска камеры", "Otřesy kamery", "Tremor da câmera"},
+        {"Obraz drży przy wybuchach i meteorach oraz gdy trzęsie się ziemia. Wyłączone: zawsze stoi nieruchomo.",
+            "A kép megremeg robbanáskor, meteoroknál, és amikor reng a föld. Kikapcsolva: mindig mozdulatlan.",
+            "Картинка дрожит от взрывов и метеоров и когда трясётся земля. Выключено: она всегда неподвижна.",
+            "Obraz se třese při výbuších a meteorech a když se chvěje země. Vypnuto: zůstává vždy v klidu.",
+            "A imagem treme com explosões e meteoros, e quando a terra treme. Desligado: fica sempre parada."},
         {"Od następnego uruchomienia gry.",
             "A játék következő indításától.",
             "Со следующего запуска игры.",
@@ -381,6 +406,7 @@ namespace
         "街灯、ランタン、たいまつ、明かりのともる窓の強さです。左ほど弱くなり、左端では消えます。右端がいつもの明るさです。",
         "主人公の光",
         "夜や地下で主人公のまわりを照らす、やわらかな光です。オフにすると、月とランプと火の明かりだけになります。",
+        "キャラクター", "光が英雄、人々、怪物の体をどれだけ立体的に見せるか。金属は輝き、布は輝かず、腕やマントの影が体に落ちます。左端で以前のままです。",
         "雪",
         "ときどき：およそ四晩に一度、冒険の始まりの地でも降ります。砂漠、ジャングル、火山、屋内では降りません。",
         "ゲームのまま",
@@ -438,6 +464,8 @@ namespace
         "視点が動くときに映像が途切れるのを防ぎます。",
         "新しいムービー",
         "ロゴ、イントロ、幕間のムービーを4K、毎秒60フレームで再生します。オフにするとオリジナルになります。",
+        "カメラの揺れ",
+        "爆発や隕石、地震のときに画面が揺れます。オフにすると、まったく揺れません。",
         "次にゲームを起動したときから有効になります。",
         "拾うときに主人公がかがみます。",
         "制作：",
@@ -479,10 +507,11 @@ namespace
         {Lost, LostTip, L"Render", L"Doors", Config::render.doors}, {Catch, CatchTip, L"Render", L"Fishing", Config::render.fishing},
         {Songs, SongsTip, L"Render", L"Songs", Config::render.songs}};
     const Novelty kHeroic[] = {{Maker, MakerTip, L"UI", L"HeroesPage", Config::ui.heroesPage}, {ArtsRow, ArtsTip, L"Game", L"Arts", Config::game.arts},
+        {Fair, FairTip, L"Game", L"Balance", Config::game.balance},
         {Quick, QuickTip, L"Input", L"Ready", Config::input.ready},
         {BeastBook, BeastBookTip, L"UI", L"Bestiary", Config::ui.bestiary}, {QuestList, QuestListTip, L"UI", L"Quests", Config::ui.quests},
         {RoundMap, RoundMapTip, L"UI", L"SmallMap", Config::ui.smallMap}, {OwnLook, OwnLookTip, L"UI", L"Arrange", Config::ui.arrange},
-        {Mounts, MountsTip, L"Render", L"Steeds", Config::render.steeds}};
+        {Mounts, MountsTip, L"Render", L"Steeds", Config::render.steeds}, {Common, CommonTip, L"Game", L"SharedChest", Config::game.chest}};
     constexpr size_t kWorldlyOnes = std::size(kWorldly), kNovelties = kWorldlyOnes + std::size(kHeroic);
     const Novelty& novelty(size_t i) { return i < kWorldlyOnes ? kWorldly[i] : kHeroic[i - kWorldlyOnes]; }
 
@@ -491,13 +520,13 @@ namespace
         bool light = false, hero = false, living = false, echo = false;
         int crowd = 0;          // 1: there, 2: and they say something
         int space = 0;          // Config::sound
-        int night = 0, lamps = 0, snow = 0, sharpness = 0, edges = 0, size = 0;
+        int night = 0, lamps = 0, figures = 0, snow = 0, sharpness = 0, edges = 0, size = 0;
         Filter::Kind look = Filter::None;
         size_t monitor = 0;     // in g_monitors
         WindowMode::Kind mode = WindowMode::Kind::Borderless;
         int width = 0, height = 0;      // 0: automatic
         int frames = 0;         // in g_frames
-        bool sync = false, films = false, maps = false;
+        bool sync = false, films = false, maps = false, shake = false, hard = false;
         int windows = 0;        // 0: the game's, 1: ours, 2: ours with the game's cards for things
         int autoSave = 0;       // minutes
         Keys::Map keys = Keys::same();
@@ -583,6 +612,7 @@ namespace
         o.night = Config::render.night;
         o.lamps = Config::render.lamps;
         o.hero = Config::render.heroLight;
+        o.figures = Config::render.figureLight;
         o.edges = Config::render.smaa >= 3 && Config::render.worldScale > 1.0f ? 4 : std::clamp(Config::render.smaa, 0, 3);     // 4: and a larger world
         o.look = Filter::chosen();
         const float now = Config::ui.scale > 0.0f ? Config::ui.scale : fullSize();
@@ -638,6 +668,8 @@ namespace
         o.sync = Config::display.vsync;
         g_films = Film::any();
         o.films = Config::ui.films;
+        o.shake = Config::camera.shake;
+        o.hard = Config::game.hard;
         static const bool s_windows = GetFileAttributesW(DDrawRhi::Anc::path(L"finestre.anc", L"ANCARIA_FINESTRE").c_str()) != INVALID_FILE_ATTRIBUTES;
         g_windows = s_windows;
         o.windows = Config::ui.panels ? Config::ui.oldCards ? 2 : 1 : 0;
@@ -905,10 +937,11 @@ namespace
     std::array<bool, kNovelties> g_newsBefore{};
 
     int g_crowdBefore = 0;
+    bool g_hardBefore = false;
 
     void drawNews(const OptionsPage::Labels& l)
     {
-        constexpr int kFirst = 73, kBack = kFirst + static_cast<int>(kNovelties), kPeople = kBack + 1;
+        constexpr int kFirst = 73, kBack = kFirst + static_cast<int>(kNovelties), kPeople = kBack + 1, kTrial = kPeople + 1;
         constexpr int kRows = static_cast<int>(kWorldlyOnes), kOthers = static_cast<int>(kNovelties - kWorldlyOnes);      // and the people of the towns below the first
         const bool chooses = GameFiles::chooses(), click = std::exchange(kit.click, kit.click && chooses);
         g_fixed = !chooses;
@@ -934,6 +967,8 @@ namespace
         }
         kit.click = click;
         g_fixed = false;
+        // Nothing new, but harder: whoever wants it chooses it in Sacra Ancaria, too.
+        check(kTrial, kRight, box(kRight, kTop + kHead + kRow * static_cast<float>(kOthers) + kFoot + kGap, 1, text(Trial)), text(Hard), g_ours.hard, text(HardTip));
         const float room = kBox - 2 * kIn + 10;        // no wider than the first box: right of it the gate's light is too bright to read on
         float under = kTop + kHead + kRow * static_cast<float>(kRows + 1) + kFoot + kGap + 8.0f;
         if (!chooses)
@@ -951,6 +986,7 @@ namespace
         {
             g_ours.news.fill(GameFiles::adds(-1));
             g_ours.crowd = GameFiles::adds(-1) ? 2 : 0;
+            g_ours.hard = false;
         }
         const bool cancel = button(20, kRight + kThird * 1.5f, kButtons, kThird - 4.0f, l.cancel) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
         const bool ok = button(21, kRight + kThird * 2.5f, kButtons, kThird - 4.0f, l.ok) || ImGui::IsKeyPressed(ImGuiKey_Enter, false);
@@ -958,6 +994,7 @@ namespace
         {
             g_ours.news = g_newsBefore;
             g_ours.crowd = g_crowdBefore;
+            g_ours.hard = g_hardBefore;
         }
         g_newsPage = !cancel && !ok;
     }
@@ -1005,7 +1042,7 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     const char* dark = g_ours.light ? nullptr : text(WithLight);
 
     // On the left what the world looks like, on which screen, and how things are picked up.
-    float top = kTop, y = box(kLeft, top, 9, l.graphics);
+    float top = kTop, y = box(kLeft, top, 10, l.graphics);
     check(0, kLeft, y, text(Light), g_ours.light, text(LightTip), WorldLight::ready() ? nullptr : later);
     y += kRow;
     Slider night = {g_ours.night, 100};
@@ -1016,7 +1053,10 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     slide(27, kLeft, y, text(Lamps), lamps, text(LampsTip), dark);
     g_ours.lamps = lamps.value;
     check(31, kLeft, y + kRow, text(Hero), g_ours.hero, text(HeroTip), dark);
-    y += kRow;
+    y += 2 * kRow;
+    Slider figures = {g_ours.figures, 100};
+    slide(37, kLeft, y, text(Figures), figures, text(FiguresTip), dark);
+    g_ours.figures = figures.value;
     const char* snow[] = {text(SnowGame), text(SnowSometimes), text(SnowAlways)};
     turn(g_ours.snow, choose(1, kLeft, y + kRow, text(Snow), snow[g_ours.snow], text(SnowTip), dark), 3);
     check(26, kLeft, y + 2 * kRow, text(Living), g_ours.living, text(LivingTip), dark);
@@ -1028,7 +1068,7 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
         g_ours.edges == 4 || (Config::ddraw.nvrhi && WorldLight::larger(2.0f) > 1.0f) ? 5 : 4);
     const std::string look = std::string(Filter::says(g_ours.look, g_language)) + (g_language == kJapanese ? "" : " ") + text(LookKey);
     turn(g_ours.look, choose(29, kLeft, y + 5 * kRow, text(Look), Filter::name(g_ours.look, g_language), look.c_str()), Filter::kinds);
-    top = after(top, 9);
+    top = after(top, 10);
     y = box(kLeft, top, 5, text(Screen));
     const auto monitor = g_ours.monitor;
     const auto mode = g_ours.mode;
@@ -1085,7 +1125,7 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
     }
     top = after(top, 6 + (placed ? 1 : 0));
     const bool maps = Config::ddraw.nvrhi;      // drawn by Direct3D 12 alone
-    const int others = 6 + (g_windows ? 1 : 0) + (maps ? 1 : 0) + (g_films ? 1 : 0) + (game.violenceShown ? 1 : 0);
+    const int others = 7 + (g_windows ? 1 : 0) + (maps ? 1 : 0) + (g_films ? 1 : 0) + (game.violenceShown ? 1 : 0);
     y = box(kRight, top, others, l.other);
     const char* sizes[] = {text(Large), text(Middle), text(Small)};
     turn(g_ours.size, choose(3, kRight, y, text(Size), sizes[g_ours.size], text(SizeTip)), 3);
@@ -1105,6 +1145,8 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
         y += kRow;
         check(22, kRight, y, text(Films), g_ours.films, text(FilmsTip));
     }
+    y += kRow;
+    check(36, kRight, y, text(Shake), g_ours.shake, text(ShakeTip));
     check(14, kRight, y + kRow, l.follow, game.autoTrack);
     check(15, kRight, y + 2 * kRow, l.autosave, game.autosave);
     check(16, kRight, y + 3 * kRow, l.explore, game.exploreMap);
@@ -1145,6 +1187,7 @@ OptionsPage::Answer OptionsPage::draw(Game& game, const Labels& l)
         g_newsPage = true;
         g_newsBefore = g_ours.news;
         g_crowdBefore = g_ours.crowd;
+        g_hardBefore = g_ours.hard;
     }
     if (button(33, end - part * 2.5f, line, part - 4.0f, text(KeysButton)))
     {
@@ -1268,6 +1311,11 @@ void OptionsPage::apply()
         put(L"Render", L"HeroLight", g_ours.hero ? L"1" : L"0");
         Config::render.heroLight = g_ours.hero;
     }
+    if (g_ours.figures != g_before.figures)
+    {
+        put(L"Render", L"FigureLight", std::to_wstring(g_ours.figures));
+        Config::render.figureLight = g_ours.figures;
+    }
     if (g_ours.sharpness != g_before.sharpness)
     {
         put(L"Render", L"Sharpness", std::to_wstring(g_ours.sharpness));
@@ -1325,6 +1373,16 @@ void OptionsPage::apply()
     {
         put(L"Display", L"VSync", g_ours.sync ? L"1" : L"0");
         Config::display.vsync = g_ours.sync;
+    }
+    if (g_ours.shake != g_before.shake)
+    {
+        put(L"Camera", L"Shake", g_ours.shake ? L"1" : L"0");
+        Config::camera.shake = g_ours.shake;
+    }
+    if (g_ours.hard != g_before.hard)
+    {
+        put(L"Game", L"Hard", g_ours.hard ? L"1" : L"0");
+        Config::game.hard = g_ours.hard;
     }
     if (g_ours.films != g_before.films)
     {

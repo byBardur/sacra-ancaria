@@ -18,6 +18,8 @@
 #include "render/world_map.h"
 #include "sacred/object.h"
 #include "sacred/render.h"
+#include "sacred/world.h"
+#include "settings/config/camera.h"
 #include "settings/config/debug.h"
 #include "settings/config/render.h"
 #include "ui/panels/arrange.h"
@@ -585,6 +587,18 @@ bool TourGuide::onFrame(bool world, double seconds)
         {
             Config::render.idlers = s.a != 0.0;
         }
+        else if (is(s, "quake"))    // quake N SECONDS: as the game's own event for it does, N from 1 to 100 (a meteor's is 30)
+        {
+            if (WorldState* world = WorldState::instance())
+            {
+                world->flags |= 0x80;
+                world->quake = static_cast<float>(std::clamp(s.a, 1.0, 100.0)) / 3.0f;
+            }
+        }
+        else if (is(s, "shake"))    // [Camera] Shake from here on
+        {
+            Config::camera.shake = s.a != 0.0;
+        }
         else if (is(s, "hero"))     // hero 0 SECONDS: the hero is left out of the picture; hero 1 SECONDS: no more
         {
             WorldLight::alone(s.a == 0.0);
@@ -622,6 +636,10 @@ bool TourGuide::onFrame(bool world, double seconds)
         else if (is(s, "lamps"))    // [Render] Lamps from here on
         {
             Config::render.lamps = std::clamp(static_cast<int>(s.a), 0, 100);
+        }
+        else if (is(s, "figurelight"))      // [Render] FigureLight from here on
+        {
+            Config::render.figureLight = std::clamp(static_cast<int>(s.a), 0, 100);
         }
         else if (is(s, "rain"))     // [Debug] Rain from here on: 0 to 100; -1: the game's own
         {

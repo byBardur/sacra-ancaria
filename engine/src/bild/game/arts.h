@@ -2,9 +2,10 @@
 
 // The combat arts and the spells of the heroes in Sacra Ancaria ([Game] Arts). In the game of 2004 a level more of an art makes it far slower to recharge (3
 // seconds for a Hard Hit, 18 or 24 for a blessing), so whoever reads his runes can use it less and less. Here
-//   what hurts takes a sixth of that more with every level (half a second for most blows), and grows in strength by two fifths (a blow) or half (a spell) of what
-//   it did: over time it does about twice as much as before;
-//   whatever strengthens, guards, calls, binds or changes the hero takes a third of it, and is as strong and lasts as long as before.
+//   what hurts takes a sixth of that more with every level (half a second for most blows), and grows in strength by three tenths (a blow), seven (several blows at
+//   one foe), half (a spell) or three quarters (a spell that is ready again at once) of what it did: over time it does somewhat more than before, in every hero's hand;
+//   whatever strengthens, guards, calls, binds or changes the hero takes a third of it (two thirds, where it would never go out), and is as strong and lasts as long
+//   as before.
 // At level 1 every art is what it was. Into a combo go only those that strengthen the hero.
 //
 // The recharge follows from the level whenever the hero's values are worked out: the two functions everybody asks for it answer with the new one, and the game goes on

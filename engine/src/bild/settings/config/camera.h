@@ -26,6 +26,9 @@ namespace Config
         // screen height (1 up to 1080p, 0.5 at 4k), 1 = the game's own.
         float originalScale = 0.0f;
         bool zoomWheel = true;      // the mouse wheel (and the controller's right stick) zooms while the cursor is over the world
+        // The view trembles at explosions, meteors and the scripts' earthquakes, as in the game of 2004; false: it stays where it is. What makes it
+        // tremble is the same, only the picture does not move. The options page has it.
+        bool shake = true;
     };
     inline Camera camera;
 }

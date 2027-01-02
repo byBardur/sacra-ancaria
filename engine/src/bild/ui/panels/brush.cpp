@@ -216,7 +216,7 @@ namespace Panels::Draw
             {
                 if (isInk(c))
                 {
-                    constexpr Color kInks[] = {0, Ink::White, Ink::Green, Ink::Red, Ink::Yellow, Ink::Pale};
+                    constexpr Color kInks[] = {0, Ink::White, Ink::Green, Ink::Red, Ink::Yellow, Ink::Pale, Ink::Blue, Ink::Gold};
                     static_assert(std::size(kInks) == kInkLast - kInkOwn + 1);
                     color = cardColor(c == kInkOwn ? style.color : kInks[c - kInkOwn]);
                     continue;

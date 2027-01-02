@@ -157,12 +157,17 @@ namespace Sacred
     static_assert(offsetof(cMapData, houses) == 0x268 && offsetof(cMapData, housesEnd) == 0x26C);
     static_assert(offsetof(cMapData, records) == 0xDE50 && offsetof(cMapData, layerRecords) == 0xDE5C);
 
-    // A world singleton (0x12E6C bytes, made on first use; also holds the view shake offsets at +0x9DC0).
+    // A world singleton (0x12E6C bytes, made on first use): the weather, and how the view trembles. Explosions, meteors and the scripts'
+    // setquake send it the event 7 (ENG 00419A70), which sets the flag 0x80 and how strong; weather::render picks the way to the side
+    // and down by chance in every frame, and the projection adds it (ENG 00628566, 006323EA).
     struct WorldState
     {
         uint8_t _00[0x10];
         uint8_t flags;              // 0x20: the ground is lit through cTileRenderer
-        uint8_t _11[0x9E0C - 0x11];
+        uint8_t _11[0x9DB8 - 0x11];
+        float quake, quakeDown;     // how strong it is, less and less; the second only down (the flag 0x200)
+        int32_t shakeX, shakeY;     // pixels the view is off by now
+        uint8_t _9DC8[0x9E0C - 0x9DC8];
         uint8_t tileRendererLight;  // set: the same
 
         // renderTileRow lights the ground through cTileRenderer instead of the tiles' own corner light then.
@@ -170,6 +175,7 @@ namespace Sacred
 
         static WorldState* instance() { return Addr::worldState_instance(); }
     };
+    static_assert(offsetof(WorldState, quake) == 0x9DB8 && offsetof(WorldState, shakeX) == 0x9DC0 && offsetof(WorldState, tileRendererLight) == 0x9E0C);
     static_assert(offsetof(WorldState, flags) == 0x10 && offsetof(WorldState, tileRendererLight) == 0x9E0C);
 
     // Where a row of the row walk starts: initRowWalk sets the even and odd rows from the view's top-left corner;

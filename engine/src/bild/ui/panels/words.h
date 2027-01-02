@@ -14,7 +14,7 @@ namespace Panels
         // the cards of things
         InPack, InChest, OnSale, Worn, NothingWorn, FreeSlots, InSlots, Base, SellsFor, WorthOf, YourGold, GoldLeft, GoldShort, BuyNow, NotEnough, PutOn, Wield, PutOnMount, NotYours, InPlaceOf, ToExchange,
         // the hero's sheet and the cards of skills
-        Now, OneMorePoint, AtLevel, Level, ForYou, FromTo, PointsToSpend, ClickOn, AllSpent, PickOne, Back, InBook, PhysicalRegen, MentalRegen, NextLevel, Arts, Resistances,
+        Now, OneMorePoint, AtLevel, Level, LevelFrom, ForYou, FromTo, PointsToSpend, ClickOn, AllSpent, PickOne, Back, InBook, PhysicalRegen, MentalRegen, NextLevel, Arts, Resistances,
         // what a skill raises, as it stands within a sentence
         Attack, Defense, Damage, WeaponDamage, SpellDamage, SpellRecharge, ArtRecharge, OwnRecharge, Speed, Health, Healing, PhysicalArmor, OtherArmor, ShieldDefense,
         CastSpeed, TheseRecharge, TheseSpeed, TrapDamage, SunDamage, Buying, Stock, Saddle, HorseLevel, DisarmStrong, DisarmWeak, ForgeLevel, ForgeCost, ForgeNext,
@@ -39,6 +39,8 @@ namespace Panels
         SteedTitle, SteedNameIt, SteedKeep, SteedOf, SteedSteps, SteedLearned, SteedFaster, SteedDown, SteedGear,
         SteedNoGear, SteedBags, SteedNoBags, SteedAll, SteedHere, SteedAway, SteedStable, SteedTurn, SteedUnseen,
         SteedCommon, SteedGood, SteedRare, SteedLegend, SteedRoom, SteedInside, SteedOpen, SteedOff, SteedReach, InBags, BagsOf,
+        // the chest in the towns, which has two sides
+        ChestMine, ChestShared, ChestSays, ChestWaits,
         // a stable
         StableTitle, StableSays, StableCosts, StableBuy, StableEmpty, StableNone, StableFar, StableLeave, StableTake, StableSwap, SoldGear, SoldBags,
         // the player's own layout

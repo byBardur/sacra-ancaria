@@ -283,6 +283,10 @@ namespace
         ui.edit(L"Zoom steps:", {L"Camera", L"ZoomSteps"}, zoomStepsText())
             .enabledIf([](const Form& f) { return f.value(L"Camera", L"Zoom") == L"Steps"; })
             .tip(L"The zooms of 'Steps', separated by commas (0.5 = everything twice as large, 2 = twice the view).");
+        ui.check(L"The view trembles", {L"Camera", L"Shake"}, Config::camera.shake)
+            .tip(L"At explosions, meteors and earthquakes, as in the game of 2004. Off: the picture stays still.");
+        ui.check(L"Bronze, silver and gold are hard", {L"Game", L"Hard"}, Config::game.hard)
+            .tip(L"More enemies, who strike harder; for that more experience, gold and rare finds. Where there is what Sacra Ancaria adds, from the next savegame on that is loaded.");
         ui.check(L"Zoom with the mouse wheel", {L"Camera", L"ZoomWheel"}, Config::camera.zoomWheel)
             .enabledIf([](const Form& f) { return f.value(L"Camera", L"Zoom") != L"Original"; })
             .tip(L"The mouse wheel (the controller's right stick) zooms while the cursor is over the world, not over a "
@@ -733,6 +737,8 @@ namespace
                 .tip(L"What a level more of an art adds to its recharge: a sixth of what it was for blows and attack spells, a third for everything else. Blows and attack spells "
                      L"grow less in strength in return: over time they do about twice as much. At level 1 all is as it was. Only arts that strengthen the hero go into a new combo. "
                      L"Not in network games.");
+            ui.check(L"One side of the chest is for all heroes", {L"Game", L"SharedChest"}, GameFiles::adds(Config::game.chest))
+                .tip(L"What lies there is in SharedChest.dat beside the savegames, too, and every hero finds it. It counts from the next savegame on. Not in network games.");
         }
         ui.column();
         ui.group(L"DirectDraw");

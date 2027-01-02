@@ -34,6 +34,7 @@ namespace Panels
         Pick,                                       // one of the skills to pick a new one from: its row in the game's list
         Gold,                                       // the row of it in the hero's sheet: a click drops all he has
         PickPoint, PickBack,                        // a Pick's plus, and the way back from them to his own
+        Side,                                       // of the chest: 0 his own, 1 the one all heroes share
         count
     };
 
@@ -110,6 +111,8 @@ namespace Panels
         const Cell* cell(int id) const;
         // The window of the chest shows a mount's saddlebags too (game/saddlebags.h): their grade, the line over them, their rows, the last of them where the chest's is.
         int bags = -1, chestRows = 10;
+        int side = -1;                      // of the chest (game/shared_chest.h): -1 it has but one, 0 his own is open, 1 the one all heroes share
+        int sideWaits = 0;                  // so many things in that one wait for a free place
         std::wstring bagsOf;
         float chestTop() const;             // where its cells begin
 

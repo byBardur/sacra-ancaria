@@ -37,6 +37,7 @@ namespace Saddlebags
         int container = kChest, rows = kChestRows, place = -1;
     };
     Shown shown();
+    bool showing();                             // it shows saddlebags
 
     // For what an exported hero takes along (game/carryover.h): the container they lie in, null: there is none yet; and its number.
     uint8_t* box(int place);

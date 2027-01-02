@@ -67,6 +67,7 @@ namespace DDrawRhi::Luce
             float volta[4];             // how much of the wide shade of the sky shows (skyShade()); the flakes in a hard wind: View's fell, driftPace, fallPace
             float avanzo[4];            // aside(): how far beside its whole pixels the world is shown, and how much of that (0: it rests)
             float sagome[4];            // shades(): how soft each part of them is, in pixels of half the size (0: there are none in this frame)
+            float addosso[4];           // figureLight()
         };
         static_assert(sizeof(Ora) % 16 == 0);
         struct Passo
@@ -91,7 +92,7 @@ namespace DDrawRhi::Luce
             LUCE_CODE(Illumina), LUCE_CODE(Acqua), LUCE_CODE(Accumula), LUCE_CODE(Aria), LUCE_CODE(Fumo), LUCE_CODE(Lucciole), LUCE_CODE(Farfalle), LUCE_CODE(Finale), LUCE_CODE(Case), LUCE_CODE(Stanze), LUCE_CODE(Dintorni), LUCE_CODE(Radice),
             LUCE_CODE(AccumulaR), LUCE_CODE(Vista), LUCE_CODE(Posa), LUCE_CODE(FinaleH), LUCE_CODE(Fasce), LUCE_CODE(Riquadri), LUCE_CODE(Larga), LUCE_CODE(Specchi), LUCE_CODE(Varchi), LUCE_CODE(Dietro), LUCE_CODE(Bagliore), LUCE_CODE(SfocaOltre), LUCE_CODE(SfocaGiu), LUCE_CODE(Quarto), LUCE_CODE(Volta), LUCE_CODE(SfumaVolta), LUCE_CODE(Rimbalza), LUCE_CODE(SfumaRimbalzo),
             // For weak cards (lighter()).
-            LUCE_CODE(CaseChiuse), LUCE_CODE(Chiusa), LUCE_CODE(TrovaSagome), LUCE_CODE(SfumaSagome),
+            LUCE_CODE(CaseChiuse), LUCE_CODE(Chiusa), LUCE_CODE(TrovaSagome), LUCE_CODE(SfumaSagome), LUCE_CODE(Addosso), LUCE_CODE(AddossoL),
             LUCE_CODE(LargaL), LUCE_CODE(SpecchiL), LUCE_CODE(QuotaL), LUCE_CODE(DintorniL), LUCE_CODE(PreparaL), LUCE_CODE(DietroL), LUCE_CODE(OmbraSoleL), LUCE_CODE(OmbraLampadaL), LUCE_CODE(MaschereL),
             LUCE_CODE(IlluminaL), LUCE_CODE(AcquaL), LUCE_CODE(AccumulaL), LUCE_CODE(AriaL), LUCE_CODE(FinaleL),
             // For a dry world (Sky::Dry), by day (Sky::DryDay), and underground (Sky::Dungeon).
@@ -111,7 +112,7 @@ namespace DDrawRhi::Luce
             nvrhi::ComputePipelineHandle pipeline[int(Sky::Count)];
         };
 
-        enum class When : uint8_t { Always, Sun, Fire, Fireflies, Firefly, Butterfly, AnyLamp, CopyLamps, CopyHeros, Lamps, Roots, CopySmoke, Smoke, CopyScene, Look, Even, Odd, Opens, Behind, Hides, Shades };
+        enum class When : uint8_t { Always, Sun, Fire, Fireflies, Firefly, Butterfly, AnyLamp, CopyLamps, CopyHeros, Lamps, Roots, CopySmoke, Smoke, CopyScene, Look, Even, Odd, Opens, Behind, Hides, Shades, Worn };
 
         // Where a pass works. All that is drawn of the world (from and to a multiple of `pad`, if there is one), or the picture and some pixels around it: its textures are the world's target
         // halved `level` times, and rett tells it the rectangle. The picture alone: its textures are of that size (w x h). Or it knows by itself.
@@ -174,8 +175,10 @@ namespace DDrawRhi::Luce
             nvrhi::FramebufferHandle hiddenTarget;
             bool hides = false;                             // there is some in this frame
             nvrhi::TextureHandle shades;                    // the characters laid down on the ground (shades())
+            nvrhi::TextureHandle tall;                      // ... and how high up what is nearest to the sun there is
             nvrhi::FramebufferHandle shadesTarget;
             bool shadesOn = true, shaded = false;           // wanted; there are some in this frame
+            float figureLight[4] = {1.0f, 1.0f, 1.0f, 1.0f};
             nvrhi::TextureHandle C, N, G;                   // the passes' inputs (luce.hlsl's Prepara)
             nvrhi::TextureHandle scene, sceneCopy, lamps, lampsBefore, lampShadows, rootMap, out;     // scene, sceneCopy, out: of the finished picture's size
             bool rootsDrawn = true;                         // rootMap holds some: cleared before the next
@@ -457,7 +460,7 @@ namespace DDrawRhi::Luce
         constexpr uint32_t kBounce = 128;
 
         // The world's targets beside the color (addTargets).
-        constexpr F kRelief = F::RGBA8_SNORM, kShape = F::RGBA16_FLOAT, kFire = F::R11G11B10_FLOAT, kShades = F::RGBA8_UNORM;
+        constexpr F kRelief = F::RGBA8_SNORM, kShape = F::RGBA16_FLOAT, kFire = F::R11G11B10_FLOAT, kShades = F::RGBA8_UNORM, kTall = F::R16_FLOAT;
         const nvrhi::Color kPlain(0.0f, 0.0f, 0.0f, 1.0f);      // no relief, and nothing that opens over it (ff.hlsl)
 
         // Each step right after the last one it has to wait for: most have nothing to do with the one before, and on a fast card waiting for that one
@@ -557,7 +560,9 @@ namespace DDrawRhi::Luce
                 .setClearValue(nvrhi::Color(0.0f)).setInitialState(nvrhi::ResourceStates::RenderTarget).setKeepInitialState(true));
             g.hiddenTarget = g.hidden ? dev->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(g.hidden)) : nullptr;
             g.shades = target(kShades, "luce shades", nvrhi::Color(0.0f));
-            g.shadesTarget = g.shades ? dev->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(g.shades)) : nullptr;
+            g.tall = target(kTall, "luce tall", nvrhi::Color(0.0f));
+            g.shadesTarget = g.shades && g.tall ? dev->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(g.shades).addColorAttachment(g.tall)) : nullptr;
+            nvrhi::TextureHandle worn = seen(F::RGBA8_UNORM, "luce worn", 0);      // on the characters: how much of the sun and of the sky gets there
             ok = ok && g.hiddenTarget && g.shadesTarget;
             nvrhi::TextureHandle shades = work(kShades, "luce shades soft", 1), shadesT = work(kShades, "luce shades t", 1), shadesAt = work(F::R8_UNORM, "luce shades at", 4);
             nvrhi::TextureHandle closedHouses = work(F::RG32_FLOAT, "luce closed houses", 3), closedHousesT = work(F::RG32_FLOAT, "luce closed houses t", 3);
@@ -728,6 +733,7 @@ namespace DDrawRhi::Luce
             p.par[0] = 0;
             p.par[1] = 1;
             add(When::Shades, "SfumaSagome", {shadesT, shadesAt}, {{0, shades}}, around(1, 16), p);
+            add(When::Worn, "Addosso", {g.tall}, {{4, worn}}, whole(scene1));
             add(When::Sun, "OmbraSole", {g2, bands, g.outlines, closed, g.shades}, {{2, om}}, around(1, 16));
             p.par[0] = 1;
             p.par[1] = 0;
@@ -785,7 +791,7 @@ namespace DDrawRhi::Luce
             // The light the ground throws back at what stands on it, of the last picture: squares of 16 pixels (8 high), 32, 64 and 128 of it (luce.hlsl's Rimbalza).
             const uint32_t across = (pw + 2 * kBounce - 1) / kBounce * 8, down = (ph + kBounce - 1) / (kBounce / 2) * 8;
             nvrhi::TextureHandle lit = sized(across, down * 3 / 2, F::RGBA16_FLOAT, "luce ground lit", 1), bounce = sized(across, down * 3 / 2, F::RGBA16_FLOAT, "luce bounce", 1);
-            add(When::Always, "Illumina", {om, m[1], m[2], m[3], bounce, g.lampShadows, squareLamps, f[2], fires32, lampLight, lamps, foot, g.relief, sky2 ? sky2 : om, shades},
+            add(When::Always, "Illumina", {om, m[1], m[2], m[3], bounce, g.lampShadows, squareLamps, f[2], fires32, lampLight, lamps, foot, g.relief, sky2 ? sky2 : om, shades, worn},
                 {{0, scene1}, {1, light}}, inside);
             if (g.bounce > 0.0f || g.listing)
             {
@@ -1755,6 +1761,8 @@ namespace DDrawRhi::Luce
 
     void shadesOn(bool on) { g.shadesOn = on; }
 
+    void figureLight(const float (&parts)[4]) { std::copy(std::begin(parts), std::end(parts), g.figureLight); }
+
     nvrhi::IFramebuffer* shades(Context::Cmd* cmd)
     {
         if (!g.shadesOn || !g.shadesTarget)
@@ -1763,10 +1771,11 @@ namespace DDrawRhi::Luce
         }
         g.shaded = true;
         cmd->clearTextureFloat(g.shades, nvrhi::AllSubresources, nvrhi::Color(0.0f));
+        cmd->clearTextureFloat(g.tall, nvrhi::AllSubresources, nvrhi::Color(0.0f));
         return g.shadesTarget;
     }
 
-    void addShades(nvrhi::FramebufferInfo& info) { info.addColorFormat(kShades); }
+    void addShades(nvrhi::FramebufferInfo& info) { info.addColorFormat(kShades).addColorFormat(kTall); }
 
     bool falls(const View& view, float (&way)[2])
     {
@@ -1843,6 +1852,7 @@ namespace DDrawRhi::Luce
             }
             o.sagome[3] = std::clamp(2.2f * view.art, 0.8f, 9.0f);
         }
+        std::copy(std::begin(g.figureLight), std::end(g.figureLight), o.addosso);
         std::copy(std::begin(g.aside), std::end(g.aside), o.avanzo);
         std::fill(std::begin(g.aside), std::end(g.aside), 0.0f);
         o.varia[1] = g.sharpness;
@@ -2140,6 +2150,12 @@ namespace DDrawRhi::Luce
                 break;
             case When::Shades:
                 if (!g.shaded)
+                {
+                    return;
+                }
+                break;
+            case When::Worn:
+                if (!g.shaded || std::all_of(std::begin(g.figureLight), std::end(g.figureLight), [](float much) { return much <= 0.0f; }))
                 {
                     return;
                 }

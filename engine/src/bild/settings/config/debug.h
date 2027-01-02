@@ -44,6 +44,7 @@ namespace Config
         int voicesIn = -1;             // ... and in which language, in the order of Language::ofOurs, whatever the game's is; -1 = that
         int fish = 0;                  // 1: what is in the water bites after two seconds, and the hero has a rod; 2 and on: it is always that of Things::Kind; 90: he has one of each (game/fishing.h)
         int steeds = 0;                // so many times as fast a mount learns (game/steeds.h)
+        int chest = 0;                 // 1: what lies in any container goes once through the bytes the shared chest keeps, and the log tells if it is still the same; 2: and how each byte fared (game/shared_chest.h)
         int bags = 0;                  // 1 to 5: the hero has a pair of saddlebags of that grade; 6: one of each (game/saddlebags.h)
         int sheets = 0;                // these drawings of buried chests lie beside the map without the hero having found them, a bit for each (game/treasures.h); below 0: everybody he beats has one
         int known = 0;                  // the book of a seasoned hero: every creature slain up to so many times (pictures and films)

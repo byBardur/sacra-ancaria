@@ -28,6 +28,7 @@ namespace Arena
     };
     const Now& now();
     bool fights(const void* creature);      // one of those who came out against him
+    int blow(const void* striker, const void* struck, int does);        // what is left of a blow in the pit; on any thread
     struct Words
     {
         std::wstring title, says, more;

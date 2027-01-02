@@ -1390,6 +1390,8 @@ namespace DDrawRhi
                 desc.renderState.blendState.targets[0].setBlendEnable(true).setSrcBlend(nvrhi::BlendFactor::One).setDestBlend(nvrhi::BlendFactor::One)
                     .setBlendOp(nvrhi::BlendOp::Max).setSrcBlendAlpha(nvrhi::BlendFactor::One).setDestBlendAlpha(nvrhi::BlendFactor::One).setBlendOpAlpha(nvrhi::BlendOp::Max)
                     .setColorWriteMask(touch ? nvrhi::ColorMask::Alpha : nvrhi::ColorMask::Red | nvrhi::ColorMask::Green | nvrhi::ColorMask::Blue);
+                desc.renderState.blendState.targets[1] = desc.renderState.blendState.targets[0];
+                desc.renderState.blendState.targets[1].setColorWriteMask(touch ? nvrhi::ColorMask(0) : nvrhi::ColorMask::Red);
             }
             nvrhi::DepthStencilState& ds = desc.renderState.depthStencilState;
             ds.setDepthTestEnable(key.depth != 0).setDepthWriteEnable((key.depth & 2) != 0).setDepthFunc(compare(key.depth >> 2)).setStencilEnable(key.stencil[0] != 0);

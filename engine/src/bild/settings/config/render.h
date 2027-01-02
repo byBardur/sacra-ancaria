@@ -127,6 +127,14 @@ namespace Config
         // [Render] FigureShadows, with the light: the characters throw the shadow of their own shape on the ground (Luce::shades); false: what the light finds of them in
         // the picture.
         bool figureShadows = true;
+        // [Render] FigureLight, with the light: how much more it makes of the characters, 0-100 (Luce::figureLight): their arms and cloaks shade them, it is dark between
+        // their parts, metal, leather, cloth, skin and hair each take the light their own way, and a thin light runs along their edge.
+        int figureLight = 100;
+        float figureParts[4] = {1.0f, 1.0f, 1.0f, 1.0f};     // the bench's: how much of each of them
+        // [Render] Blades, with FigureLight: a weapon that hurts by fire, magic or poison shines a little along its metal, one of a kind in gold (render/arms.h).
+        bool blades = true;
+        // [Render] Trails, with FigureLight: a blow with a blade, an axe or a mace leaves an arc in the air for a moment (render/trails.h).
+        bool trails = true;
         // [Render] DayColours, with the light: how much of its colour what is bright by day keeps, sand above all (faiFinale in luce.hlsl), 0-100.
         int dayColours = 100;
         // How light the nights are, 0 to 100: the moon and the sky; lamps, windows and fires are the same (Luce::night). The options page has it.

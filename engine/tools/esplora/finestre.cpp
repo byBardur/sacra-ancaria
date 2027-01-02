@@ -890,6 +890,8 @@ namespace Finestre
             g_scene.above = page == "mercante" ? Scene::Above::Merchant : page == "baule" ? Scene::Above::Chest : page == "fabbro" ? Scene::Above::Smith :
                 page == "maestro" || page == "scambio" ? Scene::Above::Master : Scene::Above::None;
             g_scene.stall = page == "scambio" ? 1 : 0;
+            g_scene.side = page == "baule" && with.count("lato") ? number("lato") : -1;        // lato=: of the chest that all heroes share; aspetta=: how many wait for a place there
+            g_scene.sideWaits = number("aspetta");
             g_scene.book = page == "abilita" ? Scene::Book::Skills : page == "libroarti" ? Scene::Book::Arts : Scene::Book::None;
             g_scene.plain = number("vecchia") != 0;
             g_scene.sheet = !book && !picking && page != "nulla" && page != "cavallo";
@@ -977,7 +979,7 @@ namespace Finestre
             {
                 const Thing* t = g_hero.thing(p.id);
                 const bool inBay = std::any_of(g_scene.bays.begin(), g_scene.bays.end(), [&](const Scene::Bay& b) { return b.id == p.id && b.what != For::Art && b.what != For::Symbol; });
-                const bool shown = p.where == Word::InPack ? g_scene.left == Scene::Left::Backpack : p.where == Word::OnSale ? page == "mercante" : page == "baule";
+                const bool shown = p.where == Word::InPack ? g_scene.left == Scene::Left::Backpack : p.where == Word::OnSale ? page == "mercante" : page == "baule" && !number("vuoto");
                 if (shown && !inBay)
                 {
                     const float top = p.where == Word::InPack ? kPackCells : p.where == Word::OnSale ? kStallCells : kChestCells;

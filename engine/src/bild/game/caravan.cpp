@@ -94,6 +94,8 @@ namespace
     Thiscall<uint32_t(void* page, uint32_t type, uint32_t quality, uint32_t zero)> g_add{};
     Thiscall<uint32_t(void* types, uint32_t category, uint32_t level, uint32_t most, uint32_t mask, uint32_t hero, uint32_t a, uint32_t b, uint32_t quality)> g_pick{};
     Thiscall<uint32_t(void* types, uint32_t value, uint32_t level, uint32_t trade, float factor, uint32_t more, uint32_t buys)> g_price{};
+    uintptr_t g_told = 0;                                                       // where a label asks if the hero trades well enough to be told what a thing is worth
+    Thiscall<uint32_t(void* stats, uint32_t skill, uint32_t zero)> g_skill{};
     Cdecl<void(uint32_t seed)> g_seed{};
     Global<uint8_t*> g_types{};
     Global<uint8_t> g_net{};
@@ -112,6 +114,10 @@ namespace
         {"cTypeManager's price", "83 EC 08 8B 44 24 0C 53 33 DB 89 44 24 04", 0, Sig::Take::Match, &g_price},                                  // 0043C350
         {"g_pTypeManager", "8B 0D ?? ?? ?? ?? 55 57 89 5C 24 28 89 6C 24 2C", 2, Sig::Take::Abs32, &g_types},                                  // 00AAB5E4
         {"g_pNetPlayers", "A1 ?? ?? ?? ?? 55 3B C3 56 75 47 68 D0 3A 00 00", 1, Sig::Take::Abs32, &g_net},                                     // 0182EBE8
+    };
+    const Sig::Entry kToldSigs[] = {
+        {"what a thing is worth is told", "6A 00 6A 15 8B CF E8 ?? ?? ?? ?? 8B 4C 24 38 68 1F 04 00 00 84 C0", 6, Sig::Take::Match, &g_told},  // 005C5803
+        {"cStats' skill", "6A 00 6A 15 8B CF E8 ?? ?? ?? ?? 8B 4C 24 38 68 1F 04 00 00 84 C0", 7, Sig::Take::Rel32, &g_skill},                 // 00582450
     };
     const Sig::Entry kSeedSigs[] = {
         {"srand", "E8 ?? ?? ?? ?? 8B 4C 24 04 89 48 14 C3", 0, Sig::Take::Match, &g_seed},                                                     // 00849B33
@@ -420,14 +426,24 @@ namespace
         return his(page) && !g_stocks ? 0 : g_origAdd(page, edx, type, quality, zero);      // the potions every merchant has
     }
 
+    bool g_raised = false;              // the last price was one of his
+
     uint32_t __fastcall hookPrice(void* types, void* edx, uint32_t value, uint32_t level, uint32_t trade, float factor, uint32_t more, uint32_t buys)
     {
         const uint32_t price = Things::price(value, (buys & 0xFF) != 0, g_origPrice(types, edx, value, level, trade, factor, more, buys));
-        if (!(buys & 0xFF) || Things::areBags(value) || !his(g_page) || !UiState::shown(cUI_Manager::Window::merchant))
+        g_raised = (buys & 0xFF) && !Things::areBags(value) && his(g_page) && UiState::shown(cUI_Manager::Window::merchant);
+        if (!g_raised)
         {
             return price;
         }
         return std::max(atLeast(level & 0xFFFF), static_cast<uint32_t>(std::min<uint64_t>(uint64_t{price} * kDearer, 999999999u)));
+    }
+
+    // Who trades well reads behind a price, in brackets, what the thing is worth: about what the merchants of the towns ask of him. This one asks four times as much, and
+    // it looked like a price that he couldn't have (a player, 1/1/2027).
+    uint32_t __fastcall hookTold(void* stats, void*, uint32_t skill, uint32_t zero)
+    {
+        return g_raised ? 0 : g_skill(stats, skill, zero);
     }
 
     const std::wstring* ourText(uint32_t number) { return number == kName ? &nameNow() : nullptr; }
@@ -714,6 +730,10 @@ void Caravan::install()
     ok = Patch::hook(g_origPage, g_receive.address, &hookPage, "cUI_Merchandise::receiveEvent") && ok;
     ok = Patch::hook(g_origAdd, g_add.address, &hookAdd, "cUI_Merchandise adds") && ok;
     ok = Patch::hook(g_origPrice, g_price.address, &hookPrice, "cTypeManager's price") && ok;
+    if (Sig::resolve(kToldSigs) != 0 || !Patch::redirectCall(g_told, reinterpret_cast<const void*>(&hookTold)))
+    {
+        LOG("Caravan: what his things are worth stays behind their prices");
+    }
     ok = Texts::install() && ok;
     Texts::add(&ourText);
     g.installed = ok;

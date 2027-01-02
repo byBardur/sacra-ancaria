@@ -7,6 +7,7 @@
 #include "engine/build.h"
 #include "game/beasts.h"
 #include "game/saddlebags.h"
+#include "game/shared_chest.h"
 #include "game/steeds.h"
 #include "log.h"
 #include "patch.h"
@@ -1019,6 +1020,8 @@ namespace Panels
         {
             Scene& s = g_scene;
             s.chestRows = chest.rows;
+            s.side = !SharedChest::there() ? -1 : SharedChest::shown() ? 1 : 0;
+            s.sideWaits = s.side == 1 ? SharedChest::waiting() : 0;
             s.bags = -1;
             s.bagsOf.clear();
             for (const Steeds::Steed& steed : chest.place >= 0 ? Steeds::all() : std::vector<Steeds::Steed>())
@@ -2656,6 +2659,10 @@ namespace Panels
         else if (zone.spot == Spot::Search)
         {
             g_typing = true;
+        }
+        else if (zone.spot == Spot::Side)
+        {
+            SharedChest::choose(zone.id != 0);
         }
         else if (zone.spot == Spot::BookNext)
         {

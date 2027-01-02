@@ -87,6 +87,7 @@ namespace Panels
         int worth = -1;                         // beside it for a hero who has learned to trade: what it is worth, whoever buys it
         int wide = 1, high = 1;                 // cells
         bool usable = true;                     // by this hero
+        bool early = false;                     // not by him yet: only his level is too low for it
 
         // Five of the heroes have a piece of their own on where they wear nothing: hair, a hood, goggles, a belt. To the game that place is empty: the piece comes
         // and goes by itself, and it never shows it.
@@ -115,6 +116,7 @@ namespace Panels
     {
         std::wstring label, mine, other, change;    // change: "+3", "-4%", "0 / +1", "=": empty if the two can't be told apart by a number
         int better = 0;                             // 1 green, -1 red
+        Color color = 0;                            // the line's own, in the game's label
     };
     // `thing` beside `worn` (null: nothing is worn there), the numbers that count first; not the price, nor the level.
     // `skip`: labels to leave out. `less`: the one of which less is better.

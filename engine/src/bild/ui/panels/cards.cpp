@@ -107,7 +107,12 @@ namespace Panels::Cards
             // A fish has no level that says anything.
             if (const std::wstring* level = t.value(source.word(Game::Level)); level && Things::of(t.type) < 0)
             {
-                const std::wstring l = Words::with(Word::Level, *level);
+                std::wstring l = Words::with(Word::Level, *level);
+                // The level somebody has to have for it is another one than its own: with a chest for all heroes it may be for one who isn't here (a player's report, 1/1/2027).
+                if (const std::wstring* from = t.value(source.word(Game::LowestLevel)); from && std::wcstol(from->c_str(), nullptr, 10) > 1)
+                {
+                    l += L" (" + Words::with(Word::LevelFrom, *from) + L")";
+                }
                 s += s.empty() ? Words::capital(l) : L" \u00B7 " + l;
             }
             const std::vector<int> kinds = kindsOf(source, t);
@@ -135,6 +140,14 @@ namespace Panels::Cards
             return b > g && b > r ? Ink::Green : r > g + 60 ? Ink::Red : Ink::White;
         }
 
+        // The two inks of the game's bonuses, a little softer: blue for attack, defence, speed, skills and what comes back sooner; gold for stolen life, for what adds to
+        // all damage or to every resistance, and for chances. The players know them by it (one of them missed it, 1/1/2027).
+        Color inkOfBonus(Color game, Color else_)
+        {
+            const uint32_t rgb = game & 0xFFFFFFu;
+            return rgb == 0x449BEAu ? Ink::Blue : rgb == 0xD8AB30u ? Ink::Gold : else_;
+        }
+
         bool ofKind(const std::wstring& label)
         {
             return label.size() == 1 && label[0] >= kResist && label[0] < kResist + 4;
@@ -157,6 +170,7 @@ namespace Panels::Cards
             const int kind = kindOf(source, label);
             return kind < 0 ? else_ : inkOfKind(kind);
         }
+        Color inkOfLabel(Source& source, const Line& l, Color else_) { return inkOfLabel(source, l.label, inkOfBonus(l.color, else_)); }
 
         std::vector<std::wstring> leftOut(Source& source)
         {
@@ -183,8 +197,9 @@ namespace Panels::Cards
                 {
                     continue;
                 }
-                const bool good = l.value.empty() && inkOf(l) == Ink::Green;       // a sentence in the game's blue: what a fish is good for
-                const Color color = good ? Ink::Green : l.value.empty() ? Ink::Pale : inkOfLabel(source, l.label, Ink::Soft);
+                const Color bonus = inkOfBonus(l.color, 0);
+                const bool good = l.value.empty() && !bonus && inkOf(l) == Ink::Green;     // a sentence in another blue: what a fish is good for
+                const Color color = good ? Ink::Green : l.value.empty() ? (bonus ? bonus : Ink::Pale) : inkOfLabel(source, l, Ink::Soft);
                 std::wstring all = l.value.empty() ? l.label : labelOf(source, l.label) + L": " + l.value;
                 all.erase(std::unique(all.begin(), all.end(), [](wchar_t a, wchar_t b) { return a == L' ' && b == L' '; }), all.end());     // "+12%  a  Attacco"
                 for (std::wstring& s : Draw::wide(all, style) <= room * 1.12f ? std::vector<std::wstring>{all} : Draw::wrap(all, style, room))
@@ -264,6 +279,10 @@ namespace Panels::Cards
                     }
                     std::wstring says = l.value.empty() ? l.label : labelOf(source, l.label) + L": " + l.value;
                     says.erase(std::unique(says.begin(), says.end(), [](wchar_t a, wchar_t b) { return a == L' ' && b == L' '; }), says.end());
+                    if (const Color bonus = inkOfBonus(l.color, 0))
+                    {
+                        says = (bonus == Ink::Blue ? kInkBlue : kInkGold) + says + kInkOwn;
+                    }
                     both += (both.empty() ? L"" : L" \u00B7 ") + says;
                     its.push_back(std::move(says));
                 }
@@ -455,7 +474,7 @@ namespace Panels::Cards
             float rowsHigh = static_cast<float>(across.size()) * 36.0f;
             for (const Row& r : table)
             {
-                labels.push_back(Draw::label(labelOf(source, r.label), kPale.in(inkOfLabel(source, r.label, Ink::Pale)), w - (sides.alone ? 30.0f : 276.0f) - 30.0f - 112.0f));
+                labels.push_back(Draw::label(labelOf(source, r.label), kPale.in(inkOfLabel(source, r.label, inkOfBonus(r.color, Ink::Pale))), w - (sides.alone ? 30.0f : 276.0f) - 30.0f - 112.0f));
                 rowsHigh += 36.0f + labels.back().more;
             }
             const Style small = kSmall.at(24.0f, 29.0f);
@@ -599,7 +618,7 @@ namespace Panels::Cards
                 {
                     for (std::wstring& s : Draw::wrap(l.label, small, room))
                     {
-                        texts.push_back({std::move(s), Ink::Pale});
+                        texts.push_back({std::move(s), inkOfBonus(l.color, Ink::Pale)});
                     }
                 }
             }
@@ -613,7 +632,7 @@ namespace Panels::Cards
             struct Said
             {
                 std::wstring label, change;
-                Color color;
+                Color color, of;
                 float x, wide;
                 int line;
             };
@@ -635,21 +654,21 @@ namespace Panels::Cards
                     rows.push_back(std::move(r));
                 }
                 float next = 0.0f;
-                const auto add = [&](std::wstring label, std::wstring change, Color color) {
+                const auto add = [&](std::wstring label, std::wstring change, Color color, Color of = Ink::Pale) {
                     const float wide = std::min(Draw::wide(label, small) + (change.empty() ? 0.0f : 8.0f + Draw::wide(change, small)), along);
                     if (next > 0.0f && next + wide > along)
                     {
                         next = 0.0f;
                         ++o.lines;
                     }
-                    o.said.push_back({std::move(label), std::move(change), color, next, wide, o.lines});
+                    o.said.push_back({std::move(label), std::move(change), color, of, next, wide, o.lines});
                     next += wide + 26.0f;
                 };
                 for (const Row& r : rows)
                 {
                     if (r.better)
                     {
-                        add(labelOf(source, r.label), r.change, inkOf(r.better));
+                        add(labelOf(source, r.label), r.change, inkOf(r.better), inkOfLabel(source, r.label, inkOfBonus(r.color, Ink::Pale)));
                     }
                 }
                 // What only the worn one says in words goes with it.
@@ -659,7 +678,7 @@ namespace Panels::Cards
                     wchar_t unit = 0;
                     if (!l.value.empty() && !number(l.value, low, most, unit) && !t.value(l.label) && std::find(skip.begin(), skip.end(), l.label) == skip.end())
                     {
-                        add(labelOf(source, l.label) + L": " + l.value, {}, Ink::Pale);
+                        add(labelOf(source, l.label) + L": " + l.value, {}, Ink::Pale, inkOfLabel(source, l, Ink::Pale));
                     }
                 }
                 if (o.said.empty())
@@ -690,8 +709,8 @@ namespace Panels::Cards
             {
                 const float wide = std::min(Draw::wide(l->value, body), room * 0.5f);
                 const std::wstring label = labelOf(source, l->label);
-                Draw::text(label, at, next, Draw::fit(label, body.in(inkOfLabel(source, l->label, Ink::Pale)), room - wide - 12.0f));
-                Draw::textRight(l->value, at + room * 0.5f, next, room * 0.5f, Draw::fit(l->value, body, room * 0.5f));
+                Draw::text(label, at, next, Draw::fit(label, body.in(inkOfLabel(source, *l, Ink::Pale)), room - wide - 12.0f));
+                Draw::textRight(l->value, at + room * 0.5f, next, room * 0.5f, Draw::fit(l->value, body.in(inkOfBonus(l->color, body.color)), room * 0.5f));
                 next += 32.0f;
             }
             for (const Text& s : texts)
@@ -710,7 +729,7 @@ namespace Panels::Cards
                 for (const Said& s : o.said)
                 {
                     const float top = next + 36.0f + static_cast<float>(s.line) * 29.0f, change = Draw::wide(s.change, small);
-                    Draw::text(s.label, from + s.x, top, Draw::fit(s.label, small.in(Ink::Pale), s.wide - (s.change.empty() ? 0.0f : change + 8.0f)));
+                    Draw::text(s.label, from + s.x, top, Draw::fit(s.label, small.in(s.of), s.wide - (s.change.empty() ? 0.0f : change + 8.0f)));
                     Draw::textRight(s.change, from + s.x, top, s.wide, small.in(s.color));
                 }
                 next += o.high;
@@ -746,8 +765,10 @@ namespace Panels::Cards
             std::vector<Text> texts = others(source, t, skip, {}, body, room);
             if (!t.usable)
             {
+                // Only too high for him yet: from which level on it isn't, as the game says it. "Your hero can't use it" was read as never (a player's report, 2/1/2027).
+                const std::wstring* const from = t.early ? t.value(source.word(Game::LowestLevel)) : nullptr;
                 std::vector<Text> no;
-                for (std::wstring& s : Draw::wrap(Words::of(Word::NotYours), body, room))
+                for (std::wstring& s : Draw::wrap(from ? source.word(Game::LowestLevel) + L": " + *from : std::wstring(Words::of(Word::NotYours)), body, room))
                 {
                     no.push_back({std::move(s), Ink::Red});
                 }
@@ -961,7 +982,7 @@ namespace Panels::Cards
             {
                 for (std::wstring& s : Draw::wrap(l.label, body, w - 64.0f))
                 {
-                    texts.push_back({std::move(s), Ink::Pale});
+                    texts.push_back({std::move(s), inkOfBonus(l.color, Ink::Pale)});
                 }
             }
         }
@@ -987,10 +1008,10 @@ namespace Panels::Cards
         }
         Draw::rule(x + 26.0f, y + 170.0f, w - 52.0f);
         float at = y + 180.0f;
-        const auto line = [&](const std::wstring& says, std::wstring_view value, Color color) {
+        const auto line = [&](const std::wstring& says, std::wstring_view value, Color color, Color of = Ink::Pale) {
             const float wide = std::min(Draw::wide(value, kText), 300.0f);
             const std::wstring label = labelOf(source, says);
-            Draw::text(label, x + 32.0f, at, Draw::fit(label, kPale.in(inkOfLabel(source, says, Ink::Pale)), w - 84.0f - wide));
+            Draw::text(label, x + 32.0f, at, Draw::fit(label, kPale.in(inkOfLabel(source, says, of)), w - 84.0f - wide));
             Draw::textRight(value, x + w - 332.0f, at, 300.0f, Draw::fit(value, kText.in(color), 300.0f));
             at += 36.0f;
         };
@@ -1010,7 +1031,8 @@ namespace Panels::Cards
             }
             if (i < values.size())
             {
-                line(values[i]->label, values[i]->value, kindOf(source, values[i]->label) < 0 ? inkOf(*values[i]) : Ink::White);
+                const Line& l = *values[i];
+                line(l.label, l.value, kindOf(source, l.label) < 0 ? inkOfBonus(l.color, inkOf(l)) : Ink::White, inkOfBonus(l.color, Ink::Pale));
             }
         }
         if (t.socketCount())

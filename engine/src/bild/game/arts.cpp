@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstring>
 #include <iterator>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -30,8 +31,12 @@ namespace
 {
     using namespace Sacred;
 
-    // What of a level's recharge is left: of what hurts, of everything else. And what of a level's strength, of a blow and of a spell.
-    constexpr float kHurtingWaits = 1.0f / 6.0f, kOthersWait = 1.0f / 3.0f, kBlowsGrow = 0.4f;
+    // What of a level's recharge is left: of what hurts, of everything else, and of the three that would never go out any more, each as strong as a second hero: the
+    // wood elf's arrows in a fan, the seraph's balls of energy and her discharges. And what of a level's strength: of a blow; of several at one foe, which was hardly
+    // worth its rune; of a spell; and of those of them that are ready again before they are cast, to which a shorter recharge gives nothing.
+    constexpr float kHurtingWaits = 1.0f / 6.0f, kOthersWait = 1.0f / 3.0f, kLastingWaits = 2.0f / 3.0f;
+    constexpr float kBlowsGrow = 0.3f, kAttacksGrow = 0.7f, kSpellsGrow = 0.5f, kReadyGrow = 0.75f;
+    constexpr uint16_t kLasting[] = {1005, 1018, 1019}, kAttacks[] = {1059, 1063, 1067, 1075, 1080, 1092}, kReady[] = {5, 13, 29, 33, 34, 38};
 
     // The game's tables (docs/RE_NOTES.md, "The tables of the arts"): 94 arts of 0x78 bytes, numbered from 1000 on, and 70 spells of 0x94 bytes.
     constexpr size_t kArtSize = 0x78, kSpellSize = 0x94;
@@ -148,15 +153,17 @@ namespace
         return std::any_of(std::begin(kHurts), std::end(kHurts), [&](const Hurts& h) { return h.art == art; });
     }
 
+    bool among(std::span<const uint16_t> these, int art) { return std::ranges::find(these, art) != these.end(); }
+
     // Two floats, at first and with every level: at level 1 it is what it was.
-    void blow(uintptr_t at)
+    void blow(uintptr_t at, float grows)
     {
         const std::array<float, 2> was = {get<float>(at), get<float>(at + 4)};
         if (!(was[1] > 0.0f) || !(was[1] < 10000.0f) || !(std::fabs(was[0]) < 100000.0f))
         {
             return;
         }
-        const float step = was[1] * kBlowsGrow;
+        const float step = was[1] * grows;
         const std::array<float, 2> is = {was[0] + was[1] - step, step};
         Piece p{at, sizeof(was)};
         std::memcpy(p.was.data(), was.data(), sizeof(was));
@@ -164,13 +171,15 @@ namespace
         g_pieces.push_back(p);
     }
 
-    // The same of a spell's four kinds of damage, in whole numbers: together they grow by half of what they did, rounded up, and each by its own half as far as it goes.
-    void spell(uintptr_t at)
+    // The same of a spell's four kinds of damage, in whole numbers: together they grow by that part of what they did, rounded up, and each by its own as far as it goes.
+    void spell(uintptr_t at, float grows)
     {
         std::array<int16_t, 8> was, is;
         std::memcpy(was.data(), reinterpret_cast<const void*>(at), sizeof(was));
         is = was;
-        std::vector<size_t> odd;
+        std::array<size_t, 4> order{0, 1, 2, 3};
+        std::array<float, 4> over{};                        // what rounding takes from each
+        int all = 0, given = 0;
         for (size_t i = 0; i < 4; ++i)
         {
             const int16_t step = was[i * 2 + 1];
@@ -178,16 +187,16 @@ namespace
             {
                 return;
             }
-            is[i * 2 + 1] = static_cast<int16_t>(step / 2);
-            if (step % 2)
-            {
-                odd.push_back(i);
-            }
+            const float part = static_cast<float>(step) * grows;
+            is[i * 2 + 1] = static_cast<int16_t>(part);
+            over[i] = part - static_cast<float>(is[i * 2 + 1]);
+            all += step;
+            given += is[i * 2 + 1];
         }
-        std::stable_sort(odd.begin(), odd.end(), [&](size_t a, size_t b) { return was[a * 2 + 1] > was[b * 2 + 1]; });
-        for (size_t k = 0; k < (odd.size() + 1) / 2; ++k)
+        std::ranges::stable_sort(order, [&](size_t a, size_t b) { return over[a] != over[b] ? over[a] > over[b] : was[a * 2 + 1] > was[b * 2 + 1]; });
+        for (size_t k = 0, more = static_cast<size_t>(std::ceil(static_cast<float>(all) * grows)) - static_cast<size_t>(given); k < std::min<size_t>(more, 4); ++k)
         {
-            ++is[odd[k] * 2 + 1];
+            ++is[order[k] * 2 + 1];
         }
         for (size_t i = 0; i < 4; ++i)
         {
@@ -377,7 +386,7 @@ Arts::Recharge Arts::recharge(int art, Recharge was)
     {
         return was;
     }
-    const float step = was.step * (hurts(art) ? kHurtingWaits : kOthersWait);
+    const float step = was.step * (hurts(art) ? kHurtingWaits : among(kLasting, art) ? kLastingWaits : kOthersWait);
     return {was.first + was.step - step, step};
 }
 
@@ -400,7 +409,7 @@ void Arts::install()
         missing += !at;
         if (at && isSpell(h.record))
         {
-            spell(at + kSpellDamage);
+            spell(at + kSpellDamage, among(kReady, h.art) ? kReadyGrow : kSpellsGrow);
         }
         else if (at)
         {
@@ -408,7 +417,7 @@ void Arts::install()
             {
                 if (field)
                 {
-                    blow(at + field);
+                    blow(at + field, among(kAttacks, h.art) ? kAttacksGrow : kBlowsGrow);
                 }
             }
         }

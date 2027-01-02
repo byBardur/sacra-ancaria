@@ -43,7 +43,8 @@ namespace
     constexpr double kFirstSteps = 1800.0, kMoreSteps = 90.0;               // tiles from one level to the next: that many, and as many more for each level it has
     constexpr double kStretch = 4.0;                                        // tiles, the least the way is counted by
     constexpr double kFasterAtTop = 0.30;
-    constexpr double kRests = 45.0, kRested = 0.30;                         // seconds, and the part of its health it has then
+    // Seconds, and the part of its health it has then. What kills the hero on its back brings it down instead: once in a fight, and not every 45 seconds of it.
+    constexpr double kRests = 180.0, kRested = 0.30;
     constexpr double kComesBack = 0.7;                                      // seconds after he got up again
     constexpr double kWrites = 5.0;                                         // seconds between two times the way is written down
 

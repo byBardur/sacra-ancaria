@@ -25,6 +25,7 @@ namespace DDrawRhi::Figures
         kHead = 64,
         kPlain = 128,       // a ghost, a light
         kUnknown = kBare | kMetal,
+        kBeard = kBare | kCoat,                 // people all in one texture, a grey beard in it
         kHide = kBare | kScales | kMetal,       // a monster's skin, or bones: what has the color of skin is no metal, but it has its relief
     };
     uint8_t hintsOf(std::string_view name);

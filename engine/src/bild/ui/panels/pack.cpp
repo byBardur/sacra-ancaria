@@ -67,6 +67,46 @@ namespace Panels
         }
     }
 
+    namespace
+    {
+        // His own chest, and the one all heroes of the player share: two small tabs on the bar over the cells, for there are 37 lines and no more above those.
+        void drawSides(const Scene& scene)
+        {
+            constexpr float kLittle = 0.76f, kHigh = 47.0f, kLeftEnd = 92.0f, kRightEnd = 79.0f, y = -1.0f;
+            constexpr Style style = kTitle.at(25.0f, 27.0f);
+            float x = 210.0f;
+            for (const int side : {0, 1})
+            {
+                const std::wstring word = Words::of(side ? Word::ChestShared : Word::ChestMine);
+                const bool lit = side == scene.side || (scene.over == Spot::Side && scene.overId == side);
+                const float w = std::max(Draw::wide(word, style) + 58.0f, 230.0f), ends = (kLeftEnd + kRightEnd) * kLittle;
+                Draw::part(Piece::TabLeft, 0.0f, 0.0f, kLeftEnd, kHigh, x, y, kLeftEnd * kLittle, kHigh * kLittle);
+                Draw::part(Piece::TabMiddle, 1.0f, 0.0f, 2.0f, kHigh, x + kLeftEnd * kLittle, y, w - ends, kHigh * kLittle);
+                Draw::part(Piece::TabRight, 0.0f, 0.0f, kRightEnd, kHigh, x + w - kRightEnd * kLittle, y, kRightEnd * kLittle, kHigh * kLittle);
+                Draw::textCenter(word, x, y + 4.0f, w, Draw::fit(word, style.in(lit ? 0xFFFFFFFF : kTabDark), w - 40.0f));
+                Zones::add(Spot::Side, side, x, 0.0f, w, 36.0f);
+                x += w + 22.0f;
+            }
+            if (scene.sideWaits)
+            {
+                const std::wstring waits = Words::with(Word::ChestWaits, std::to_wstring(scene.sideWaits));
+                constexpr Style small = kText.at(25.0f, 27.0f).in(Ink::Yellow);
+                Draw::text(waits, x + 6.0f, y + 3.0f, Draw::fit(waits, small, kPackWide - 150.0f - x));
+            }
+            else if (scene.side == 1 && std::ranges::none_of(scene.cells, [](const Scene::Cell& c) { return c.where == Word::InChest; }))
+            {
+                constexpr Style large = kText.at(33.0f, 42.0f).in(Ink::Pale);
+                const std::vector<std::wstring> lines = Draw::wrap(Words::of(Word::ChestSays), large, 700.0f);
+                float at = scene.chestTop() + 300.0f - large.line * 0.5f * static_cast<float>(lines.size());
+                for (const std::wstring& line : lines)
+                {
+                    Draw::textCenter(line, 0.0f, at, 1200.0f, large);
+                    at += large.line;
+                }
+            }
+        }
+    }
+
     void drawStone(bool lines, float x, float y, int columns, int rows)
     {
         // The pictures have 20 x 8 cells, the first of them 29 and 27 lines in. Between their corners they go on alike, every two cells across and every one down:
@@ -334,6 +374,10 @@ namespace Panels
         upperGround(scene);
         cellTints(source, scene, true);
         drawTopBar(top, kPackWide);
+        if (scene.side >= 0)
+        {
+            drawSides(scene);
+        }
         if (bags)
         {
             constexpr Style style = kTitle.at(32.0f, 34.0f);

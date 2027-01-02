@@ -40,10 +40,12 @@
 #include "game/carryover.h"
 #include "game/arena.h"
 #include "game/arts.h"
+#include "game/balance.h"
 #include "game/garrison.h"
 #include "game/invasions.h"
 #include "game/returns.h"
 #include "game/saddlebags.h"
+#include "game/shared_chest.h"
 #include "game/stables.h"
 #include "game/steeds.h"
 #include "game/doors.h"
@@ -235,6 +237,7 @@ void Sacred::installHooks()
     Garrison::install();
     Arena::install();
     Arts::install();
+    Balance::install();
     Mounts::install();
     Flights::install();
     Endings::install();
@@ -256,6 +259,7 @@ void Sacred::installHooks()
     Stables::install();
     Carryover::install();
     Saddlebags::install();
+    SharedChest::install();
     Bestiary::install();
     LostQuest::install();
     QuestThings::install();

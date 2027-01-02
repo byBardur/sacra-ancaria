@@ -1724,6 +1724,10 @@ int main(int argc, char** argv)
     SetUnhandledExceptionFilter(&crashed);
     std::string people, meets;
     std::wstring game = L"D:\\Steam\\steamapps\\common\\Sacred Gold";
+    if (const char* const elsewhere = std::getenv("ANCARIA_GIOCO"))         // a copy of its files: open here they would keep the game's own folder from being renamed
+    {
+        game.assign(elsewhere, elsewhere + std::strlen(elsewhere));
+    }
     std::string photo, places, series, hdrFile, lampFile, skyFile;
     bool hdr = false;
     RECT part = {0, 0, 0, 0};
@@ -1940,6 +1944,12 @@ int main(int argc, char** argv)
         }
         else if (value("--figure=")) Config::render.figures = std::clamp(std::atoi(v), 0, 200);
         else if (value("--colori=")) Config::render.dayColours = std::clamp(std::atoi(v), 0, 100);
+        else if (value("--lame=")) s.trails = sscanf_s(v, "%d,%d,%d,%d,%d", &s.blades[0], &s.blades[1], &s.blades[2], &s.blades[3], &s.trails) == 5 && s.trails;
+        else if (value("--figura="))                        // [Render] FigureLight, each part of it: --figura=0,0,0,0 is the light as it was
+        {
+            float* f = Config::render.figureParts;
+            std::sscanf(v, "%f,%f,%f,%f", f, f + 1, f + 2, f + 3);
+        }
         else if (value("--notte=")) Config::render.night = std::clamp(std::atoi(v), 0, 100);
         else if (value("--rimbalzo=")) Config::render.bounce = std::clamp(std::atoi(v), 0, 1000);
         else if (value("--volta=")) Config::render.skyShade = std::clamp(std::atoi(v), 0, 100);
@@ -2338,6 +2348,7 @@ int main(int argc, char** argv)
                 continue;
             }
             s.house = s.floor > 0 ? column << 16 | row : -1;
+            s.heroMoment = danceEnd + danceSpeed * made;
             Config::render.luce = light;
             FarTiles::jumped();
             for (int turn = 0; turn < 10; ++turn)

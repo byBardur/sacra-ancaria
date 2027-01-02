@@ -28,6 +28,7 @@ namespace
     Thiscall<uint32_t(void* stats, uint32_t experience)> g_levelOn{};
     Thiscall<void(void* stats, int32_t amount)> g_learn{};
     Thiscall<void(void* stats, uint32_t level, uint32_t exactly, uint32_t beyondTheLand)> g_setLevel{};
+    Cdecl<uint32_t(uint32_t level, uint32_t percent)> g_inDifficulty{};
     Thiscall<uint8_t(const void* creature)> g_shoots{};
     Thiscall<void(cCreature* self)> g_getOff{};
     uintptr_t g_order = 0;
@@ -43,6 +44,14 @@ namespace
             0, Sig::Take::Match, &g_getOff},                                                                                                    // 00552050
         {"a creature's order", "C7 44 24 18 ?? ?? ?? ?? 89 7C 24 2C 89 7C 24 30", 4, Sig::Take::Abs32, &g_order},                              // 0089095C
     };
+
+    // Without it they have the level they'd have in bronze.
+    const Sig::Entry kLevelSig[] = {
+        {"a level in this difficulty", "A1 ?? ?? ?? ?? 83 EC 08 83 F8 04 75 07 B8 03 00 00 00 EB 20 83 F8 03 75 07 B8 02 00 00 00 EB 14 83 F8 02 75 07 B8 01 00 00 00 EB 08 48 F7 D8 1B C0 "
+            "83 E0 05 8B 0C 85", 0, Sig::Take::Match, &g_inDifficulty},                                                                         // 00552230
+    };
+
+    constexpr uint32_t kHighest = 300;          // the game's own (0047D34B)
 
     void* stats(cCreature* c) { return reinterpret_cast<uint8_t*>(c) + Creatures::kStats; }
 
@@ -92,7 +101,7 @@ namespace
 
 bool Creatures::install()
 {
-    static const bool s_found = Sig::resolve(kSigs) == 0;
+    static const bool s_found = (Sig::resolve(kLevelSig), Sig::resolve(kSigs) == 0);
     return s_found;
 }
 
@@ -127,6 +136,19 @@ cObject* Creatures::made(uint32_t type, float column, float row, Known known)
     return best;
 }
 
+bool Creatures::knowsDifficulty() { return g_inDifficulty.address != 0; }
+
+uint32_t Creatures::difficulty()
+{
+    return g_inDifficulty.address ? **reinterpret_cast<const uint32_t* const*>(g_inDifficulty.address + 1) : 0;       // the first thing it asks for
+}
+
+uint32_t Creatures::inDifficulty(int level)
+{
+    const auto as = static_cast<uint32_t>(std::max(level, 1));
+    return std::clamp(g_inDifficulty.address ? g_inDifficulty(as, 0) & 0xFFFF : as, 1u, kHighest);
+}
+
 cCreature* Creatures::foe(uint32_t type, uint32_t arms, int column, int row, uint32_t level, Known known)
 {
     GameScript::Line line(GameScript::CreateNpc);
@@ -141,7 +163,7 @@ cCreature* Creatures::foe(uint32_t type, uint32_t arms, int column, int row, uin
     if (c)
     {
         put<uint32_t>(c, kPace, 2);
-        g_setLevel(stats(c), std::clamp(level, 1u, 250u), 1, 1);
+        g_setLevel(stats(c), inDifficulty(static_cast<int>(level)), 1, 1);
     }
     return c;
 }
@@ -204,7 +226,7 @@ void Creatures::side(cCreature* c, uint32_t which)
 void Creatures::grow(cCreature* c, uint32_t level)
 {
     const float whole = c->maxHealth > 0 ? static_cast<float>(c->health) / static_cast<float>(c->maxHealth) : 1.0f;
-    g_setLevel(stats(c), std::clamp(level, 1u, 250u), 1, 1);
+    g_setLevel(stats(c), std::clamp(level, 1u, kHighest), 1, 1);
     c->health = std::max(1, static_cast<int>(whole * static_cast<float>(c->maxHealth)));
 }
 

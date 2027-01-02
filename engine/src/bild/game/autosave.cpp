@@ -8,8 +8,10 @@
 #include "game/saving.h"
 #include "log.h"
 #include "sacred/object.h"
+#include "settings/config/debug.h"
 #include "settings/config/game.h"
 #include "ui/note.h"
+#include "ui/ui_state.h"
 
 #include <windows.h>
 
@@ -18,6 +20,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <utility>
 
 namespace
 {
@@ -67,6 +70,7 @@ namespace
         uint32_t refused = 0;                   // a bit for each number that could not be written since this game began: something else holds the file, or it is read-only
         ULONGLONG began = 0;
         uint64_t asked = 0;                     // when, as the files have it
+        const char* waits = nullptr;            // for a test
     } g;
 
     // Which of its numbers hold a savegame that is not its own (a bit each): looked up aside as a game begins, and with every savegame it makes.
@@ -288,9 +292,19 @@ void AutoSave::frame()
         return;
     }
     g.looked = now;
-    AimAssist::Target enemy;
+    // A paused game would run on behind its menu when it is saved (a player, 1/1/2027): it waits until he goes on.
+    const char* waits = (Addr::getPauseState.address && *Addr::getPauseState()) || UiState::escapeMenu() ? "the game stands still" : Saving::refusal();
+    AimAssist::Target enemy{};
     const bool frail = static_cast<float>(hero->health) < kFrail * static_cast<float>(hero->maxHealth);
-    if (((over < kLongest || frail) && AimAssist::find(AimAssist::Kind::Enemy, 0.0f, 0.0f, 1.0e5f, 360.0f, enemy)) || Saving::refusal())
+    if (!waits && (over < kLongest || frail) && AimAssist::find(AimAssist::Kind::Enemy, 0.0f, 0.0f, 1.0e5f, 360.0f, enemy))
+    {
+        waits = "an enemy is there";
+    }
+    if (Config::debug.uiTrace && std::exchange(g.waits, waits) != waits)
+    {
+        LOG("Autosave: {} {}", waits ? waits : "now", enemy.id);
+    }
+    if (waits)
     {
         return;
     }

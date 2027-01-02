@@ -81,8 +81,11 @@ namespace DDrawRhi::Figures
             {"SCROLL", kMetal}, {"BOW", kMetal}, {"STAFF", kMetal}, {"STAB", kMetal}, {"TORCH", kMetal}, {"ARROW", kMetal}, {"INSTRUMENT", kMetal},
             {"RUCKSACK", kMetal}, {"STRAUCH", kMetal}, {"MUSHROOM", kMetal},
             // His beard is as grey as iron.
-            {"DWARF", kBare},
+            {"DWARF", kBeard},
         };
+
+        // How much of what is no skin there is hair; below 0: of what is grey; above 1: the rest of it, and of all there is: most coats are as brown as skin.
+        float hairOf(uint8_t hints) { return hints == kBeard ? -1.0f : hints & kHead ? 1.0f : hints & kCoat ? 1.8f : 0.0f; }
 
         struct Constants
         {
@@ -210,7 +213,8 @@ namespace DDrawRhi::Figures
         c.texel[0] = 1.0f / static_cast<float>(d.width);
         c.texel[1] = 1.0f / static_cast<float>(d.height);
         c.texel[2] = std::log2(static_cast<float>(p.width) / static_cast<float>(d.width));
-        wearsOf(hints, c.wears);
+        c.texel[3] = hairOf(hints);
+        wearsOf(hints == kBeard ? kBare : hints, c.wears);
         c.wears[0] *= 0.01f * static_cast<float>(Config::render.figures);
         Context::Cmd* cmd = Context::commands();
         cmd->writeBuffer(g.constants, &c, sizeof(c));

@@ -65,6 +65,7 @@ namespace SacraAncaria
             var games = Files(game, twin, true); long need = games.Sum(f => f.Length) + (100L << 20), free = Engine.FreeOf(game); if (free < need) throw new SetupError("no_space", Engine.Size(need), Engine.Size(free));
             Util.DeleteDir(tmp, true); Directory.CreateDirectory(Path.Combine(tmp, "save")); Directory.CreateDirectory(Path.Combine(tmp, "Pak"));
             foreach (var f in games) { string to = Path.Combine(tmp, "save", f.Name); Util.Copy(f.FullName, to); if (Util.ShaFile(to) != Util.ShaFile(f.FullName)) throw new IOException("the copy of " + f.Name + " is not the same"); }
+            string chest = Places(game, twin).Select(d => Path.Combine(d, "SharedChest.dat")).FirstOrDefault(File.Exists); if (chest != null) Util.Copy(chest, Path.Combine(tmp, "save", "SharedChest.dat"));      // what the heroes of all those games have in common
             foreach (var n in new[] { "Texture.TMP", "Texture.lst", "Models.tmp" }) { string from = Path.Combine(game, twin == New ? Nuova.Folder : "remaster", "Pak", n); if (File.Exists(from)) Util.Copy(from, Path.Combine(tmp, "Pak", n)); }
             Util.Patient(() => Directory.Move(tmp, dir)); log("the folder of " + mode + " is made, with " + games.Count + " saved games of " + twin);
         }

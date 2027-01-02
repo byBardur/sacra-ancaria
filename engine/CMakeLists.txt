@@ -108,6 +108,9 @@ set(DDRAWRHI_SOURCES
   src/bild/game/texts.cpp
   src/bild/game/arena.cpp
   src/bild/game/arts.cpp
+  src/bild/game/balance.cpp
+  src/bild/game/chest_ledger.cpp
+  src/bild/game/shared_chest.cpp
   src/bild/game/left_out.cpp
   src/bild/game/returns.cpp
   src/bild/game/happenings.cpp
@@ -235,6 +238,8 @@ set(DDRAW_SOURCES
   src/bild/render/crowd_models.cpp
   src/bild/render/endings.cpp
   src/bild/render/flights.cpp
+  src/bild/render/arms.cpp
+  src/bild/render/trails.cpp
   src/bild/render/smoke.cpp
   src/bild/render/brush.cpp
   src/bild/render/sunbeams.cpp
@@ -529,6 +534,12 @@ endif()
 add_executable(mapevict_test tools/test/mapevict/mapevict_test.cpp)
 target_include_directories(mapevict_test PRIVATE src/bild)
 target_compile_options(mapevict_test PRIVATE ${COMMON_OPTIONS})
+
+# The book of the chest all heroes share (src/bild/game/chest_ledger.h), without the game: run chest_test.exe, exit code 0 = passed.
+add_executable(chest_test tools/test/chest/chest_test.cpp src/bild/game/chest_ledger.cpp)
+target_include_directories(chest_test PRIVATE src/bild)
+target_compile_definitions(chest_test PRIVATE ${COMMON_DEFINITIONS})
+target_compile_options(chest_test PRIVATE ${COMMON_OPTIONS})
 
 # The SIMD pixel work against its plain C++ (src/bild/ddrawrhi/pixel_ops.h): run simdtest.exe, exit code 0 = passed;
 # `simdtest bench` times both.

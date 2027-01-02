@@ -129,6 +129,7 @@ namespace WorldLight
     void somebody(uint32_t id, float moves, float ground);
     void something(float ground);       // nobody's body: a thing, as large and of the colors it is
     void stranger(float ground, float glow);    // the merchant with the wagon (caravan.h)
+    void nextHolds(int element);            // for the bench: what is drawn from here on is a weapon that shines so (1-6), 0: nothing
     float pointedAt(const void* object);    // how much a creature of the game glows because the cursor is on it
     void nobody();
     float sizeOf(uint32_t id);      // what `somebody` makes of the model's size

@@ -3,6 +3,8 @@
 #include "game/bestiary.h"
 #include "display/resolution.h"
 #include "engine/sacred_addr.h"
+#include "game/arena.h"
+#include "game/balance.h"
 #include "game/files.h"
 #include "game/invasions.h"
 #include "game/language.h"
@@ -169,9 +171,9 @@ namespace
 
     int __cdecl whole(double damage, const cObject* struck, const void* striker)
     {
-        const float more = harder(struck, striker) * Invasions::blow(striker, struck);
-        const int does = static_cast<int>(damage * more);
-        if (Config::debug.uiTrace && more != 1.0f)
+        const float more = harder(struck, striker) * Invasions::blow(striker, struck) * Balance::blow(striker, struck);
+        const int all = static_cast<int>(damage * more), does = Arena::blow(striker, struck, all);
+        if (Config::debug.uiTrace && (more != 1.0f || does != all || (struck && struck->type <= 16)))      // and whatever strikes a hero
         {
             LOG("Bestiary: a blow at type {} by type {}: {:.2f} by {:.3f} is {}", struck->type, striker ? static_cast<const cObject*>(striker)->type : 0, damage, more, does);
         }

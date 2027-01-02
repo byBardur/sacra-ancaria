@@ -27,12 +27,12 @@ namespace Panels
     using Color = uint32_t;     // 0xAARRGGBB
     namespace Ink
     {
-        constexpr Color White = 0xFFECEFE4, Yellow = 0xFFF0E45A, Amber = 0xFFD9A35E, Pale = 0xFFB9B79C, Green = 0xFF8FD07A, Red = 0xFFE8785E, Blue = 0xFF8FC7E8,
+        constexpr Color White = 0xFFECEFE4, Yellow = 0xFFF0E45A, Amber = 0xFFD9A35E, Pale = 0xFFB9B79C, Green = 0xFF8FD07A, Red = 0xFFE8785E, Blue = 0xFF8FC7E8, Gold = 0xFFE3BE5C,
             Head = 0xFFDCE292, Soft = 0xFFD8D3BC, Line = 0xFF6E5637, StrongLine = 0xFF8A6B43, None = 0xFFFFFFFF;
     }
 
     // Letters that draw nothing: from there on a text goes on in that ink. kInkOwn: in its style's again.
-    constexpr wchar_t kInkOwn = 0xE800, kInkWhite = 0xE801, kInkGreen = 0xE802, kInkRed = 0xE803, kInkYellow = 0xE804, kInkPale = 0xE805, kInkLast = kInkPale;
+    constexpr wchar_t kInkOwn = 0xE800, kInkWhite = 0xE801, kInkGreen = 0xE802, kInkRed = 0xE803, kInkYellow = 0xE804, kInkPale = 0xE805, kInkBlue = 0xE806, kInkGold = 0xE807, kInkLast = kInkGold;
 
     struct Style
     {

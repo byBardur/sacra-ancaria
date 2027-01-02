@@ -842,12 +842,14 @@ namespace Panels
                 }
             }
             rows.push_back(row(l.label, &l.value, its));
+            rows.back().color = l.color;
         }
         for (size_t i = 0; other && i < other->lines.size(); ++i)
         {
             if (!used[i] && !left(other->lines[i]))
             {
                 rows.push_back(row(other->lines[i].label, nullptr, &other->lines[i].value));
+                rows.back().color = other->lines[i].color;
             }
         }
         for (Row& r : rows)

@@ -580,7 +580,8 @@ VSOut vsMain(VSIn v)
         o.normal.w = 0.5 * (o.position.y / o.position.w - foot.y / foot.w) * target.y * depthMap.z;
         const uint outline = (uint)(depthMap.y * 0.5);      // what aura() shows, twice it on the glow (world_light.cpp)
         o.glow = depthMap.y - 2.0 * (float)outline;
-        o.wind.z = (float)outline;
+        o.wind.z = outline < 0x4000 ? (float)outline : 0.0;
+        o.wind.w = outline < 0x4000 ? 0.0 : (float)(outline >> 14 | (outline & 0x3FFF) << 3);       // bladeShines()
         const uint shade = (uint)veste.x;
         o.diffuse.rgb *= float3(shade & 127, shade >> 7 & 127, shade >> 14 & 127) / 64.0;
         o.wind.x = (shade >> 21) > 6 ? -1.0 : (float)(shade >> 21) / 6.0;
@@ -1517,6 +1518,27 @@ float3 aura(uint what, float facing, float high)
 }
 #endif
 
+#ifdef SKIN_STREAM
+// A weapon that holds an element, or is one of a kind (world_light.cpp, blade): it shines along its metal in that color, in tongues that run over it and never come
+// back the same, more on its edges; what it gives off lights the ground, the hand that holds it and whoever stands near (luce.hlsl). what: which, 3 bits, and above
+// them where in its 256 seconds it is, 1/64 each.
+static const float3 kBlades[6] = { float3(1.0, 0.42, 0.10), float3(0.30, 0.55, 1.0), float3(0.24, 0.64, 0.16), float3(0.66, 0.70, 0.88), float3(1.0, 0.80, 0.38), float3(0.45, 1.0, 0.62) };
+float wisp(float2 p)
+{
+    const float2 i = floor(p), f = frac(p), s = f * f * (3.0 - 2.0 * f);
+    const float4 h = frac(sin(float4(dot(i, float2(127.1, 311.7)), dot(i + float2(1, 0), float2(127.1, 311.7)), dot(i + float2(0, 1), float2(127.1, 311.7)), dot(i + 1.0, float2(127.1, 311.7)))) * 43758.5453);
+    return lerp(lerp(h.x, h.y, s.x), lerp(h.z, h.w, s.x), s.y);
+}
+float3 bladeShines(uint what, float2 uv, float facing, float metal, float3 painted)
+{
+    const uint which = (what & 7) - 1;
+    const float t = (float)(what >> 3) / 64.0;
+    const float a = wisp(uv * 9.0 + float2(0.35 * t, -0.9 * t)), b = wisp(uv * 21.0 + float2(-0.5 * t, 1.1 * t));
+    const float runs = smoothstep(0.50, 1.0, 0.62 * a + 0.38 * b + 0.18), edge = pow(saturate(1.0 - facing), 2.0);
+    return kBlades[min(which, 5u)] * (saturate(0.25 + metal) * (0.05 + 0.52 * runs) * (0.45 + 0.9 * dot(painted, float3(0.3, 0.6, 0.1))) + 0.26 * edge);
+}
+#endif
+
 #ifdef OWN_SHEETS
 float dice(int2 v)
 {
@@ -1772,14 +1794,15 @@ LuceOut psLuce(VSOut i)
     if (kind == KIND_MODEL)
     {
         float3 n = normalize(i.normal.xyz);
-        float stuff = 0;            // luce.hlsl's `lustro`, from 0.01 on; 0: not known
+        float stuff = 0;            // luce.hlsl's `lustro`: what it is made of, in steps of 1/512 from 5 on (32 each for what is worn, skin, hair); 0: not known
 #ifndef GROUND_ARRAY
         const float facing = abs(n.z);
         if ((DRAW.alphaArgs & EXTRA_RELIEF) != 0)
         {
-            const float3 wears = tex1.Sample(samp1, i.uv0).rgb;
+            const float4 wears = tex1.Sample(samp1, i.uv0);
             n = worn(n, wears.rg * (255.0 / 127.0) - 128.0 / 127.0, ddx(i.uv0), ddy(i.uv0));
-            stuff = 0.01 + 0.19 * wears.b;
+            const float bare = wears.a * (510.0 / 255.0) - 1.0, much = saturate((abs(bare) - 0.20) / 0.70);
+            stuff = (5.0 + (much > 0.0 ? (bare > 0.0 ? 32.0 : 64.0) + round(31.0 * much) : round(31.0 * wears.b))) / 512.0;
         }
 #endif
         o.relief = float4(n.xy, i.wind.x, solid);       // where others have their window glass: how much snow stays on it (luce.hlsl, spolvera); -1: a chest
@@ -1790,6 +1813,14 @@ LuceOut psLuce(VSOut i)
         o.fire = float4(o.color.rgb * (i.glow * cover), cover);
 #ifndef GROUND_ARRAY
         o.fire.rgb += eyesShine(i, o.color.rgb) * (0.95 * cover);
+#ifdef SKIN_STREAM
+        if (i.wind.w > 0.5)
+        {
+            const float3 light = bladeShines((uint)(i.wind.w + 0.5), i.uv0, facing, smoothstep(5.0 + 12.0, 5.0 + 31.0, stuff * 512.0), o.color.rgb) * cover;
+            o.fire.rgb += light;
+            o.color.rgb += light * 0.5 * (1.0 - saturate(o.color.rgb));
+        }
+#endif
         if (i.wind.z > 0.5)
         {
             // By night it shines, by day it colors what the sun shows.
@@ -1844,17 +1875,29 @@ LuceOut psLuce(VSOut i)
 // A figure laid down on the ground (device.cpp, drawShades), for luce.hlsl's SfumaSagome: how much of the sun it keeps from there, in three parts by how high up what
 // does it is (the feet, the legs, the rest: the higher, the softer its shadow); and, straight down, how near the ground it is. Never nothing: the light asks there who
 // was drawn.
+// Beside it (Luce::tall), how high up what is nearest to the sun there is: what of a character lies lower on the same ray is in its shadow, his own or another's
+// (luce.hlsl's Addosso).
 #ifdef SHADE
-float4 psShade(VSOut i) : SV_Target0
+struct ShadeOut
 {
+    float4 parts : SV_Target0;
+#if SHADE == 1
+    float high : SV_Target1;
+#endif
+};
+ShadeOut psShade(VSOut i)
+{
+    ShadeOut o;
     const float seen = psMain(i).a, there = (DRAW.alphaArgs & EXTRA_OPAQUE) != 0 ? 1.0 : seen, high = i.normal.w;
 #if SHADE > 1
     const float near = saturate(1.0 - high / 64.0);
-    return float4(0, 0, 0, there * (0.06 + 0.94 * near * near));
+    o.parts = float4(0, 0, 0, there * (0.06 + 0.94 * near * near));
 #else
     const float legs = saturate(high / 30.0), rest = saturate((high - 30.0) / 60.0);
-    return float4(there * float3(1.0 - legs, legs - rest, rest), 0);
+    o.parts = float4(there * float3(1.0 - legs, legs - rest, rest), 0);
+    o.high = there > 0.5 ? max(high, 0.0) + 1.0 : 0.0;
 #endif
+    return o;
 }
 #endif
 

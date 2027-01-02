@@ -46,6 +46,8 @@ namespace Gioco
         bool heroDark = false;      // the hero has no light: --senza-lume (to compare a closed house with the open one)
         bool heroOnCard = false;    // the hero skinned by bones on the graphics card, as SacredBild draws the game's characters
         bool heroDances = false;    // ... by bones that move: --eroe-balla
+        int trails = 0;             // ... and with a fifth number what swings leaves its arc in the air
+        int blades[4] = {};         // what shines along the weapons, one after the other: --lame=1,2,3,4
         double heroMoment = 0.0;    // ... where in the dance, in seconds
         bool heroUnknown = false;   // ... and nobody says that it is the one of the last frame
         uint32_t heroType = 0;      // what it is (Items.pak, Creature.pak): --eroe-tipo

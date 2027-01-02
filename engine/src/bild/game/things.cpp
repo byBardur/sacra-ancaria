@@ -42,8 +42,9 @@ namespace
     static_assert(kTexts >= Texts::kFirst && kTexts + kKinds <= Texts::kEnd);
     // What the game's rule makes a price of: a fish is worth what a strong potion is, and what hung on the hook instead of one nothing. The gold has a price of its
     // own (price below): these are as near to it as the rule comes, should somebody sell it without us, and no other thing is worth just so much.
-    constexpr uint32_t kPotion = 600, kNothing = 1, kRodWorth = 400;
-    constexpr uint32_t kGold[] = {30011, 75011, 150011}, kGives[] = {3000, 7500, 15000};
+    constexpr uint32_t kFishWorth = 300, kNothing = 1, kRodWorth = 400;
+    // What a nugget brings: to a hero below that level less, in proportion. At level 3 an hour at the water made him richer than an hour of fighting, twice over.
+    constexpr uint32_t kGold[] = {30011, 75011, 150011}, kGives[] = {3000, 7500, 15000}, kGivesAll = 30;
     constexpr uint32_t kBags[kGrades] = {1513, 6013, 20013, 50013, 120013}, kBagsCost[kGrades] = {800, 3000, 10000, 26000, 60000};    // a merchant gives a fifth
     constexpr double kLasts = 72.0;                     // of the game's minutes: three of ours
     constexpr float kHeals = 0.005f;                    // of his health, a second
@@ -232,7 +233,7 @@ namespace
         return g.hero && g.hero->id < 32 && *g_containers ? *g_containers + g.hero->id * kContainer : nullptr;
     }
 
-    uint32_t worth(int kind) { return kind < kFish ? kPotion : kind < Nugget ? kNothing : gradeOf(kind) ? kBags[gradeOf(kind) - 1] : kind == Rod ? kRodWorth : kGold[kind - Nugget]; }
+    uint32_t worth(int kind) { return kind < kFish ? kFishWorth : kind < Nugget ? kNothing : gradeOf(kind) ? kBags[gradeOf(kind) - 1] : kind == Rod ? kRodWorth : kGold[kind - Nugget]; }
 
     // Of the staff it was made from the rod has the shape alone: it hurts nobody much, and adds nothing to who holds it. For anybody, of any level.
     void plain(cObject* rod)
@@ -740,7 +741,8 @@ uint32_t Things::price(uint32_t worth, bool buys, uint32_t price)
     {
         if (worth == kGold[i])
         {
-            return buys ? kGives[i] * 2 : kGives[i];
+            const uint32_t gives = kGives[i] * std::clamp<uint32_t>(g.hero ? at<uint16_t>(g.hero, kStats + 0x56) : kGivesAll, 1, kGivesAll) / kGivesAll;
+            return buys ? gives * 2 : gives;
         }
     }
     for (size_t i = 0; i < std::size(kBags); ++i)

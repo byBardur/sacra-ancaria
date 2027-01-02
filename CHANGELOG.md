@@ -1,5 +1,33 @@
 # Changes
 
+## 0.9.8.8, beta
+
+One chest for all heroes, characters with more shape, a challenge for whoever wants one, enemies and arts weighed anew, and what players told of the versions before, each of it looked into first.
+
+In all four ways:
+
+- **Characters have more shape.** The light takes heroes, people, beasts and mounts for what they are: one side in the sun and one in the shade, under clouds as well; arms, weapons and cloaks throw their shadow on the body that carries them; it is dark between arm and chest, between the legs and under a cloak; metal, leather, cloth, skin, hair and fur each take the light their own way, and a thin light runs along the edge that looks toward the sun, the moon or a fire, stronger at night. Colours are fuller, and keep their hue. Whoever stands in the rain gets a little wet. There are no new models and no new textures in this: it is the light alone. "Characters" among the options sets how much of it there is, from 100 down to none, which is as before (`[Render] FigureLight`).
+- **Blows leave an arc, enchanted weapons glow.** A blow with a blade, an axe, a mace or a spear draws a soft arc in the air for a seventh of a second; walking, running and parrying draw none (`[Render] Trails`). A weapon that hurts by fire, magic or poison glows in thin veins along its metal, one of a kind in gold (`[Render] Blades`).
+- **The camera can stay still.** Explosions, meteors, mines and the earthquakes of some quests shake the picture, as they did in 2004. "Camera shake" among the options turns that off: what shakes, its sound and its damage are the same, only the picture stays where it is. It is ticked at first (`[Camera] Shake`).
+- **The automatic savegame waits while the game is paused** or its menu is open. Nothing has changed since the last one, and it set the world behind the menu going again.
+- **Bonuses have the colours of 2004 on our cards, too:** blue for attack, defence, speed, skills and what comes back sooner, gold for stolen life, for what adds to all damage or to every resistance, and for chances. Green and red are for better and worse than what the hero wears, and for nothing else.
+- **What the hero can use by now is no longer red.** A thing above his level was marked in red in the backpack and stayed so once he had reached it, until the game was closed; whether he can use it is asked again all the time now. The card names the lowest level for it beside the thing's own, and in red where he hasn't got there yet: it used to say only "Your hero can't use it".
+
+Where there is what is new (always in Sacra Ancaria, by choice in Sacra Ancaria MOD and Vanilla MOD):
+
+- **A chest that all heroes share.** The chest in the towns has a second side, "Shared chest", with as much room as the first. What a hero puts there goes into the savegame, and as soon as that is written every other hero of the same way to play finds it. The first side stays the hero's own, as in 2004.
+  - Load an older savegame, and the chest knows whose each change was: what this hero did after that savegame is undone, what the others did stays. Wherever something is not clear there is rather one too many than one too few.
+  - It lies in `SharedChest.dat` beside the savegames, with its last copies. If that file is lost or damaged, a copy takes its place, and the savegames tell it what the copy lacks; if it cannot be written, the savegame tells it the next time. Turned off (`[Game] SharedChest=0`), what lies there stays. In a game over the network there is only the hero's own side.
+  - It was tried with 60,000 made-up games: savegames loaded again and lost, full disks, damaged files, the game closed in the middle, two games at once.
+- **"Hard", for whoever wants it,** on the options' page "What's new", in all ways but Vanilla; it is off until you tick it. In bronze, silver and gold the hero takes 1.8, 1.4 and 1.25 times the damage, and there are a quarter more enemies, who in bronze and silver have 1.25 and 1.1 times the health. For that there is a quarter more experience and gold, and more that is rare. It can be turned on and off with a hero who has begun already, and holds from the next savegame that is loaded. Platinum and niobium stay as they are; it never holds over the network (`[Game] Hard`).
+- **Fairer enemies.** What a common foe's blow does to the hero fell inside each of four stretches of levels, and leapt up by a quarter at 5, 11, 21 and 36. Now it rises evenly, from 0.62 of the blow at level 1 to all of it at 36. And five beasts that strike three to seven times as hard as all others of their level, the demons of Sakkara and the black bear among them, strike half as hard (`[Game] Balance`).
+- **The combat arts, each by its kind.** Since 0.9.8.5 each level of an art slows it far less, and single blows grow a little less in return; but the same part for all left some classes behind. Of what a level gave in 2004 a single blow now keeps three tenths, a spell half, several blows at one foe seven tenths, and a spell that is ready again before it is cast three quarters. Three that would never have gone out any more, the wood elf's arrows in a fan, the seraph's balls of energy and her discharges, take longer to come back.
+- **Saddlebags keep their room.** Of a thing that covers more than one place the others were read as its height: so the bags grew by themselves every time they were opened, and after a while nothing would go in any more. What had ended up below their last row is put back further up, or into the backpack if there is no room: opening them is enough.
+- **The arena of Bellevue.** Seven tiles inside its fence, in the corner at the bottom, counted as outside: whoever stepped back onto them lost the fight and stayed locked in. And how hard the fighters strike follows the hero now, as their health did already: one blow takes a twenty-fifth of his at most.
+- **Invasions are of the hero's level in every difficulty.** From silver on the orcs stood far below him, gave him next to no experience and fell at a touch. The soldiers of the town are brought to the same level.
+- **The Travelling Merchant no longer shows the worth of a thing in brackets** beside his price. The game does that for a hero who knows something of trade; next to what he asks it read like a discount he then refused.
+- **Fishing and mounts.** A fish is worth half as much, and a nugget of gold brings a hero under level 30 less, by his level: fishing paid better than fighting. A mount that is struck down in the hero's place rests three minutes instead of forty-five seconds.
+
 ## 0.9.8.7, beta
 
 What players told of 0.9.8.6, each of it looked into first, and the shadows of whoever walks about in Ancaria.

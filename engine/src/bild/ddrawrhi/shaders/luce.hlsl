@@ -74,6 +74,7 @@ cbuffer Ora : register(b0)
                                         // z e w: quanto il vento aggiunge adesso, al secondo, alla `deriva` e a y
     float4 avanzo;                      // il mondo si disegna su pixel interi e, mentre la vista scorre, si mostra dov'è davvero (spostata): di quanti pixel più in là; z: quanto (0: fermo)
     float4 sagome;                      // quanto si sfuma ogni parte delle sagome dei personaggi stese a terra (SfumaSagome), in pixel a metà misura (0: non ce n'è)
+    float4 addosso;                     // quanto la luce fa di più per i personaggi, 0..1: x la loro ombra addosso, y il buio fra le parti, z di che cosa sono fatti, w il filo di luce
 #endif
 };
 // Un passo che ne ha bisogno esiste anche asciutto (A: niente pioggia, neve, terra bagnata), asciutto di giorno (G: nemmeno lampade né finestre accese)
@@ -1831,6 +1832,146 @@ bool haLaSua(float2 q)
         + A4.SampleLevel(fermo, uv + float2(d.x, -d.y), 0) + A4.SampleLevel(fermo, uv + float2(-d.x, d.y), 0);
     return (leggera ? c.x + c.w : c.w) > 0.01;
 }
+
+// ------------------------------------------------------------------------------------------------ la luce addosso ai personaggi
+// Di un pixel di un personaggio si sa tutto: quanto sta sopra la sua terra (G.x) e dove quella sta, quindi dov'è nello spazio. Da lì due cose, su di lui
+// soltanto e a misura intera: x quanto sole gli arriva, passando fra le braccia, il mantello e chi gli sta davanti; y quanto cielo vede fra una parte e l'altra.
+// Il sole lo dice A0 (ff.hlsl, psShade): le figure stese a terra lungo la luce, e di ogni raggio quanto sta in alto il primo che incontra, in unità del gioco più
+// uno. Un punto alto h cade a terra a `verso.xy / verso.z * h` da sotto di sé: se lì c'è scritto qualcosa di più alto, è in ombra.
+static const float P_NITIDO = 1.1;
+static const float P_VELOCE = 0.3;
+static const float P_NITIDOVA = 0.6;
+static const float P_LARGO = 11.0;
+static const float P_ALONE = 0.8;
+static const float P_FONDO = 2.9;
+static const float P_ORLO = 1.5;
+static const float ALTA = 1.72, LARGA = 1.92, FONDA = 0.86;     // pixel del gioco per una sua unità: in su, di lato, verso chi guarda
+bool personaggio(float4 g) { return g.w > 0.25 && g.w < 0.75; }
+float3 dovE(float2 q, float Z) { return float3(q.x, -q.y, 2.309 * Z + 1.732 * q.y); }       // negli assi della telecamera, z verso chi guarda
+static const float2 DISCO[16] = { float2(0.0, 0.0), float2(0.54, 0.12), float2(-0.22, 0.52), float2(-0.50, -0.26), float2(0.20, -0.56), float2(0.86, 0.50), float2(0.30, 0.92), float2(-0.38, 0.90),
+    float2(-0.90, 0.38), float2(-0.96, -0.18), float2(-0.62, -0.76), float2(-0.04, -0.98), float2(0.62, -0.78), float2(0.98, -0.16), float2(0.44, 0.50), float2(-0.52, 0.16) };
+float alSole(float2 p, float T, float Z, float3 N)
+{
+    const float3 M = float3(N.x, SU_Y * N.z - SU_Z * N.y, dot(N, SU));         // la normale nel mondo: x, verso chi guarda, su
+    const float3 L = normalize(verso);
+    const float verso1 = dot(M, L);
+    if (verso1 < -0.25) return 0;                           // gli volta le spalle
+    // Un filo fuori dalla pelle, se no si fa ombra da sé
+    const float fuori1 = 1.1 + 0.5 * (1 - saturate(verso1));
+    const float h = (Z + M.z * fuori1 * SU_Y) / (ALTA * S);
+    const float2 via = verso.xy / max(verso.z, 0.05), base = float2(p.x + M.x * fuori1 - via.x * h * LARGA * S, T + M.y * fuori1 * 0.5 - via.y * h * FONDA * S);
+    // quanto sale la sua superficie per un pixel più in là nell'ombra: un filtro largo su un piano inclinato non deve vederne uno davanti
+    const float2 sale = clamp(-float2(M.x / LARGA, M.y / FONDA) * (L.z / max(verso1, 0.18)) / S, -1.6 / S, 1.6 / S);
+    const float2 uno = 1.0 / float2(dim);
+    float alto1 = 0, quanti1 = 0;
+    const float cerca = 3.2 * S;
+    for (uint i = 0; i < 16; i += leggera ? 2 : 1)
+    {
+        const float2 d = DISCO[i] * cerca * float2(1, 0.6);
+        const float H = A0.SampleLevel(fermo, (base + d + 0.5) * uno, 0).x - 1, di = H - h - dot(sale, d) - 1.2;
+        if (di > 0) { alto1 += di; quanti1++; }
+    }
+    if (quanti1 == 0) return 1;
+    // Mai più stretta di un pixel e mezzo della mappa: chi cammina ci cade ogni volta un po' spostato, e l'orlo dell'ombra gli saltava addosso. Per lo stesso motivo i
+    // quattro pixel della mappa intorno a ogni punto si confrontano uno per uno, e poi se ne fa la media: la media delle altezze non vuol dire niente
+    const float largo1 = clamp((alto1 / quanti1) * ALTA * S * apertura * 0.9 / max(verso.z, 0.2), P_ORLO, max(3.2 * S, P_ORLO));
+    float luce1 = 0;
+    for (uint k = 0; k < 16; k += leggera ? 2 : 1)
+    {
+        const float2 d = DISCO[k] * largo1 * float2(1, 0.75), t = base + d, f = frac(t);
+        const float4 H = A0.GatherRed(fermo, (floor(t) + 1) * uno) - 1;
+        luce1 += dot(1 - saturate((H - h - dot(sale, d) - 0.8) / 1.4), float4((1 - f.x) * f.y, f.x * f.y, f.x * (1 - f.y), (1 - f.x) * (1 - f.y)));
+    }
+    return luce1 / (leggera ? 8 : 16);
+}
+float fraLeParti(int2 p, float Z, float3 N)
+{
+    const float3 P = dovE(p, Z);
+    const float R = 15 * S;
+    float chiuso = 0;
+    const uint VERSI = leggera ? 5 : 8, PASSI1 = leggera ? 2 : 4;
+    for (uint i = 0; i < VERSI; i++)
+    {
+        float2 u;
+        sincos(6.2831853 * (i + 0.35) / VERSI, u.y, u.x);
+        // La media dei passi, non il più alto: con quello, mentre uno cammina, un verso alla volta passava da niente a tutto, e sotto il mento il buio saltava
+        float piu = 0;
+        for (uint j = 0; j < PASSI1; j++)
+        {
+            const float d = R * (j + 0.5 + 0.25 * (i & 1)) / PASSI1;
+            const int2 q = clamp(int2(round(p + u * d)), disegnato.xy, disegnato.zw - 1);
+            const float4 g = G[q];
+            if (!personaggio(g)) continue;
+            const float3 v = dovE(q, g.x) - P;
+            const float l2 = dot(v, v), l = sqrt(l2);
+            piu += saturate(dot(N, v) / max(l, 0.5) - 0.12) * saturate(1.15 - l2 / (R * R));
+        }
+        chiuso += piu / PASSI1;
+    }
+    return saturate(1 - P_FONDO * chiuso / VERSI);
+}
+// Quanto è sul bordo verso la luce di dietro (in alto, e dalla parte opposta al sole): lì accanto lui finisce, o c'è una parte di lui molto più indietro. La larghezza
+// è sempre quella, un paio di pixel del gioco: le normali di figure fatte di pochi triangoli un bordo così non lo sanno fare
+static const float3 ORLO[12] = { float3(0.24, -0.66, 0.07), float3(0.56, -0.40, 0.07), float3(0.70, 0.04, 0.07), float3(0.36, -1.12, 0.11), float3(0.95, -0.72, 0.11), float3(1.18, 0.02, 0.11),
+    float3(0.34, -1.66, 0.09), float3(1.28, -1.12, 0.09), float3(1.70, -0.05, 0.09), float3(0.30, -2.20, 0.0633), float3(1.62, -1.46, 0.0633), float3(2.20, -0.10, 0.0633) };
+float sulBordo(int2 p, float Z)
+{
+    const float lato = verso.x > 0 ? -1 : 1, P = dovE(p, Z).z;
+    float r = 0;
+    for (uint i = 0; i < 12; i += leggera ? 2 : 1)
+    {
+        const int2 q = clamp(int2(round(p + ORLO[i].xy * float2(lato, 1) * (0.95 * S))), disegnato.xy, disegnato.zw - 1);
+        const float4 g = G[q];
+        r += (leggera ? 2 : 1) * ORLO[i].z * (personaggio(g) ? smoothstep(9 * S, 22 * S, P - dovE(q, g.x).z) : 1);
+    }
+    return saturate(r);
+}
+// Il contrario, per quello che un personaggio ha dietro: lì accanto lui gli copre un po' di cielo, e la terra e i muri intorno alla sua figura si scuriscono di un
+// soffio. È quello che lo stacca da un selciato o da un prato pieni di disegno
+static const float2 INTORNO[12] = { float2(0.38, 0.92), float2(-0.92, 0.38), float2(-0.38, -0.92), float2(0.92, -0.38), float2(0.50, 0.28), float2(-0.28, 0.50), float2(-0.50, -0.28), float2(0.28, -0.50),
+    float2(0.20, 0.10), float2(-0.10, 0.20), float2(-0.20, -0.10), float2(0.10, -0.20) };
+float gliStaDavanti(int2 p, float Z)
+{
+    const float P = dovE(p, Z).z;
+    float r = 0;
+    for (uint i = 0; i < 12; i += leggera ? 2 : 1)
+    {
+        const int2 q = clamp(int2(round(p + INTORNO[i] * (P_LARGO * S))), disegnato.xy, disegnato.zw - 1);
+        const float4 g = G[q];
+        if (personaggio(g)) r += smoothstep(0, 26 * S, dovE(q, g.x).z - P);
+    }
+    return r / (leggera ? 6 : 12);
+}
+groupshared uint chiCe;
+void faiAddosso(uint3 id, uint3 gruppo, uint n)
+{
+    if (n == 0) chiCe = 0;
+    GroupMemoryBarrierWithGroupSync();
+    const int2 angolo = gruppo.xy * 8 + finestra.xy, p = id.xy + finestra.xy;
+    // Dove non c'è nessuno, che è quasi dappertutto, non si fa niente: si guarda il quadretto, quattro pixel con una lettura, e due giri intorno, fin dove un
+    // personaggio scurisce quello che ha dietro
+    [branch] if (n < 48)
+    {
+        float2 v = float2(angolo + int2(n & 3, n >> 2) * 2 + 1);
+        if (n >= 16)
+        {
+            float2 giro;
+            sincos(0.3926991 * (n & 15) + (n >= 32 ? 0.19635 : 0), giro.y, giro.x);
+            v = floor(angolo + 4 + giro * (4 + P_LARGO * S * (n >= 32 ? 0.95 : 0.5)));
+        }
+        const float4 w = G.GatherAlpha(fermo, clamp(v, disegnato.xy + 1, disegnato.zw - 1) / dim);
+        if (any(and(w > 0.25, w < 0.75))) InterlockedOr(chiCe, 1);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (any(int2(id.xy) >= schermo)) return;
+    [branch] if (chiCe == 0) { UF[id.xy] = float4(1, 1, 0, 0); return; }
+    const float4 g = G[p];
+    [branch] if (!personaggio(g)) { UF[id.xy] = float4(1, 1, 0, gliStaDavanti(p, g.x)); return; }
+    const float3 N = normalize(Nt[p].xyz);
+    UF[id.xy] = float4(alSole(p, p.y + g.x, g.x, N), fraLeParti(p, g.x, N), sulBordo(p, g.x), 0);
+}
+[numthreads(8, 8, 1)] void Addosso(uint3 id : SV_DispatchThreadID, uint3 gruppo : SV_GroupID, uint n : SV_GroupIndex) { faiAddosso(id, gruppo, n); }
+[numthreads(8, 8, 1)] void AddossoL(uint3 id : SV_DispatchThreadID, uint3 gruppo : SV_GroupID, uint n : SV_GroupIndex) { leggera = true; faiAddosso(id, gruppo, n); }
 #endif
 void faiOmbraSole(uint3 id, uint3 gruppo, uint n)
 {
@@ -1891,7 +2032,7 @@ void faiOmbraSole(uint3 id, uint3 gruppo, uint n)
             if (nonLoVede(g, c)) continue;
 #ifndef BANCO
             if (suo > preso && c.w <= 1.5 && haSagoma(p.x + u.x * q, z, c.x)) continue;
-            [branch] if (suo > preso && g.w < 1 && sagome.x > 0 && vivo(c) && haLaSua(float2(p.x + u.x * q, c.x))) continue;
+            [branch] if (suo > preso && (g.w < 1 || vivo(g)) && sagome.x > 0 && vivo(c) && haLaSua(float2(p.x + u.x * q, c.x))) continue;     // ... e chi sta addosso a lui o a un altro, Addosso
 #endif
             preso = max(preso, suo);
         }
@@ -2572,6 +2713,7 @@ uint prossima(inout uint2 resta)        // la prima di quelle segnate, che se ne
 Texture2D<float4> Dipinto : register(t17);      // il rilievo com'è disegnato: sul terreno z, sotto zero, è quanto luccica da bagnato (ff.hlsl, surface); sopra, la luce propria
 Texture2D<float> Piede : register(t16);         // quanto la terra lì tocca il piede di qualcosa, a 1/4
 Texture2D<float> Scoperto : register(t18);      // quanto cielo vede: SfumaVolta, a metà misura
+Texture2D<float4> Addosso1 : register(t20);     // quanto sole e quanto cielo arrivano su ogni punto dei personaggi: Addosso
 Texture2D<float4> Stese : register(t19);        // le ombre dei personaggi sulla terra: SfumaSagome, a metà misura
 // ------------------------------------------------------------------------------------------------ la luce che rimbalza
 // La terra illuminata rischiara a sua volta quello che ci sta sopra: i muri in ombra, il fianco delle rocce, il sotto delle chiome. Da un piano la luce
@@ -2687,6 +2829,75 @@ float arrivaDa(float4 l, float2 p, float T, float Z, float3 N)
 }
 #endif
 
+#ifndef BANCO
+static const float P_PELLE = 0.94;
+static const float P_OGNUNO = 0.5;
+static const float P_ALPIU = 2.1;
+static const float P_MANTO = 1.3;
+static const float P_DORO = 0.84;
+static const float P_MANTOE = 24.0;
+static const float P_MANTOPIU = 1.05;
+static const float P_MANTOT = 0.98;
+static const float P_ROSSO = 0.26;
+static const float P_ROSSO2 = 0.92;
+static const float P_STINGE = 0.2;
+static const float P_ALPIUN = 1.2;
+static const float P_TETTON = 0.52;
+static const float P_RESTAN = 0.22;
+static const float P_TETTO = 0.72;
+static const float P_VERSO = 0.85;
+static const float P_FORMA = 1.5;
+static const float P_SOTTO = 0.25;
+static const float P_SOPRA = 1.3;
+static const float P_PIEDI = 0.68;
+static const float P_TESTA = 1.1;
+static const float P_FREDDO = 0.3;
+static const float P_CALDO = 0.1;
+static const float P_GIRO = 0.0;
+static const float P_BASE = 2.0;
+static const float P_STACCO = 1.12;
+static const float P_TINTE = 1.05;
+static const float P_CIELO = 0.38;
+static const float P_SOLE = 3.5;
+static const float P_FILOG = 0.7;
+static const float P_FILO = 1.7;
+static const float P_LAMPADE = 1.35;
+static const float P_LUCIDO = 1.0;
+static const float P_MOLLE = 0.85;
+static const float P_VELO = 0.5;
+static const float P_LISCIO = 0.7;
+// Quello che un personaggio porta, e lui: il metallo ha un luccichio stretto dentro uno largo e specchia di netto cielo e terra; il cuoio ne ha uno largo e fiacco; la
+// stoffa si rischiara sui bordi, dove si vede il pelo; la pelle è appena lucida; i capelli hanno una fascia di luce che gira intorno alla testa, di traverso al
+// loro verso, e si rompe ciocca per ciocca. Quello che c'era già (spec, intorno) resta sotto
+float pelliccia(float capelli) { return 1 - saturate(abs(capelli - 0.855) * 25 - 0.6); }       // il pelo di una bestia è 0,84-0,87 dappertutto (figures.cpp, ff.hlsl); i capelli di una persona, 1
+float3 suaMateria(float3 base, float3 N, float lustro, float metallo, float pelle, float capelli, float chiaro1, float om, float fra1, float3 calda, float3 daSotto)
+{
+    const float3 L = dirc, H = normalize(L + float3(0, 0, 1)), R = float3(2 * N.z * N.xy, 2 * N.z * N.z - 1);
+    const float nh = saturate(dot(N, H)), nl = saturate(dot(N, L)), bordo = pow(1 - saturate(N.z), 3);
+    const float cuoio = smoothstep(0.10, 0.24, lustro) * (1 - metallo) * (1 - pelle) * (1 - capelli), panno = (1 - smoothstep(0.08, 0.20, lustro)) * (1 - pelle) * (1 - capelli);
+    const float3 tutta = calda + cielo;
+    float3 r = 0;
+    // metallo
+    const float suR = dot(R, SU), specchio = smoothstep(-0.05, 0.35, suR);
+    r += metallo * (sole * om * (1.1 * pow(nh, 90) + 0.35 * pow(nh, 14)) * (0.25 + 1.4 * base) + (0.03 + 1.1 * base) * fra1 * (cielo * (1.5 * specchio - 0.5) + sole * (0.30 * specchio * om) + calda * (0.5 * specchio)));
+    // cuoio
+    r += cuoio * (sole * om * 0.22 * pow(nh, 16) * nl + cielo * 0.10 * smoothstep(0.1, 0.9, suR) * fra1) * (0.12 + 1.3 * base);
+    // stoffa
+    r += panno * bordo * 0.35 * base * (tutta + sole * (0.6 * om)) * fra1;
+    // pelle
+    r += pelle * (sole * om * 0.16 * pow(nh, 22) * nl + tutta * bordo * 0.10 * float3(1, 0.75, 0.62)) * (0.10 + base);
+    // capelli
+    [branch] if (capelli > 0)
+    {
+        const float3 giu = normalize(SU - N * dot(SU, N) + N * (0.9 * (chiaro1 - 0.35)));
+        const float a = dot(giu, H), b = dot(giu, normalize(float3(0, 0.5, 1)));
+        r += capelli * (0.10 + 1.5 * base) * (sole * om * (0.55 * pow(saturate(1 - a * a), 26) * saturate(0.3 + nl)) + tutta * (0.30 * pow(saturate(1 - b * b), 14)) * fra1);
+        // il pelo di una bestia: un velo largo e morbido, del suo colore appena più dorato, dove guarda il sole e dove guarda il cielo
+        r += pelliccia(capelli) * P_MANTO * (0.06 + 1.2 * base) * float3(1.05, 1.0, P_DORO) * (sole * om * (pow(nh, P_MANTOE) * saturate(0.2 + nl)) + cielo * (0.10 * pow(saturate(dot(N, normalize(SU + float3(0, 0, 0.6)))), 5)) * fra1);
+    }
+    return r;
+}
+#endif
 void faiIllumina(uint3 id)
 {
     if (any(int2(id.xy) >= schermo)) return;
@@ -2704,13 +2915,24 @@ void faiIllumina(uint3 id)
     // Di che cosa è fatto quello che porta (figures.h): da 0, stoffa, a 1, metallo. Il metallo ha i riflessi del suo colore, e specchia quello che ha
     // intorno: il cielo dove guarda in su, la terra dove guarda in giù
     const bool vestito = persona && g.w > 0.31;
-    const float lustro = vestito ? saturate((g.w - 0.32) / 0.38) : 0, metallo = smoothstep(0.40, 0.95, lustro);
+    const uint che = vestito ? (uint)max(round((g.w - 0.3) * 256) - 5, 0) : 0;      // ff.hlsl, `stuff`
+    const float tanto1 = (che & 31) / 31.0, pelle = (che >> 5) == 1 ? tanto1 : 0, capelli = (che >> 5) == 2 ? tanto1 : 0;
+    const float lustro = che < 32 ? tanto1 : 0.08, metallo = smoothstep(0.40, 0.95, lustro), fatto = vestito ? addosso.z : 0;
+    float cresce3 = 1;                                      // di quanto il suo colore è più chiaro di prima
+    [branch] if (fatto > 0)
+    {
+        N = normalize(lerp(N, normalize(float3(N.xy * P_FORMA, max(N.z, 0.05))), fatto));
+        // Il suo colore ha un po' più di stacco fra chiari e scuri, e tinte più piene: da lì in giù si vede a grandezza di gioco
+        const float l1 = dot(base, float3(0.25, 0.65, 0.10));
+        cresce3 = lerp(P_BASE, 1.2, saturate(lampade)) * pow(max(l1, 1e-4) / 0.12, P_STACCO - 1) / (1 + 0.6 * l1);
+        base = lerp(base, max(lerp(l1.xxx, base, lerp(lerp(P_TINTE, P_PELLE, pelle), P_MANTOT, pelliccia(capelli))), 0) * cresce3, fatto);
+    }
     // bagnati, la terra, il legno e la pietra sono più scuri e lucidi: di più dove l'acqua si posa, meno sui muri; la neve no
     float w = 0, lustra = 1, punta = 90, velo = 0.5, specchia = 0;     // quanto luccica, quanto è stretto il riflesso, quanto cielo ci si specchia; quanto è uno specchio
     if (bagnato > 0 && !alcoperto(p, g))
     {
         w = bagnato * (g.w > 0.9 ? 1 : 1 - alChiuso(float2(p.x, T))) * (1 - smoothstep(0.30, 0.55, morbida(A3, uv).w)) * (1 - saturate(g.z))
-            * (persona ? 0.4 : lerp(1, 0.25 + 0.75 * saturate(dot(N, SU) * 1.25), ogg));
+            * (persona ? lerp(0.4, P_MOLLE, fatto) : lerp(1, 0.25 + 0.75 * saturate(dot(N, SU) * 1.25), ogg));
         float scuro = 0.20;
         // Il terreno, secondo di che cosa è fatto lì (render/cliffs.h): il selciato è uno specchio opaco; la terra e la sabbia l'acqua se la
         // bevono, e si scuriscono di più; l'erba quasi niente. Fra un rombo e l'altro sfuma
@@ -2730,7 +2952,16 @@ void faiIllumina(uint3 id)
                 specchia = w * smoothstep(0.40, 0.90, liscio);
             }
         }
-        base = pow(base, 1 + 0.15 * w) * (1 - scuro * w - 0.40 * (ogg < 0.01 ? saturate(g.w * 5) : 0));
+        [branch] if (fatto > 0)
+        {
+            // Chi è bagnato: la stoffa beve e si fa scura e piena, i capelli di più, il cuoio meno; il metallo e la pelle restano com'erano, con l'acqua sopra
+            const float beve = (1 - metallo) * (1 - 0.75 * pelle) * lerp(1, 0.55, smoothstep(0.10, 0.24, lustro) * (1 - capelli));
+            base = lerp(base, pow(base, 1 + 0.22 * w * beve) * (1 - 0.34 * w * beve), fatto);
+            scuro *= 1 - fatto;
+            punta = 60;
+            lustra = 0.35 + 0.45 * max(pelle, max(capelli, smoothstep(0.10, 0.24, lustro)));
+        }
+        base = pow(base, 1 + 0.15 * w * (persona ? 1 - fatto : 1)) * (1 - scuro * w - 0.40 * (ogg < 0.01 ? saturate(g.w * 5) : 0));
     }
 #else
     static const float w = 0, lustra = 1, punta = 90;
@@ -2760,6 +2991,25 @@ void faiIllumina(uint3 id)
     luce += daSotto * cav;
 #endif
     float om = A0.SampleLevel(fermo, uv, 0).x, intera1 = om;
+#ifndef BANCO
+    float suo1 = 1, fra1 = 1, filo1 = 0;                    // quanto è sul bordo; quanto sole gli lasciano le sue braccia, il mantello, chi gli sta davanti; quanto cielo fra una parte e l'altra
+    float4 qui = sagome.x > 0 ? Addosso1[id.xy] : float4(1, 1, 0, 0);
+    [branch] if (persona)
+    {
+        // Lui e i pixel intorno: da un fotogramma all'altro chi cammina cade un po' più in qua o in là, e con un pixel solo gli orli gli brulicavano addosso
+        [branch] if (sagome.x > 0)
+        {
+            float2 sue; Addosso1.GetDimensions(sue.x, sue.y);
+            const float2 a = (id.xy + 0.5) / sue, d = P_LISCIO / sue;
+            qui.xyz = 0.25 * (Addosso1.SampleLevel(fermo, a + d, 0).xyz + Addosso1.SampleLevel(fermo, a - d, 0).xyz + Addosso1.SampleLevel(fermo, a + float2(d.x, -d.y), 0).xyz
+                + Addosso1.SampleLevel(fermo, a + float2(-d.x, d.y), 0).xyz);
+        }
+        filo1 = qui.z * addosso.w;
+        suo1 = lerp(1, qui.x, addosso.x);
+        fra1 = lerp(1, qui.y, addosso.y);
+        luce *= fra1;
+    }
+#endif
 #ifndef BANCO
     // Fumo e polvere stanno per aria: l'orlo dell'ombra di una roccia, che hanno dietro, li tagliava in due come carta. Prendono il sole che c'è in media lì intorno.
     // (nt.w, daSe: 1 su 7 è un disegno che si muove, 3 il segno sopra una testa)
@@ -2792,6 +3042,10 @@ void faiIllumina(uint3 id)
 #endif
     om = lerp(om, 1, 0.35 * ogg);
 #ifndef BANCO
+    om *= suo1;
+    const float dietro1 = 1 - P_ALONE * addosso.y * qui.w;  // chi gli sta davanti gli copre il cielo
+    luce *= dietro1;
+    om *= 0.5 + 0.5 * dietro1;
     // al piede di quello che ci poggia la terra è più scura, anche al sole: un filo, che lo tiene fermo dov'è
     const float tocca = max(varia.w > 0 ? (1 - ogg) * smoothstep(0.03, 0.60, Piede.SampleLevel(fermo, uv, 0)) * varia.w : 0, sopra);
     om *= 1 - 0.55 * tocca;
@@ -2800,6 +3054,25 @@ void faiIllumina(uint3 id)
     float giro = lerp(0.06, 0.34, ogg), ndl = saturate((dot(N, dirc) + giro) / (1 + giro));
     ndl = lerp(0.80, ndl, rilievo);
     float nube = lerp(1, 0.72 + 0.28 * saturate((nuvole(posto(p) + float2(tempo * 26, tempo * 9), 900) - 0.35) * 4), nubi);
+#ifndef BANCO
+    // Chi è vivo ha più forma: il sole conta di più e il cielo di meno. Sulla pelle la luce passa sotto e sbuca più in là, più rossa
+    float3 ndl3 = ndl;
+    const float3 era3 = luce;
+    [branch] if (fatto > 0)
+    {
+        // Dove il sole arriva il cielo conta la metà, così il lato in ombra è in ombra davvero; dove non arriva no, se no sarebbe più scuro di quello che ha intorno
+        // Il cielo è più chiaro dalla parte del sole (P_VERSO): anche all'ombra e sotto le nuvole ognuno ha un lato chiaro e uno scuro
+        const float su1 = dot(N, SU), sole1 = intera1 * nube * (1 - 0.6 * saturate(lampade));
+        luce = lerp(luce, (cielo * (lerp(1.0, P_CIELO, sole1) * lerp(P_SOTTO, P_SOPRA, saturate(0.5 + 0.5 * su1)) * max(1 + P_VERSO * dot(N, dirc) - 0.35 * P_VERSO, 0.28)) * lerp(1, float3(0.80, 0.97, 1.28), P_FREDDO * sole1 * (1 - 0.5 * pelle)) * ao + 0.7 * daSotto) * (cav * pow(fra1, 1.6)), fatto);
+        const float3 avvolge = float3(P_ROSSO, 0.23, 0.19);
+        ndl3 = lerp(ndl, lerp(saturate((dot(N, dirc) + P_GIRO) / (1 + P_GIRO)), saturate((dot(N, dirc) + avvolge) / (1 + avvolge)), pelle) * lerp(P_SOLE, 1.35, saturate(lampade)), fatto);
+        ndl3 *= lerp(1, pow(max(suo1, 1e-3), float3(P_ROSSO2, 1.02, 1.08)) / max(suo1, 1e-3), pelle * fatto * step(1e-3, suo1));
+        // Dai piedi alla testa: vicino a terra il cielo è coperto da tutto quello che c'è intorno, le spalle e il viso lo vedono intero
+        const float alto2 = lerp(1, lerp(P_TESTA, P_PIEDI, exp(-Z / (22 * S))), fatto);
+        luce *= alto2;
+        ndl3 *= alto2 * lerp(1, float3(1.07, 1.0, 0.88), P_CALDO * fatto * (1 - pelle));
+    }
+#endif
     float hi = max(c.r, max(c.g, c.b)), lo = min(c.r, min(c.g, c.b));
     float luc = lucido * (0.25 + 0.75 * (1 - saturate((hi - lo) / (hi + 0.05) * 1.6)));
 #ifndef BANCO
@@ -2887,7 +3160,7 @@ void faiIllumina(uint3 id)
     }
 #ifndef BANCO
     calda = forte1 + 0.40 * (calda - forte1);               // tante candele insieme non fanno giorno: l'occhio si abitua
-    if (persona) calda /= 1 + 0.55 * max(calda.r, max(calda.g, calda.b));       // accanto a un lampione non bruciano
+    if (persona) calda *= (1 + (P_LAMPADE - 1) * fatto) / (1 + 0.55 * max(calda.r, max(calda.g, calda.b)));       // accanto a un lampione non bruciano
     if (vetro > 0 && quanti.z > 0)
     {
         const float3 M = float3(N.x, SU_Y * N.z - SU_Z * N.y, dot(N, SU));
@@ -2917,7 +3190,22 @@ void faiIllumina(uint3 id)
     }
 #endif
     om += (1 - om) * 0.75 * saturate(max(calda.r, max(calda.g, calda.b)) / 1.6);
+#ifndef BANCO
+    if (persona) calda *= lerp(1, fra1, 0.6);
+    luce += sole * (ndl3 * (om * nube));
+    [branch] if (fatto > 0)
+    {
+        // Il lato in ombra si scurisce quanto vuole; quello al sole non si schiarisce oltre un tanto (P_ALPIU) rispetto a com'era: il dorso di un cavallo
+        // sauro diventava un'arancia e i capelli biondi bianchi
+        const float3 K3 = float3(0.25, 0.65, 0.10);
+        // Con la neve per terra è già tutto chiaro: quello che è chiaro addosso a qualcuno, capelli, lame, il metallo con la neve sopra, lì non lo diventa di più
+        const float pallido3 = smoothstep(0.30, 0.60, dot(c.rgb, K3)) * (1 - smoothstep(0.15, 0.45, max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)))), neve3 = saturate(manto) * pallido3;
+        const float piu3 = dot(luce, K3) * cresce3 / max(dot(era3 + sole * (ndl * om * nube), K3), 1e-4) - 1, tetto3 = lerp(lerp(lerp(P_ALPIU, P_ALPIUN, neve3), P_MANTOPIU, pelliccia(capelli)), 4, saturate(lampade)) - 1;
+        if (piu3 > 0) luce *= lerp(1, (1 + tetto3 * (1 - exp(-piu3 / tetto3))) / (1 + piu3), fatto);
+    }
+#else
     luce += sole * (ndl * om * nube);
+#endif
 #ifndef BANCO
     // Al chiaro di luna l'ombra di qualcuno tiene il colore che ha intorno e perde solo luce: sulla neve restava la lucina dell'eroe, e pareva una macchia marrone
     [branch] if (perso * lampade > 0)
@@ -2957,7 +3245,19 @@ void faiIllumina(uint3 id)
     if (persona)                                            // un filo di cielo, di sole o di luna sul bordo: li stacca dallo sfondo
     {
         float orlo = pow(1 - saturate(N.z), 2.5), lato = saturate(0.25 + dot(N.xy, normalize(dirc.xy)));
-        fuori += (0.35 * base + 0.03) * orlo * (cielo * 1.1 + sole * (1.6 * lato * om) + calda * 0.5);
+        fuori += (0.35 * base + 0.03 * (1 - fatto)) * (orlo * (1 - 0.5 * fatto)) * (cielo * 1.1 + sole * (1.6 * lato * om) + calda * 0.5);
+        [branch] if (fatto > 0) fuori += suaMateria(base, N, lustro, metallo, pelle, capelli, dot(c.rgb, float3(0.3, 0.59, 0.11)), om, fra1, calda, daSotto) * (P_LUCIDO * fatto);
+        [branch] if (fatto > 0 && w > 0)
+        {
+            // L'acqua che gli cola addosso: dove il suo riflesso va in alto ci sta il cielo, sulle spalle, sulla testa e sul bordo
+            const float alto1 = 2 * N.z * dot(N, SU) - SU_Z;
+            fuori += lerp(cielo, riflesso, 0.5) * (fatto * w * P_VELO * fra1 * smoothstep(0.30, 0.95, alto1) * (0.10 + 0.90 * pow(1 - saturate(N.z), 3)));
+        }
+        [branch] if (addosso.w > 0)
+        {
+            // La luce di dietro, da sopra la spalla e dalla parte opposta al sole: il cielo che chi guarda non vede
+            fuori += (1.1 * base + 0.018) * (lerp(P_FILOG, P_FILO, saturate(lampade)) * filo1) * (cielo * 1.5 + sole * 0.45 + calda * 0.6);
+        }
     }
 #endif
     if (vetro > 0)                                          // vetri accesi e la loro luce sul tetto e sul prato
@@ -2986,11 +3286,50 @@ void faiIllumina(uint3 id)
             arde.g = max(arde.g, min(verde, 0.24 * tanto));
         }
         giunta += arde * fuoco;
+#ifndef BANCO
+        // Un personaggio la prende da dove viene: si guarda da che parte la luce sfocata cresce. Un falò, una magia, la spada che brilla in mano gli fanno un lato
+        // chiaro e uno scuro, e il metallo luccica del loro colore
+        float3 riluce = 0;
+        [branch] if (fatto > 0 && tanto > 0.004)
+        {
+            const float2 vic = 18 * S * px, lon = 56 * S * px;
+            const float3 K = float3(0.4, 0.4, 0.2);
+            const float4 a1 = float4(dot(Fu.SampleLevel(fermo, uv + float2(vic.x, 0), 0).rgb, K), dot(Fu.SampleLevel(fermo, uv - float2(vic.x, 0), 0).rgb, K),
+                dot(Fu.SampleLevel(fermo, uv + float2(0, vic.y), 0).rgb, K), dot(Fu.SampleLevel(fermo, uv - float2(0, vic.y), 0).rgb, K));
+            const float4 b1 = leggera ? 0 : float4(dot(morbida(Fl, uv + float2(lon.x, 0)).rgb, K), dot(morbida(Fl, uv - float2(lon.x, 0)).rgb, K),
+                dot(morbida(Fl, uv + float2(0, lon.y)).rgb, K), dot(morbida(Fl, uv - float2(0, lon.y)).rgb, K));
+            const float4 t = a1 * 2.4 + b1 * 5;
+            const float2 cresce = float2(t.x - t.y, t.z - t.w) / max(dot(t, 0.25), 1e-4);
+            const float quanto1 = length(cresce);
+            const float2 v = cresce / max(quanto1, 1e-4);
+            const float3 L = normalize(float3(v.x, -SU_Z * 1.2 * v.y + SU_Y * 0.30, SU_Y * 1.2 * v.y + SU_Z * 0.30));
+            const float sicuro = saturate(1.5 * quanto1) * fatto;
+            arde *= lerp(1, (0.18 + 1.9 * saturate((dot(N, L) + 0.22) / 1.22)) * lerp(1, fra1, 0.7), sicuro);
+            riluce = arde * (sicuro * (0.06 + 0.5 * lustro + 1.4 * metallo) * pow(saturate(dot(N, normalize(L + float3(0, 0, 1)))), lerp(18, 40, metallo)) * (0.10 + 1.3 * base));
+        }
+        fuori += (base * arde + riluce) * (fuoco / (1 + lerp(0.28, 0.45, rogo) * tanto));
+#else
         fuori += base * arde * (fuoco / (1 + lerp(0.28, 0.45, rogo) * tanto));
+#endif
     }
 #ifdef BANCO
     U0[id.xy] = float4(fuori, 1);
 #else
+    [branch] if (fatto > 0)
+    {
+        const float alto3 = max(fuori.r, max(fuori.g, fuori.b)) * esposizione, resta3 = lerp(lerp(0.28, 0.60, metallo), P_RESTAN, saturate(manto)), tetto2 = lerp(P_TETTO, P_TETTON, saturate(manto));
+        if (alto3 > tetto2)
+        {
+            // ... e lì ogni colore si ferma anche per conto suo (P_OGNUNO), come su una pellicola: l'arancio schiarito tende al giallo. Stinto verso il
+            // grigio (1/1/2027) diventava rosa: i capelli del gladiatore, il dorso di un cavallo sauro
+            const float meno3 = lerp(1, (tetto2 + resta3 * (1 - exp((tetto2 - alto3) / resta3))) / alto3, fatto);
+            const float3 x3 = fuori * esposizione, suoi3 = lerp(x3, tetto2 + min(x3 - tetto2, resta3 * (1 - exp(-max(x3 - tetto2, 0) / resta3))), fatto);
+            fuori = lerp(lerp(dot(fuori, float3(0.25, 0.65, 0.10)) * float3(1.04, 1.0, 0.80), fuori, 1 - P_STINGE * (1 - meno3)) * meno3, suoi3 / max(esposizione, 1e-3), P_OGNUNO);
+        }
+    }
+#ifdef MOSTRA_CHE
+    if (persona) fuori = float3(pelle, capelli, lustro) * 0.5 / esposizione;
+#endif
     // ... e dopo la virgola quanta luce arriva qui
     float arriva = dot(giunta + sole * (intera1 * nube), float3(0.25, 0.65, 0.10)) * esposizione;
     U0[id.xy] = float4(fuori, mosso - (mosso == 5) + min(arriva / (1 + arriva), 0.99));
@@ -3631,7 +3970,10 @@ void faiAccumula(uint3 id, uint3 gruppo, uint3 qui, uint n0)
                 // a ogni fotogramma, secondo da che parte cade: conta se quella di prima non c'è più da nessuna parte qui intorno, o il bordo vibra
                 // Quella di prima, riletta fra un pixel e l'altro, ogni volta si ammorbidisce un po': di chi si muove così se ne tiene meno
                 const float2 fra = frac(via), mezzo = 4 * fra * (1 - fra);
-                const float minimo = segue ? lerp(figura.w, 0.25, max(mezzo.x, mezzo.y)) : unione.w;
+                // ... ma il corpo di chi cammina, mentre la vista lo segue, sullo schermo sta quasi fermo: è solo la griglia dei pixel che gli scorre sotto, e con pochi
+                // fotogrammi gli orli di una lama o di un colletto gli brulicavano addosso. Di lui se ne tengono di più; delle gambe che corrono no, si impasterebbero
+                const float corre = smoothstep(0.9, 2.5, length(via)), m1 = max(mezzo.x, mezzo.y);
+                const float minimo = segue ? lerp(lerp(0.10, 0.14, m1), lerp(figura.w, 0.25, m1), corre) : unione.w;
                 const bool quieto = !segue && quanti >= 7;          // da sette fotogrammi qui non succede niente, se non che soffia il vento
                 float a = quanti >= tetto ? minimo : max(1 / (quanti + 1), segue ? minimo : 0);
                 float cambia = segue ? saturate((abs(adesso - era) - 0.10) * 5) : saturate((max(poca - era, era - tanta) - 0.004) * 16);
@@ -3643,7 +3985,7 @@ void faiAccumula(uint3 id, uint3 gruppo, uint3 qui, uint n0)
                 }
                 a = max(a, cambia);
                 media1 /= quanti1;
-                const float3 largo = 1.25 * sqrt(max(media2 / quanti1 - media1 * media1, 0)) + 1e-4;
+                const float3 largo = (segue ? lerp(1.6, 1.25, corre) : 1.25) * sqrt(max(media2 / quanti1 - media1 * media1, 0)) + 1e-4;
                 const float3 vecchio = chiaroCroma(storia(h)), e = vecchio - media1;
                 const float3 k = abs(e) / largo;            // più lontano di così da quello che c'è intorno è qualcosa che non c'è più
                 const float troppo = max(k.x, max(k.y, k.z));
@@ -3664,9 +4006,9 @@ void faiAccumula(uint3 id, uint3 gruppo, uint3 qui, uint n0)
         fatto = riposta(max(daChiaroCroma(nuovo), 0), segue, min(n, 7), 0, arrivava, caso);
     }
     U0[q] = fatto;
-    // Lui, e il bordo fra lui e il mondo, si leviga ancora (smaa.hlsl): gli orli del mondo sono dipinti, i suoi no. 1 dove sta fermo, giù fino a 0,6 dove da un
-    // fotogramma all'altro si sposta di un quarto di pixel o più, o non si sa
-    UO[q] = accanto * (segue ? 1 - 0.4 * saturate(4 * length(via)) : 0.6);
+    // Lui, e il bordo fra lui e il mondo, si leviga ancora (smaa.hlsl): gli orli del mondo sono dipinti, i suoi no. 1 dove sta fermo o si muove piano, giù fino a 0,6
+    // dove da un fotogramma all'altro si sposta di due pixel o più, o non si sa
+    UO[q] = accanto * (segue ? 1 - 0.4 * smoothstep(0.9, 2.5, length(via)) : 0.6);
 }
 [numthreads(8, 8, 1)] void Accumula(uint3 id : SV_DispatchThreadID, uint3 gruppo : SV_GroupID, uint3 qui : SV_GroupThreadID, uint n : SV_GroupIndex) { faiAccumula(id, gruppo, qui, n); }
 [numthreads(8, 8, 1)] void AccumulaL(uint3 id : SV_DispatchThreadID, uint3 gruppo : SV_GroupID, uint3 qui : SV_GroupThreadID, uint n : SV_GroupIndex) { leggera = true; faiAccumula(id, gruppo, qui, n); }
@@ -3802,7 +4144,9 @@ void faiRiporta(uint3 id, uint3 gruppo, uint n0)
     {
         // Quella di prima, riletta fra un pixel e l'altro, ogni volta si ammorbidisce un po': di chi si muove così se ne tiene meno
         const float2 fra = frac(via), mezzo = 4 * fra * (1 - fra);
-        const float minimo = segue ? lerp(sosta ? unione.w : figura.w, 0.25, max(mezzo.x, mezzo.y)) : unione.w;
+        // ... ma di chi cammina mentre la vista lo segue, che sullo schermo sta quasi fermo, di più (Accumula)
+        const float corre = sosta ? 1 : smoothstep(0.9, 2.5, length(via)), m1 = max(mezzo.x, mezzo.y);
+        const float minimo = segue ? lerp(lerp(0.10, 0.14, m1), lerp(sosta ? unione.w : figura.w, 0.25, m1), corre) : unione.w;
         float a = quanti >= tanti ? minimo : max(1 / (insieme(quanti) + 1), minimo);
         // Se la luce cambia, quella di prima non vale più: se non è più da nessuna parte qui intorno, e nemmeno quella che c'era lì accanto (un lampo), o per
         // quattro fotogrammi di fila. Spostandosi, vicino a un orlo ne cade ora quella della cosa e ora quella della terra dietro: ricominciando ogni volta,
@@ -3843,7 +4187,7 @@ void faiRiporta(uint3 id, uint3 gruppo, uint n0)
         const float3 media = (c1 * quali.x + c2 * quali.y + c4 * quali.z + c5 * quali.w) * uno;
         const float3 due = (c1 * c1 * quali.x + c2 * c2 * quali.y + c4 * c4 * quali.z + c5 * c5 * quali.w) * uno;
         const bool cammina = segue && !sosta;
-        const float3 largo = (cammina ? 1.25 : LARGO) * sqrt(max(due - media * media, 0)) + 1e-3;
+        const float3 largo = (cammina ? lerp(1.6, 1.25, corre) : LARGO) * sqrt(max(due - media * media, 0)) + 1e-3;
         float3 vecchio = storia1.rgb;
         [branch] if (segue || !intera1) vecchio = storia(h);
         const float3 e = chiaroCroma(vecchio) - ora.rgb - media, k = abs(e) / largo;          // più lontano di così da quello che c'è intorno è qualcosa che non c'è più
@@ -3903,6 +4247,14 @@ float3 nitida(int2 p, int2 lui)         // lui: il pixel del mondo
     {
         if (uscita.z < 1) quanta = 0.5 * (dettaglio.x + varia.y);
         else if (C[lui].a < 0.5 && abs(G[lui].z) < 0.02) quanta = dettaglio.x;
+    }
+    // Chi è vivo è la cosa da guardare. Nel mondo disegnato più piccolo no: lì i suoi orli sono meno fermi, e più nitidi brulicavano
+    // Da fermo. Chi si muove cade ogni volta fra altri pixel, e più è nitido più gli si accendono e si spengono addosso: lì ne ha meno, e non trema più di prima
+    [branch] if (uscita.z >= 1 && addosso.z > 0 && personaggio(G[lui]))
+    {
+        float2 passo;
+        const float va = andato(Fl[lui], passo) ? smoothstep(0.02, P_VELOCE, length(passo)) : cammina(Fl[lui]) ? 1 : 0;
+        quanta = lerp(quanta, min(lerp(P_NITIDO, P_NITIDOVA, va) * max(quanta, 0.5), 1.4), addosso.z);
     }
     const float3 e = vista2(p), b = vista2(p + int2(0, -1)), d = vista2(p + int2(-1, 0)), f = vista2(p + int2(1, 0)), h = vista2(p + int2(0, 1));
     const float3 basso = min(min(b, d), min(f, h)), alto = max(max(b, d), max(f, h));

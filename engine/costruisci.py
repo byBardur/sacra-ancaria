@@ -32,7 +32,7 @@ if __name__ == "__main__":
              "-DCMAKE_TOOLCHAIN_FILE=" + VCPKG.replace("\\", "/") + "/scripts/buildsystems/vcpkg.cmake",
              "-DVCPKG_TARGET_TRIPLET=x86-windows-static", "-DVCPKG_OVERLAY_TRIPLETS=" + QUI.replace("\\", "/") + "/triplets",
              "-DVCPKG_OVERLAY_PORTS=" + QUI.replace("\\", "/") + "/ports",
-             "-DVCPKG_INSTALLED_DIR=" + DATI.replace("\\", "/") + "/installati"])
+             "-DVCPKG_INSTALLED_DIR=" + DATI.replace("\\", "/") + "/" + os.environ.get("ANCARIA_INSTALLATI", "installati")])
     if cosa in ("compila", "tutto"):
         cose = sys.argv[2:] or ["ddraw"]
         sys.path.insert(0, os.path.join(QUI, "tools", "re"))

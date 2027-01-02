@@ -65,7 +65,14 @@ namespace Creatures
     using Known = bool (*)(uint32_t id);
     // What the scripts have just made there; not one of those that are known already.
     cObject* made(uint32_t type, float column, float row, Known known);
-    // A foe of the hero's of that level, whatever the land has; the scripts alone give nobody more than that. `arms`: what he has in his hand, 0 nothing.
+    // The level the game gives a creature of that level in the difficulty that is played (00552230): 66 for a 60 in silver. Before it holds two levels against each
+    // other it takes that off again (00551530), so whoever has a level as bronze knows it stands far below the hero there: he gives hardly any experience and
+    // can't defend himself.
+    uint32_t inDifficulty(int level);
+    uint32_t difficulty();                                                  // 0 bronze, 1 silver, 2 gold, 3 platinum, 4 niobium
+    bool knowsDifficulty();
+    // A foe of the hero's of that level, as bronze knows it, whatever the land has; the scripts alone give nobody more than that. `arms`: what he has in his hand,
+    // 0 nothing.
     cCreature* foe(uint32_t type, uint32_t arms, int column, int row, uint32_t level, Known known);
 
     void sendTo(cCreature* c, int32_t x, int32_t y);                        // units of the world

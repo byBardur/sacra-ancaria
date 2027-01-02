@@ -18,6 +18,12 @@ namespace Config
         // The arts recharge sooner with their levels, what hurts grows less in strength, and only what strengthens the hero goes into a combo (game/arts.h).
         // For GameFiles::adds.
         int arts = -1;
+        // What a common foe does to the hero rises evenly with its level, and five beasts out of all measure strike half as hard (game/balance.h). For GameFiles::adds.
+        int balance = -1;
+        // Bronze, silver and gold are harder, and give more, where there is what Ancaria adds; from the next savegame on that is loaded (game/balance.h).
+        bool hard = false;
+        // The chest in the towns has a second side, which all heroes of the player share (game/shared_chest.h). For GameFiles::adds.
+        int chest = -1;
     };
     inline Game game;
 }

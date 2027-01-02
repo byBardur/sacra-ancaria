@@ -64,7 +64,7 @@ namespace Panels
         constexpr size_t kArtRecord = 0x78, kSpellRecord = Growth::kRecord;
         // An item: the records of what is in its sockets, its own values, the classes it is made for.
         constexpr uintptr_t kItemInside = 0x100, kItemValues = 0x118, kItemClasses = 0x11C;
-        constexpr size_t kValuesSize = 0x82;
+        constexpr size_t kValuesSize = 0x82, kValuesLowest = 20;     // the lowest level somebody has to have for it
         constexpr uint32_t kEveryClass = 0xC0003F;
         // A container.
         constexpr uintptr_t kContainerSize = 0x1180, kCells = 0x18, kCellSize = 12, kColumns = 0x115C, kRows = 0x115E;
@@ -1222,6 +1222,7 @@ namespace Panels
                     // What a thing's label says hangs on these.
                     if (h.level != m_hero.level || h.attributes != m_hero.attributes || h.skills != m_hero.skills)
                     {
+                        m_whole = true;
                         for (auto& [id, kept] : m_things)
                         {
                             kept.told = false;
@@ -1359,6 +1360,26 @@ namespace Panels
             // --- The things.
 
             // A thing by its object, without its label.
+            // Is it for him: his class, a place for it on him, his level. With the next level, or another game, the answer is another one: it is asked at every look (watch), or
+            // what was too much for him once stays red for as long as the game is open. True: it isn't what it was.
+            bool judge(Thing& t, uintptr_t o)
+            {
+                const uint32_t bit = classBit(m_hero.kind), classes = get<uint32_t>(o + kItemClasses) & kEveryClass;
+                bool his = !classes || !bit || (classes & bit), early = false;
+                if (t.kind == Kind::Rune)
+                {
+                    const uintptr_t art = record(t.art);
+                    his = art && (get<uint32_t>(art + (isSpell(t.art) ? 0x8Cu : 0x70u)) & bit);
+                }
+                else if (his && worn(t.kind))
+                {
+                    his = slotOf(m_object, t.type, true) < 19;
+                    early = his && m_hero.level < get<uint8_t>(o + kItemValues + kValuesLowest);
+                }
+                const bool was = std::exchange(t.usable, his && !early), soon = std::exchange(t.early, early);
+                return was != t.usable || soon != early;
+            }
+
             Kept* meet(uint32_t id, int where)
             {
                 const uintptr_t o = object(id);
@@ -1382,20 +1403,13 @@ namespace Panels
                 }
                 // The first ones stand first in the window's row of them.
                 std::stable_partition(t.sockets.begin(), t.sockets.end(), [](uint8_t s) { return s != 0; });
-                const uint32_t bit = classBit(m_hero.kind), classes = get<uint32_t>(o + kItemClasses) & kEveryClass;
-                t.usable = !classes || !bit || (classes & bit);
                 if (kind == Kind::Rune)
                 {
                     t.art = get<uint16_t>(typeAt(type) + kTypeArt);
                     // The Dwarf's rune of Greed has none there: only what it adds to in a socket says which art it is.
                     t.art = t.art ? t.art : in<uint16_t>(values, 74);
-                    const uintptr_t art = record(t.art);
-                    t.usable = art && (get<uint32_t>(art + (isSpell(t.art) ? 0x8Cu : 0x70u)) & bit);
                 }
-                else if (worn(kind) && t.usable)
-                {
-                    t.usable = m_hero.level >= values[20] && slotOf(m_object, type, true) < 19;
-                }
+                judge(t, o);
                 kept.mark = markOf(o);
                 kept.where = where;
                 kept.seen = m_tick;
@@ -1520,6 +1534,10 @@ namespace Panels
                     else if (o && (found->second.where != where || found->second.mark != markOf(o)))
                     {
                         changed = meet(id, where) || changed;
+                    }
+                    else if (o)
+                    {
+                        changed = judge(found->second.thing, o) || changed;
                     }
                 }
                 if (const auto over = m_things.find(hovered); over != m_things.end() && !over->second.told)

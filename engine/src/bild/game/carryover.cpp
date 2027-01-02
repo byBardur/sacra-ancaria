@@ -4,8 +4,10 @@
 #include "game/creatures.h"
 #include "game/saddlebags.h"
 #include "game/script.h"
+#include "game/shared_chest.h"
 #include "game/stables.h"
 #include "game/steeds.h"
+#include "game/thing_stream.h"
 #include "game/things.h"
 #include "log.h"
 #include "patch.h"
@@ -24,61 +26,7 @@ namespace
     using namespace Sacred;
     using Creatures::at;
     using Creatures::put;
-
-    // A stream, as the game has them (vtable 00890C1C).
-    class Stream
-    {
-    public:
-        virtual void* destroy(uint32_t) { return this; }
-        virtual uint32_t read(void* to, uint32_t size) = 0;
-        virtual uint32_t write(const void* from, uint32_t size) = 0;
-        virtual void seek(uint32_t to) = 0;
-        virtual uint32_t length() = 0;
-        virtual uint32_t tell() = 0;
-        virtual bool readThen(void* to, uint32_t size, void(__cdecl* then)(uint32_t, void*), void* with) { return then(read(to, size), with), true; }
-        virtual bool writeThen(const void* from, uint32_t size, void(__cdecl* then)(uint32_t, void*), void* with) { return then(write(from, size), with), true; }
-    };
-
-    class Memory final : public Stream
-    {
-    public:
-        std::vector<uint8_t> bytes;
-        uint32_t here = 0;
-        bool good = true;               // it never read beyond its end
-
-        uint32_t read(void* to, uint32_t size) override
-        {
-            const uint32_t n = std::min<uint32_t>(size, static_cast<uint32_t>(bytes.size()) - std::min<uint32_t>(here, static_cast<uint32_t>(bytes.size())));
-            std::memcpy(to, bytes.data() + here, n);
-            std::memset(static_cast<uint8_t*>(to) + n, 0, size - n);
-            here += n;
-            good = good && n == size;
-            return n;
-        }
-        uint32_t write(const void* from, uint32_t size) override
-        {
-            if (bytes.size() < static_cast<size_t>(here) + size)
-            {
-                bytes.resize(static_cast<size_t>(here) + size);
-            }
-            std::memcpy(bytes.data() + here, from, size);
-            here += size;
-            return size;
-        }
-        void seek(uint32_t to) override { here = std::min<uint32_t>(to, static_cast<uint32_t>(bytes.size())); }
-        uint32_t length() override { return static_cast<uint32_t>(bytes.size()); }
-        uint32_t tell() override { return here; }
-
-        void add(uint32_t number) { write(&number, sizeof(number)); }
-        uint32_t next() { uint32_t n = 0; read(&n, sizeof(n)); return n; }
-        void add(std::string_view text) { add(static_cast<uint32_t>(text.size())); write(text.data(), static_cast<uint32_t>(text.size())); }
-        std::string text(uint32_t most)
-        {
-            std::string s(std::min(next(), most), '\0');
-            read(s.data(), static_cast<uint32_t>(s.size()));
-            return s;
-        }
-    };
+    using namespace ThingStream;
 
     struct Tail                         // the last bytes of the file
     {
@@ -89,8 +37,8 @@ namespace
     constexpr uint32_t kMost = 0x90000;         // the game reads files of E0000 and no larger ones (007F0973)
 
     constexpr size_t kSlots = 0x13, kRidersSlot = 0x12;                                     // what a creature wears; the last one is who sits on it
-    constexpr size_t kOther = 0x570, kRider = 0x1EC, kTarget = 0x104, kPlayer = 0x39, kSpot = 0x18;
-    constexpr uint32_t kNowhere = Creatures::kNowhere, kLives = Creatures::kLives, kLent = 0x00200000u;       // of kFlags; the last one the game takes away there, too (00605EF0)
+    constexpr size_t kOther = 0x570, kRider = 0x1EC, kTarget = 0x104, kSpot = 0x18;
+    constexpr uint32_t kNowhere = Creatures::kNowhere, kLives = Creatures::kLives;             // of kFlags
     constexpr uint32_t kRidden = 8;                                                         // of kTrades
     constexpr size_t kCells = 0x18, kCell = 12, kAllCells = 256;
     constexpr uint32_t kLiesIn = 0x0B;                                                      // of what a thing is told: the number of the container
@@ -129,26 +77,6 @@ namespace
             h = (h ^ b) * 16777619u;
         }
         return h;
-    }
-
-    // An object to or from a stream, all that is its own.
-    void through(cObject* o, Stream& s, bool write, uint32_t version)
-    {
-        using Goes = uint32_t(__fastcall*)(cObject*, void* edx, Stream*, uint32_t write, uint32_t version);
-        (*reinterpret_cast<Goes* const*>(o))[0x1C / 4](o, nullptr, &s, write ? 1u : 0u, write ? 0u : version);
-    }
-
-    void tell(cObject* o, uint32_t what, uint32_t value)
-    {
-        using Tells = uint32_t(__fastcall*)(cObject*, void* edx, uint32_t what, uint32_t value);
-        (*reinterpret_cast<Tells* const*>(o))[0x24 / 4](o, nullptr, what, value);
-    }
-
-    cObject* there(uint32_t id)
-    {
-        cObjectManager* const objects = id ? cObjectManager::instance() : nullptr;
-        cObject* const o = objects ? objects->object(id) : nullptr;
-        return o && o->id == id && !(at<uint32_t>(o, Creatures::kFlags) & Creatures::kGone) ? o : nullptr;
     }
 
     // --- Written
@@ -196,6 +124,8 @@ namespace
             names.insert(names.end(), more.begin(), more.end());
         }
         names.insert(names.end(), {"sa_fish", "ancaria_arena", "ancaria_arena_won"});
+        const std::vector<std::string> chest = SharedChest::variables();
+        names.insert(names.end(), chest.begin(), chest.end());
         std::vector<std::pair<std::string, int32_t>> values;
         for (const std::string& name : names)
         {
@@ -266,6 +196,7 @@ namespace
         to->seek(0);
         to->read(head, sizeof(head));
         to->seek(end);
+        SharedChest::exporting();
         const std::vector<uint8_t> all = packed(hero, head[3]);
         if (std::memcmp(head, "AMH", 3) != 0 || all.size() > kMost || end + all.size() > 0xD8000)
         {
@@ -332,10 +263,7 @@ namespace
             {
                 LOG("Carryover: a thing of type {} has read {} bytes of {}", type, size + m.tell() - end, size);
             }
-            o->id = id;
-            o->type = type;
-            put<uint8_t>(o, kPlayer, at<uint8_t>(hero, kPlayer));
-            put<uint32_t>(o, Creatures::kFlags, at<uint32_t>(o, Creatures::kFlags) & ~(kLent | Creatures::kGone));
+            own(o, id, type, hero);
         }
         else
         {

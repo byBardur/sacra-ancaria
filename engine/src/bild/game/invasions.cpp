@@ -118,8 +118,10 @@ namespace
     constexpr uint32_t kSoldier = 0x4000, kFarmer = 0x8;
     constexpr int kOnOne = 3;                   // orcs that go for the same one of the town
     constexpr float kStrikes = 25.0f;           // tiles from the hero: some way beyond it the game lets nobody strike, who meets there only stands and looks
-    // ... and for the hero; the others look for something else to do. Seven of them at level 8, twelve from 48 on.
-    int onHero(uint32_t level) { return 6 + std::min(static_cast<int>(level) / 8, 6); }
+    // ... and for the hero; the others look for something else to do. Six of them at level 20, seven from 40 on: they are a match for him, one by one.
+    int onHero(uint32_t level) { return 5 + std::min(static_cast<int>(level) / 20, 2); }
+    // There are so many of them: each falls after as much as half the blows that another of his level takes.
+    constexpr float kLife = 0.6f;
     constexpr double kStuck = 9.0;              // seconds without a step or a blow, and far from whom it wants
     bool child(uint32_t type) { return (type >= 702 && type <= 705) || (type >= 229 && type <= 231); }
 
@@ -296,7 +298,9 @@ namespace
     int needed() { return (all() * 85 + 99) / 100; }
     // The town pays him for what he did: all of it if at least half of those that had to fall fell by his hand or his companions', and less, down to a tenth, if the soldiers did it.
     float part() { return std::clamp(static_cast<float>(g.kept.slain - g.kept.theirs) / (0.5f * static_cast<float>(needed())), 0.1f, 1.0f); }
-    int orcs() { return std::max(1, level() - 3 - level() / 8); }               // their level; their leaders have three more
+    // Their level, as bronze knows it; their leaders have three more. Below 0.85 of the hero's, from 92 on fifteen levels below it, the game gives a twenty-fifth of
+    // the experience and writes their names in grey (00551530): they were there, all of them (a player, 1/1/2027). Like this it is a third to a half.
+    int orcs() { return std::max(1, level() - 2 - std::min(level() / 15, 9)); }
 
     // ---- The savegame
 
@@ -575,11 +579,15 @@ namespace
             column = out.column - 1 + rand() % 5;
             row = out.row - 1 + rand() % 5;
         }
-        const cCreature* const c = foe(kind.type, kind.arms[rand() % 5], column, row, static_cast<uint32_t>(orcs() + (kind.share ? 0 : 3)), &ours);
+        cCreature* const c = foe(kind.type, kind.arms[rand() % 5], column, row, static_cast<uint32_t>(orcs() + (kind.share ? 0 : 3)), &ours);
         if (!c)
         {
             LOG("Invasions: nobody of type {} came out at {} {}", kind.type, column, row);
             return;
+        }
+        if (kind.share)
+        {
+            c->health = c->maxHealth = std::max(1, static_cast<int>(kLife * static_cast<float>(c->maxHealth)));
         }
         Orc orc{c->id, c->type, c, now + 0.3};
         orc.hunts = rand() % 100 < 55;
@@ -722,7 +730,7 @@ namespace
             l.behavior = behavior;
             if (behavior & kSoldier)
             {
-                const uint32_t own = at<uint16_t>(c, kLevel), wants = static_cast<uint32_t>(orcs());
+                const uint32_t own = at<uint16_t>(c, kLevel), wants = inDifficulty(orcs());
                 strengthen(c, std::min(own, wants), wants);
                 if (own < wants)
                 {

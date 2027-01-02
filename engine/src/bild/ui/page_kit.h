@@ -13,7 +13,7 @@ namespace PageKit
 #include "ui/options_pieces.inc"
 
     constexpr float kLeft = 28.0f, kRight = 528.0f, kBox = 468.0f, kTop = 42.0f, kGap = 23.0f;
-    constexpr float kRow = 28.0f, kHead = 25.0f, kFoot = 17.0f, kIn = 27.0f;
+    constexpr float kRow = 26.4f, kHead = 25.0f, kFoot = 17.0f, kIn = 27.0f;
     constexpr float kButtons = 706.0f, kThird = kBox / 3.0f;
     constexpr float kOrb = 36.0f, kOrbRim = 14.2f;
     constexpr float kLabel = 22.0f, kValue = 19.0f, kTitle = 16.5f, kTip = 18.0f;
