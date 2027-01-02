@@ -216,6 +216,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::display.hdr = readInt(ini, L"Display", L"Hdr", Config::display.hdr) != 0;
     Config::display.hdrWhite = readInt(ini, L"Display", L"HdrWhite", Config::display.hdrWhite);
     Config::display.hdrPeak = readInt(ini, L"Display", L"HdrPeak", Config::display.hdrPeak);
+    Config::display.hdrPop = std::clamp(readInt(ini, L"Display", L"HdrPop", Config::display.hdrPop), 0, 100);
     Config::display.maxFrameLatency = readInt(ini, L"Display", L"MaxFrameLatency", Config::display.maxFrameLatency);
     Config::ui.scale = static_cast<float>(_wtof(readString(ini, L"UI", L"Scale", L"0").c_str()));
     // Automation runs only: -gear-ui-scale=N overrides [UI] Scale (self tests at a fixed scale, the ini untouched).

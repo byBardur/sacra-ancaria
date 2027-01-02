@@ -4,6 +4,7 @@
 #include "ddrawrhi/device.h"
 #include "ddrawrhi/luce.h"
 #include "ddrawrhi/pipelines.h"
+#include "settings/config/display.h"
 #include "log.h"
 
 #include "ddrawrhi/shaders/luce_shaders.inc"
@@ -27,7 +28,7 @@ namespace DDrawRhi::Hdr
             float texels[2] = {1.0f, 1.0f};
             float white = 0.0f, peak = 0.0f;
             float depth = 0.0f, lit = 0.0f;
-            float pad[2] = {};
+            float pop = 0.0f, pad = 0.0f;
         };
         static_assert(sizeof(Constants) % 16 == 0);
 
@@ -184,6 +185,7 @@ namespace DDrawRhi::Hdr
         std::copy(texels, texels + 2, c.texels);
         c.white = monitor.white;
         c.peak = monitor.peak;
+        c.pop = std::clamp(Config::display.hdrPop, 0, 100) / 100.0f;
         c.lit = light.beyond && light.world ? 1.0f : 0.0f;
         cmd->writeBuffer(p.constants, &c, sizeof(c));
         nvrhi::GraphicsState state;

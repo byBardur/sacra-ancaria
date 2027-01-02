@@ -25,6 +25,7 @@ tabs, Start is Play. Text fields need the keyboard.
 | Display | Hdr | 1 | `Backend=nvrhi`, `Api=d3d12`: on a monitor that Windows drives in HDR the back buffer is HDR10 and what shines brighter than white in the light's picture (flames, the sun on the water) is shown brighter than white; everything else is as bright as without HDR. It follows Windows' switch and the window's monitor while the game runs. 0 = never. |
 | Display | HdrWhite | 0 | How bright plain white is in HDR, in nits; 0 = as Windows' slider for ordinary programs says. |
 | Display | HdrPeak | 0 | The brightest the picture gets in HDR, in nits; 0 = as the monitor says. |
+| Display | HdrPop | 0 | In HDR: the world with brighter lights, deeper darks and stronger colors, 0 to 100; names, windows and the pointer stay as they are. 0 = the picture as it is without HDR, and only what shines beyond white. |
 | Display | VSync | 1 | Direct3D 9 backend: present on the display's refresh (flip model); 0 = right away, not limited by the refresh rate (blit model). |
 | Display | MaxFrameLatency | 1 | Direct3D 9 backend: frames the CPU may queue ahead of the GPU. |
 | Camera | Zoom | Smooth | `Smooth`: any zoom between `ZoomMin` and `ZoomMax`, easing slightly into the target (numpad + / -, the controller's zoom buttons, the mouse wheel and the right stick). `Steps`: one step of `ZoomSteps` per press or wheel notch. `Original`: the game's own three steps (0.5, 1, 2). |

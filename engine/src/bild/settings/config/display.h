@@ -60,6 +60,7 @@ namespace Config
         bool hdr = true;
         int hdrWhite = 0;
         int hdrPeak = 0;
+        int hdrPop = 0;         // how far the world is pushed beyond what it is, 0 to 100
     };
     inline Display display;
 }
