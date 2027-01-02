@@ -406,7 +406,7 @@ namespace Rhi
         return white > 0.0f ? Hdr{true, white, peak} : Hdr{};
     }
 
-    bool followHdr(bool allowed, float white, float peak)
+    bool followHdr(bool allowed, float white, float peak, void (*letGo)(void*), void* holder)
     {
         Hdr now;
         if (!g_backend || !g_window || !g_width || !g_height || !g_backend->monitorHdr(g_window, now))
@@ -419,8 +419,12 @@ namespace Rhi
         bool changed = false;
         if (on != was)
         {
-            waitIdle();
+            if (letGo)
+            {
+                letGo(holder);
+            }
             g_framebuffers.clear();
+            waitIdle();
             g_hdrRefused = !g_backend->setHdr(on, g_width, g_height) && on;
             makeFramebuffers();
             changed = true;
