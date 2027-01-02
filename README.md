@@ -25,7 +25,7 @@ Free, for anyone who owns the game. &nbsp; [Download](../../releases/latest) · 
 - **Four gigabytes of memory** for a game of 2004 that could use two, without changing any of its files.
 - **The logos, the intro and the films** in 4K at 60 frames per second, with their original sound.
 - **A new 3D model for the wood elf** (optional, off unless you choose it: see the known problems).
-- **Nine languages**: English, Italian, German, French, Spanish, Polish, Czech, Japanese and Portuguese. One button in the launcher, *Language*, changes the whole game, our options and the launcher together.
+- **Ten languages**: English, Italian, German, French, Spanish, Polish, Czech, Japanese, Portuguese and Russian. One button in the launcher, *Language*, changes the whole game, our options and the launcher together.
 - **The same game underneath**: in Vanilla the rules and the balance are untouched, and in every way of playing no original file is lost.
 
 ## Four ways to play
@@ -85,7 +85,7 @@ The pictures are taken in the game.
 
 ## What you need
 
-- **Sacred Gold** from Steam or GOG. The English edition is the one I have and try everything with; you can then play it in any of the nine languages. The mod does not contain the game.
+- **Sacred Gold** from Steam or GOG. The English edition is the one I have and try everything with; you can then play it in any of the ten languages. The mod does not contain the game.
 - **Windows 10 or 11**, 64 bit.
 - **A graphics card with DirectX 12.** Without one the game still runs, with the world and the light of before. I can test the mod on one PC only, with an RTX 4090: tell me how it goes on yours.
 - **About 13 GB** of free space.
@@ -187,8 +187,8 @@ Each of them is sold once in a game, so take care of it. The skill Trading lower
 - **Characters and monsters** have finer pictures, which shows only from very close: their shapes are still those of the original game.
 - **A graphics card that stops:** on a player's laptop (RTX 4050) the card stopped within a second after the game came back from a film or from the map, most likely while it went from rest to full power. Should yours stop, the game saves by itself under a free number, says so and closes. From the next start on it uses the card more carefully and asks an NVIDIA card to stay awake while the game is open; if it stops again, more carefully still, with 60 frames a second at most; only then it offers Direct3D 9, without the new light. Please send me the report (*Help*): it says what the card was doing. On a laptop this can help too: NVIDIA Control Panel, *Manage 3D settings*, `Sacred.exe`, *Power management mode*, *Prefer maximum performance*.
 - **Editions other than the English one** have a program file of their own. The German one is accepted, and since 0.9.5 the launcher recognises the others by their code: the French and the Russian ones from GOG should work. I do not have any of them, so I have not tried them; tell me how it goes. Old disc editions whose program is protected are still refused. This has nothing to do with the language you play in.
-- **Polish, Czech, Japanese and Portuguese:** I wrote the words that are ours (options, messages, the launcher) with an AI, and no native speaker has read them yet. If something sounds wrong, please tell me.
-- **The settings panel** (a small program, next to the game) is only in Italian for now, and is installed only if you choose Italian. The options inside the game are in all nine languages.
+- **Polish, Czech, Japanese, Portuguese and Russian:** I wrote the words that are ours (options, messages, the launcher) with an AI, and no native speaker has read them yet. If something sounds wrong, please tell me.
+- **The settings panel** (a small program, next to the game) is only in Italian for now, and is installed only if you choose Italian. The options inside the game are in all ten languages.
 - **Online play** has been tried by one player only, on the PC that hosts the game. Nobody has joined from another PC yet. Everyone needs the same version of the mod and the same way to play. What Sacra Ancaria adds to the game (invasions, arena, fishing, the merchant's wagon, hidden places, treasures, the new combat arts and the rest) and the automatic save are off in network games.
 
 Found something else? Open an [issue](../../issues), if you can with a picture (Ctrl+B) and the file that the launcher prepares for you (**Help**, *Do you want to ask us for a hand?*): it never contains your game keys. Please never attach `Settings.cfg` yourself: they are in there.
