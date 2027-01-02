@@ -207,6 +207,7 @@ set(DDRAW_SOURCES
   src/bild/engine/build.cpp
   src/bild/engine/thread_flags.cpp
   src/bild/display/focus.cpp
+  src/bild/controller/names_toggle.cpp
   src/bild/display/window_fit.cpp
   src/bild/display/window_mode.cpp
   src/bild/render/frame_hooks.cpp

@@ -216,6 +216,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::display.hdr = readInt(ini, L"Display", L"Hdr", Config::display.hdr) != 0;
     Config::display.hdrWhite = readInt(ini, L"Display", L"HdrWhite", Config::display.hdrWhite);
     Config::display.hdrPeak = readInt(ini, L"Display", L"HdrPeak", Config::display.hdrPeak);
+    Config::display.hdrPop = std::clamp(readInt(ini, L"Display", L"HdrPop", Config::display.hdrPop), 0, 100);
     Config::display.maxFrameLatency = readInt(ini, L"Display", L"MaxFrameLatency", Config::display.maxFrameLatency);
     Config::ui.scale = static_cast<float>(_wtof(readString(ini, L"UI", L"Scale", L"0").c_str()));
     // Automation runs only: -gear-ui-scale=N overrides [UI] Scale (self tests at a fixed scale, the ini untouched).
@@ -433,6 +434,8 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::sound.space = std::clamp(readInt(ini, L"Sound", L"Space", Config::sound.space), 0, 2);
     Config::game.autoSave = std::clamp(readInt(ini, L"Game", L"AutoSave", Config::game.autoSave), -1, 240);
     Config::game.arts = std::clamp(readInt(ini, L"Game", L"Arts", Config::game.arts), -1, 2);
+    Config::game.namesToggle = readInt(ini, L"Game", L"NamesToggle", Config::game.namesToggle) != 0;
+    Config::game.namesOn = readInt(ini, L"Game", L"NamesOn", Config::game.namesOn) != 0;
     Config::net.relay = readInt(ini, L"Net", L"Relay", Config::net.relay) != 0;
     Config::net.port = readInt(ini, L"Net", L"Port", Config::net.port);
     Config::net.hosts = ascii(readString(ini, L"Net", L"Hosts", L""));

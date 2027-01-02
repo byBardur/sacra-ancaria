@@ -861,10 +861,9 @@ namespace DDrawRhi
                     p.framebuffers.clear();
                     Rhi::resize(w, h);
                 }
-                if (Rhi::followHdr(Config::display.hdr, static_cast<float>(Config::display.hdrWhite), static_cast<float>(Config::display.hdrPeak)))
-                {
-                    p.framebuffers.clear();
-                }
+                // The framebuffers of the frames before hold the swap chain's images: they go before it changes, not after.
+                Rhi::followHdr(Config::display.hdr, static_cast<float>(Config::display.hdrWhite), static_cast<float>(Config::display.hdrPeak),
+                    [](void* held) { static_cast<Presenter*>(held)->framebuffers.clear(); }, &p);
                 const Rhi::Hdr hdr = Rhi::hdr();
                 if (!Rhi::beginFrame())
                 {

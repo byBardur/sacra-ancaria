@@ -136,7 +136,8 @@ namespace Rhi
     Hdr hdr();
     // Goes along with the window's monitor: every frame before beginFrame (Windows is asked only when something may have changed, on a thread
     // of its own). Not `allowed`: never HDR. `white`, `peak`: instead of what Windows says, if > 0. True: the back buffers are new ones.
-    bool followHdr(bool allowed, float white, float peak);
+    // `letGo` is called right before the swap chain changes: whoever holds its images has to drop them there, or DXGI refuses.
+    bool followHdr(bool allowed, float white, float peak, void (*letGo)(void*) = nullptr, void* holder = nullptr);
 
     // A new swap chain size (the window's client size); waits for the GPU.
     void resize(uint32_t width, uint32_t height);

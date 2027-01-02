@@ -8,7 +8,7 @@ cbuffer Constants : register(b0)
     float2 texels;      // how many of the frame's texels a pixel covers
     float white, peak;  // nits
     float depth, lit;   // lit 1: there is a world with its light
-    float2 pad;
+    float pop, pad;     // pop 0..1: how far the world is pushed beyond what it is ([Display] HdrPop)
 };
 
 Texture2D frame : register(t0);
@@ -72,13 +72,31 @@ float4 psHdr(VSOut i) : SV_Target
 {
     // What a monitor without HDR makes of the picture: Windows itself would take the sRGB curve, which lifts the dark parts.
     float3 light = pow(shown(i.uv), 2.2);
+    float far = 0;
     if (lit > 0)
     {
         const float3 off = abs(world.SampleLevel(nearest, i.uv, 0).rgb - frame.SampleLevel(nearest, i.uv, 0).rgb);
-        light += beyond.SampleLevel(soft, i.uv, 0).rgb * saturate(1.5 - 127.5 * max(off.r, max(off.g, off.b)));
+        const float ours = saturate(1.5 - 127.5 * max(off.r, max(off.g, off.b)));       // the world, not the interface over it
+        far = pop * ours;
+        light += beyond.SampleLevel(soft, i.uv, 0).rgb * ours * (1.0 + 2.5 * pop);
+        const float grey = dot(light, float3(0.2126, 0.7152, 0.0722));
+        light = max(grey + (light - grey) * (1.0 + 0.6 * far), 0.0);                    // stronger colors
+        const float top = max(light.r, max(light.g, light.b));
+        light *= clamp(pow(max(top, 1e-4) / 0.18, 0.45 * far), 0.45, 3.0);              // deeper darks, brighter lights
+    }
+    const float room = peak / white;
+    if (pop > 0 && room > 1.05)
+    {
+        // Towards the brightest the monitor can do in a curve, all three colors alike: a flame stays orange.
+        const float top = max(light.r, max(light.g, light.b)), knee = max(1.0, 0.6 * room);
+        if (top > knee)
+        {
+            light *= (knee + (room - knee) * (1.0 - exp(-(top - knee) / (room - knee)))) / top;
+        }
     }
     light = min(light * white, peak);
     const float3x3 to2020 = {0.627404, 0.329283, 0.043313, 0.069097, 0.919540, 0.011362, 0.016391, 0.088013, 0.895595};
-    const float3 y = pow(saturate(mul(to2020, light) / 10000.0), 0.1593017578125);
+    const float3 wide = lerp(mul(to2020, light), light, 0.3 * far);                     // some of the way to the purest colors there are
+    const float3 y = pow(saturate(wide / 10000.0), 0.1593017578125);
     return float4(pow((0.8359375 + 18.8515625 * y) / (1.0 + 18.6875 * y), 78.84375), 1.0);
 }
